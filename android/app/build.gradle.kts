@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -10,6 +11,27 @@ val versionParts = versionText.split(".").mapNotNull { it.toIntOrNull() }
 val computedVersionCode = (versionParts.getOrElse(0) { 1 } * 10000) +
     (versionParts.getOrElse(1) { 0 } * 100) +
     versionParts.getOrElse(2) { 0 }
+
+val localProps = Properties().apply {
+    val lpFile = rootProject.file("local.properties")
+    if (lpFile.exists()) {
+        lpFile.inputStream().use { load(it) }
+    }
+}
+
+fun resolveSigningProp(envName: String, propName: String): String =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(propName)?.trim().orEmpty()
+
+val releaseStorePath = resolveSigningProp("YUE_KEYSTORE_PATH", "yue.storeFile")
+val releaseStorePassword = resolveSigningProp("YUE_KEYSTORE_PASSWORD", "yue.storePassword")
+val releaseKeyAlias = resolveSigningProp("YUE_KEY_ALIAS", "yue.keyAlias")
+val releaseKeyPassword = resolveSigningProp("YUE_KEY_PASSWORD", "yue.keyPassword")
+val hasReleaseKeystore = releaseStorePath.isNotEmpty() &&
+    File(releaseStorePath).isFile &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
 
 android {
     namespace = "vn.tp.yue"
@@ -35,6 +57,19 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = file(releaseStorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -43,7 +78,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             isMinifyEnabled = false

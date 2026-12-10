@@ -127,7 +127,7 @@ python3 -B scripts/verify_yue_apk.py
    ```
 3. GitHub Actions ([`android.yml`](.github/workflows/android.yml)) sẽ tự động build, chạy kiểm định 10 cổng, tạo `SHA256SUMS.txt` và đăng bản phát hành công khai để người dùng Yue nhận OTA trực tiếp trong ứng dụng.
 
-> **Lưu ý về chữ ký APK cho OTA:** Máy người dùng sẽ xác minh chứng chỉ ký của bản cập nhật khớp với bản đang cài. Khi build phát hành trên GitHub Actions, hãy cấu hình keystore phát hành thống nhất thay cho khóa debug mặc định nếu phân phối rộng rãi cho người dùng cuối.
+> **Lưu ý về chữ ký APK cho OTA:** Bản phát hành sử dụng keystore release cố định đọc từ GitHub Actions Secrets (`YUE_KEYSTORE_BASE64`, `YUE_KEYSTORE_PASSWORD`, `YUE_KEY_ALIAS`, `YUE_KEY_PASSWORD`) hoặc `android/local.properties` (`yue.storeFile`, `yue.storePassword`, `yue.keyAlias`, `yue.keyPassword`) — tuyệt đối không commit tệp `.jks` lên repo — để đảm bảo mọi bản cập nhật OTA đều giữ nguyên một chứng chỉ ký duy nhất.
 
 ---
 
