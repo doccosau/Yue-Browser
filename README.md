@@ -115,19 +115,27 @@ cd ..
 python3 -B scripts/verify_yue_apk.py
 ```
 
-### Phát hành phiên bản mới (OTA tự động qua GitHub)
+### Phát hành phiên bản mới (Build trực tiếp trên máy & Upload GitHub Release)
 
-1. Cập nhật số phiên bản trong tệp `VERSION` (ví dụ `1.0.1`).
+1. Cập nhật số phiên bản trong tệp `VERSION` (ví dụ `1.0.1`) rồi build + kiểm định + đóng gói thư mục `dist/`:
+   ```bash
+   cd android && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleRelease --no-daemon
+   cd .. && python3 -B scripts/verify_yue_apk.py
+   VER=$(cat VERSION | tr -d '[:space:]')
+   mkdir -p dist
+   cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk "dist/Yue-${VER}-arm64-v8a.apk"
+   (cd dist && sha256sum "Yue-${VER}-arm64-v8a.apk" > SHA256SUMS.txt)
+   ```
 2. Commit thay đổi và đẩy tag `v1.0.1` lên GitHub:
    ```bash
    git add -A
    git commit -m "Release v1.0.1"
-   git tag v1.0.1
+   git tag -a v1.0.1 -m "Release v1.0.1"
    git push origin main --tags
    ```
-3. GitHub Actions ([`android.yml`](.github/workflows/android.yml)) sẽ tự động build, chạy kiểm định 10 cổng, tạo `SHA256SUMS.txt` và đăng bản phát hành công khai để người dùng Yue nhận OTA trực tiếp trong ứng dụng.
+3. Mở trang **Releases** trên GitHub cho tag vừa tạo và đính kèm 2 tệp `dist/Yue-<VER>-arm64-v8a.apk` và `dist/SHA256SUMS.txt` để người dùng Yue nhận OTA trực tiếp trong ứng dụng.
 
-> **Lưu ý về chữ ký APK cho OTA:** Bản phát hành sử dụng keystore release cố định đọc từ GitHub Actions Secrets (`YUE_KEYSTORE_BASE64`, `YUE_KEYSTORE_PASSWORD`, `YUE_KEY_ALIAS`, `YUE_KEY_PASSWORD`) hoặc `android/local.properties` (`yue.storeFile`, `yue.storePassword`, `yue.keyAlias`, `yue.keyPassword`) — tuyệt đối không commit tệp `.jks` lên repo — để đảm bảo mọi bản cập nhật OTA đều giữ nguyên một chứng chỉ ký duy nhất.
+> **Lưu ý về chữ ký APK cho OTA:** Bản phát hành đọc keystore release cố định từ `android/local.properties` (`yue.storeFile`, `yue.storePassword`, `yue.keyAlias`, `yue.keyPassword`) hoặc biến môi trường (`YUE_KEYSTORE_PATH`, `YUE_KEYSTORE_PASSWORD`, `YUE_KEY_ALIAS`, `YUE_KEY_PASSWORD`) — tuyệt đối không commit tệp `.jks` lên repo — giúp mọi bản cập nhật OTA giữ nguyên một chứng chỉ ký duy nhất.
 
 ---
 
