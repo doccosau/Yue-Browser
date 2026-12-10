@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 object DownloadCoordinator {
 
-    private val hlsSeq = AtomicLong(-1000L)
+    private val hlsSeq = AtomicLong(-System.currentTimeMillis())
     val activeHlsProgress = ConcurrentHashMap<Long, Pair<Int, Long>>() // taskId -> (percent, bytes)
 
     fun startDirectDownload(
@@ -43,7 +43,11 @@ object DownloadCoordinator {
         val req = DownloadManager.Request(Uri.parse(url)).apply {
             setTitle(safeName)
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+            if (Build.VERSION.SDK_INT >= 29) {
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+            } else {
+                setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, safeName)
+            }
             addRequestHeader("User-Agent", UserAgentManager.cleanMobileUserAgent(ctx))
             if (refererUrl.isNotEmpty()) addRequestHeader("Referer", refererUrl)
             // Same-origin HTTPS-only cookie guard
@@ -58,6 +62,7 @@ object DownloadCoordinator {
         val id = try {
             dm.enqueue(req)
         } catch (_: RuntimeException) {
+            Toast.makeText(ctx, ctx.getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
             return
         }
         YuePrefsClient.upsertDownload(

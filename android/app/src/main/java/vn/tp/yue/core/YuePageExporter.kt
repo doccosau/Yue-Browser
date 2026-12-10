@@ -1,0 +1,208 @@
+package vn.tp.yue.core
+
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.MediaStore
+import android.view.PixelCopy
+import android.webkit.WebView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import vn.tp.yue.R
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import kotlin.coroutines.resume
+
+/**
+ * Web page export utilities:
+ * - Print / Save as PDF via Android PrintManager
+ * - Offline Web Archive (.mht) via WebView.saveWebArchive
+ * - PixelCopy Screenshot (Visible Viewport + Scroll-Stitched Long Screenshot without enableSlowWholeDocumentDraw RAM bloat)
+ */
+object YuePageExporter {
+
+    fun exportPdf(activity: Activity, webView: WebView, title: String) {
+        val pm = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+        val jobName = sanitizeFilename(title.ifBlank { "Yue_Page" })
+        val adapter = webView.createPrintDocumentAdapter(jobName)
+        pm.print(jobName, adapter, PrintAttributes.Builder().build())
+    }
+
+    fun saveOfflineMht(activity: Activity, webView: WebView, title: String) {
+        val safeName = sanitizeFilename(title.ifBlank { "Yue_Offline" }) + ".mht"
+        val tmpFile = File(activity.cacheDir, safeName)
+        webView.saveWebArchive(tmpFile.absolutePath, false) { savedPath ->
+            if (savedPath.isNullOrEmpty() || !File(savedPath).exists()) {
+                Toast.makeText(activity, activity.getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
+                return@saveWebArchive
+            }
+            val ok = runCatching {
+                val src = File(savedPath)
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                        put(MediaStore.Downloads.MIME_TYPE, "multipart/related")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Yue")
+                    }
+                    val uri = activity.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                        ?: return@runCatching false
+                    activity.contentResolver.openOutputStream(uri)?.use { out ->
+                        FileInputStream(src).use { it.copyTo(out) }
+                    }
+                    src.delete()
+                    true
+                } else {
+                    val dir = File(activity.filesDir, "downloads").apply { mkdirs() }
+                    val dst = File(dir, safeName)
+                    src.copyTo(dst, overwrite = true)
+                    src.delete()
+                    true
+                }
+            }.getOrDefault(false)
+            Toast.makeText(
+                activity,
+                activity.getString(if (ok) R.string.saved_mht_ok else R.string.export_failed),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun captureScreenshot(
+        activity: Activity,
+        webView: WebView,
+        title: String,
+        fullPage: Boolean,
+        scope: CoroutineScope
+    ) {
+        scope.launch {
+            val bmp = if (fullPage) captureLongBitmap(activity, webView) else captureViewport(activity, webView)
+            if (bmp == null) {
+                Toast.makeText(activity, activity.getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val saved = withContext(Dispatchers.IO) { saveBitmapToGallery(activity, bmp, title) }
+            bmp.recycle()
+            if (saved == null) {
+                Toast.makeText(activity, activity.getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            Toast.makeText(activity, activity.getString(R.string.saved_image_ok), Toast.LENGTH_SHORT).show()
+            try {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, saved)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                activity.startActivity(Intent.createChooser(share, activity.getString(R.string.share_link)))
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private suspend fun captureViewport(activity: Activity, webView: WebView): Bitmap? {
+        val w = webView.width
+        val h = webView.height
+        if (w <= 0 || h <= 0) return null
+        if (Build.VERSION.SDK_INT >= 26) {
+            val loc = IntArray(2)
+            webView.getLocationInWindow(loc)
+            val rect = Rect(loc[0], loc[1], loc[0] + w, loc[1] + h)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val ok = suspendCancellableCoroutine<Boolean> { cont ->
+                try {
+                    PixelCopy.request(activity.window, rect, bmp, { result ->
+                        if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS)
+                    }, Handler(Looper.getMainLooper()))
+                } catch (_: Exception) {
+                    if (cont.isActive) cont.resume(false)
+                }
+            }
+            if (ok) return bmp
+            bmp.recycle()
+        }
+        return runCatching {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            webView.draw(c)
+            bmp
+        }.getOrNull()
+    }
+
+    private suspend fun captureLongBitmap(activity: Activity, webView: WebView): Bitmap? {
+        val w = webView.width
+        val h = webView.height
+        if (w <= 0 || h <= 0) return null
+        val origY = webView.scrollY
+        val totalHeight = (webView.contentHeight * activity.resources.displayMetrics.density).toInt()
+            .coerceIn(h, h * 6) // hard 6-screen OOM safety cap
+        val stitched = runCatching { Bitmap.createBitmap(w, totalHeight, Bitmap.Config.ARGB_8888) }.getOrNull()
+            ?: return captureViewport(activity, webView)
+        val canvas = Canvas(stitched)
+        var y = 0
+        while (y < totalHeight) {
+            val targetY = minOf(y, totalHeight - h)
+            webView.scrollTo(webView.scrollX, targetY)
+            delay(130L)
+            val frame = captureViewport(activity, webView) ?: break
+            val srcTop = (y - targetY).coerceIn(0, h)
+            val copyH = minOf(h - srcTop, totalHeight - y)
+            if (copyH > 0) {
+                canvas.drawBitmap(
+                    frame,
+                    Rect(0, srcTop, w, srcTop + copyH),
+                    Rect(0, y, w, y + copyH),
+                    null
+                )
+            }
+            frame.recycle()
+            if (y + h >= totalHeight) break
+            y += h
+        }
+        webView.scrollTo(webView.scrollX, origY)
+        return stitched
+    }
+
+    private fun saveBitmapToGallery(ctx: Context, bmp: Bitmap, title: String): android.net.Uri? {
+        val fileName = sanitizeFilename(title.ifBlank { "Yue_Shot" }) + "_${System.currentTimeMillis() % 100000}.png"
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val cv = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Yue")
+                }
+                val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                    ?: return@runCatching null
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 95, out)
+                }
+                uri
+            } else {
+                val dir = File(ctx.filesDir, "downloads").apply { mkdirs() }
+                val f = File(dir, fileName)
+                FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 95, out) }
+                FileProvider.getUriForFile(ctx, "${ctx.packageName}.downloadsprovider", f)
+            }
+        }.getOrNull()
+    }
+
+    private fun sanitizeFilename(raw: String): String =
+        raw.replace(Regex("[^a-zA-Z0-9._\\- ]"), "_").trim().take(48).ifEmpty { "Yue_Page" }
+}

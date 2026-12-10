@@ -47,11 +47,20 @@ class YueSourceViewerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val incognito = intent.getBooleanExtra(EXTRA_INCOGNITO, false)
+        if (incognito) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
         palette = YueTheme.resolve(this, incognito)
         YueTheme.applySystemBars(this, palette)
 
         pageUrl = intent.getStringExtra(EXTRA_URL) ?: ""
-        rawSource = (pendingSourceText ?: intent.getStringExtra(EXTRA_SOURCE) ?: "").take(512_000)
+        val filePayload = intent.getStringExtra(EXTRA_PAYLOAD_FILE)?.let { path ->
+            val f = java.io.File(path)
+            val txt = runCatching { if (f.isFile) f.readText(Charsets.UTF_8) else "" }.getOrDefault("")
+            runCatching { f.delete() }
+            txt
+        }
+        rawSource = (filePayload?.takeIf { it.isNotEmpty() } ?: pendingSourceText ?: intent.getStringExtra(EXTRA_SOURCE) ?: "").take(512_000)
         pendingSourceText = null
 
         val root = LinearLayout(this).apply {
@@ -234,6 +243,7 @@ class YueSourceViewerActivity : Activity() {
         const val EXTRA_URL = "url"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_INCOGNITO = "incognito"
+        const val EXTRA_PAYLOAD_FILE = "payload_file"
         private const val REQ_SAVE_HTML = 4201
 
         @Volatile

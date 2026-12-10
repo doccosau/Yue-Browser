@@ -31,6 +31,8 @@ object ShieldsManager {
     @Volatile
     private var shieldsEnabledCache: Boolean = true
     @Volatile
+    private var shieldsAggressiveCache: Boolean = false
+    @Volatile
     private var pendingBlockedDelta = AtomicInteger(0)
     @Volatile
     private var lastFlushMs: Long = 0L
@@ -45,6 +47,7 @@ object ShieldsManager {
         val appCtx = ctx.applicationContext
         Thread({
             shieldsEnabledCache = YuePrefsClient.getBool(appCtx, YuePrefsClient.KEY_SHIELDS_ENABLED, true)
+            shieldsAggressiveCache = YuePrefsClient.getBool(appCtx, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, false)
             val savedVer = YuePrefsClient.getString(appCtx, YuePrefsClient.KEY_SHIELDS_SNAPSHOT_VER, "")
             if (savedVer != SNAPSHOT_SCHEMA_VER) {
                 File(appCtx.filesDir, "shields/shields_live.dat").delete()
@@ -90,18 +93,36 @@ object ShieldsManager {
      * on `https://<origin>/__yue_shields_init__?u=...`.
      * Combines Cosmetic CSS + uBO `+js(...)` Scriptlets + Procedural Filters + Desktop flag.
      */
-    fun buildCosmeticBundleResponse(ctx: Context, pageUrl: String, desktopMode: Boolean): WebResourceResponse {
+    fun buildCosmeticBundleResponse(
+        ctx: Context,
+        pageUrl: String,
+        desktopMode: Boolean,
+        incognito: Boolean = false
+    ): WebResourceResponse {
         val shieldsActive = isShieldsActiveFor(ctx, pageUrl)
         val raw = if (shieldsActive) {
             try { YueNative.nativeAdblockGetCosmeticBundle(pageUrl) } catch (_: Throwable) { "" }
         } else ""
-        val json = when {
+        val baseJson = when {
             raw.startsWith("{") && raw.endsWith("}") -> {
                 if (desktopMode) "${raw.dropLast(1)},\"desktop\":true}" else raw
             }
             desktopMode -> "{\"css\":\"\",\"js\":\"\",\"proc\":[],\"desktop\":true}"
             else -> "{}"
         }
+        val docStartScripts = if (incognito) {
+            org.json.JSONArray()
+        } else {
+            vn.tp.yue.userscripts.YueUserscriptEngine.buildDocumentStartPayload(ctx, pageUrl)
+        }
+        val json = if (docStartScripts.length() > 0) {
+            val arrJson = docStartScripts.toString()
+            if (baseJson == "{}") {
+                "{\"userscripts\":$arrJson}"
+            } else {
+                "${baseJson.dropLast(1)},\"userscripts\":$arrJson}"
+            }
+        } else baseJson
         return WebResourceResponse(
             "application/json",
             "utf-8",
@@ -116,6 +137,7 @@ object ShieldsManager {
         siteDisabledCache.clear()
         if (ctx != null) {
             shieldsEnabledCache = YuePrefsClient.getBool(ctx, YuePrefsClient.KEY_SHIELDS_ENABLED, true)
+            shieldsAggressiveCache = YuePrefsClient.getBool(ctx, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, false)
         }
     }
 
@@ -162,6 +184,10 @@ object ShieldsManager {
         perTabBlocked.remove(tabId)
     }
 
+    private val statsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "YueShieldStats").apply { isDaemon = true }
+    }
+
     fun shouldIntercept(
         ctx: Context,
         tabId: Int,
@@ -185,7 +211,20 @@ object ShieldsManager {
         }
 
         val reqType = inferRequestType(reqUrl, request.requestHeaders)
-        val verdict = YueNative.nativeAdblockCheckRequest(reqUrl, pageUrl, reqType)
+        var verdict = YueNative.nativeAdblockCheckRequest(reqUrl, pageUrl, reqType)
+        if (verdict.isEmpty() && shieldsAggressiveCache) {
+            val reqHost = YueNative.nativeExtractHost(reqUrl)
+            val isThirdParty = pageHost.isNotEmpty() && reqHost.isNotEmpty() &&
+                !reqHost.equals(pageHost, ignoreCase = true) && !reqHost.endsWith(".$pageHost", ignoreCase = true)
+            if (isThirdParty && (reqType == "xmlhttprequest" || reqType == "script" || reqType == "other")) {
+                val lp = (request.url?.path ?: "").lowercase()
+                if (lp.contains("/collect") || lp.contains("/beacon") || lp.contains("/telemetry") ||
+                    lp.contains("/analytics") || lp.contains("/pixel") || lp.contains("/log_event")
+                ) {
+                    verdict = "BLOCK"
+                }
+            }
+        }
         if (verdict.isEmpty()) return null
 
         perTabBlocked.computeIfAbsent(tabId) { AtomicInteger(0) }.incrementAndGet()
@@ -196,8 +235,11 @@ object ShieldsManager {
                 val toFlush = pendingBlockedDelta.getAndSet(0)
                 if (toFlush > 0) {
                     lastFlushMs = now
-                    val total = YuePrefsClient.getLong(ctx, YuePrefsClient.KEY_SHIELDS_TOTAL_BLOCKED, 0L)
-                    YuePrefsClient.putLong(ctx, YuePrefsClient.KEY_SHIELDS_TOTAL_BLOCKED, total + toFlush)
+                    val appCtx = ctx.applicationContext
+                    statsExecutor.execute {
+                        val total = YuePrefsClient.getLong(appCtx, YuePrefsClient.KEY_SHIELDS_TOTAL_BLOCKED, 0L)
+                        YuePrefsClient.putLong(appCtx, YuePrefsClient.KEY_SHIELDS_TOTAL_BLOCKED, total + toFlush)
+                    }
                 }
             }
         }

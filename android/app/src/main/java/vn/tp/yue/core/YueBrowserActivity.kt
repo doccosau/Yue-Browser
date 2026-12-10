@@ -2,7 +2,6 @@ package vn.tp.yue.core
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -21,9 +20,11 @@ import android.os.Message
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -46,6 +47,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import vn.tp.yue.R
+import vn.tp.yue.data.YuePasswordVault
 import vn.tp.yue.data.YuePrefsClient
 import vn.tp.yue.dns.YueSecureDnsActivity
 import vn.tp.yue.downloads.DownloadCoordinator
@@ -56,26 +58,34 @@ import vn.tp.yue.media.MediaSnifferRegistry
 import vn.tp.yue.media.PipController
 import vn.tp.yue.media.YueCinemaActivity
 import vn.tp.yue.media.YueMediaSnifferSheet
+import vn.tp.yue.media.YueVideoGestureOverlay
 import vn.tp.yue.nativecore.YueNative
+import vn.tp.yue.qr.QrMatrixEncoder
 import vn.tp.yue.qr.YueQrScannerActivity
 import vn.tp.yue.shields.ElementBlocker
 import vn.tp.yue.shields.ShieldsManager
 import vn.tp.yue.shields.YueShieldsActivity
 import vn.tp.yue.ui.BrowserLayoutPreset
 import vn.tp.yue.ui.YueBookmarksActivity
+import vn.tp.yue.ui.YueDialogs
 import vn.tp.yue.ui.YueHistoryActivity
 import vn.tp.yue.ui.YueIcons
 import vn.tp.yue.ui.YueLocaleHelper
 import vn.tp.yue.ui.YueNtpView
 import vn.tp.yue.ui.YueOmniboxOverlay
+import vn.tp.yue.ui.YueReaderActivity
 import vn.tp.yue.ui.YueSettingsActivity
 import vn.tp.yue.ui.YueSheets
+import vn.tp.yue.ui.YueSiteControlsSheet
 import vn.tp.yue.ui.YueSourceViewerActivity
 import vn.tp.yue.ui.YueSwipeRefreshLayout
 import vn.tp.yue.ui.YueTabSwitcherView
 import vn.tp.yue.ui.YueTheme
 import vn.tp.yue.ui.YueToolbarHost
 import vn.tp.yue.ui.YueVoiceSearchActivity
+import vn.tp.yue.userscripts.YueUserscriptEngine
+import vn.tp.yue.userscripts.YueUserscriptsActivity
+import kotlin.math.abs
 
 /**
  * Core browser shell supporting:
@@ -90,11 +100,14 @@ open class YueBrowserActivity : Activity() {
 
     protected val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     protected lateinit var tabManager: TabManager
+    protected lateinit var basePalette: YueTheme.Palette
     protected lateinit var palette: YueTheme.Palette
     protected var currentPreset: BrowserLayoutPreset = BrowserLayoutPreset.DEFAULT
 
     private lateinit var rootStack: FrameLayout
     private lateinit var mainColumn: LinearLayout
+    private lateinit var browserFrame: FrameLayout
+    private lateinit var topChromeGroup: LinearLayout
     private lateinit var toolbarHost: YueToolbarHost
     private lateinit var findBar: LinearLayout
     private lateinit var findInput: EditText
@@ -108,7 +121,7 @@ open class YueBrowserActivity : Activity() {
     private lateinit var swipeRefresh: YueSwipeRefreshLayout
     private lateinit var viewportContainer: FrameLayout
     private lateinit var ntpView: YueNtpView
-    protected lateinit var fullscreenVideoContainer: FrameLayout
+    protected lateinit var fullscreenVideoContainer: YueVideoGestureOverlay
     private lateinit var tabSwitcher: YueTabSwitcherView
     private lateinit var omniboxOverlay: YueOmniboxOverlay
 
@@ -127,7 +140,21 @@ open class YueBrowserActivity : Activity() {
     private var bgPlayEnabledCache = true
     @Volatile
     private var autoPipEnabledCache = true
+    @Volatile
+    private var autoHideToolbarCache = false
+    @Volatile
+    private var edgeGesturesCache = true
+    @Volatile
+    private var textZoomCache = 100
+    @Volatile
+    private var videoGesturesCache = true
+    @Volatile
+    private var dynamicTabColorCache = true
     private var notifPermissionRequested = false
+    private var lastPromptedLoginKey = ""
+    private var activeLanguageCode = ""
+    private var pendingAutofillTabId: Int = -1
+    private var pendingAutofillEntry: YuePrefsClient.CredentialEntry? = null
 
     private val browserPipReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -163,7 +190,14 @@ open class YueBrowserActivity : Activity() {
         tabManager = TabManager(isIncognito)
         bgPlayEnabledCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_BG_PLAY, true)
         autoPipEnabledCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_PIP, true)
-        palette = YueTheme.resolve(this, isIncognito)
+        autoHideToolbarCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_HIDE_TOOLBAR, false)
+        edgeGesturesCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_EDGE_GESTURES, true)
+        textZoomCache = YuePrefsClient.getInt(this, YuePrefsClient.KEY_TEXT_ZOOM, 100).coerceIn(50, 200)
+        videoGesturesCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_VIDEO_GESTURES, true)
+        dynamicTabColorCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_DYNAMIC_TAB_COLOR, true)
+        activeLanguageCode = YueLocaleHelper.activeLanguageCode(this)
+        basePalette = YueTheme.resolve(this, isIncognito)
+        palette = basePalette
         currentPreset = BrowserLayoutPreset.fromId(
             YuePrefsClient.getInt(this, YuePrefsClient.KEY_LAYOUT_PRESET, BrowserLayoutPreset.DEFAULT.id)
         )
@@ -217,6 +251,7 @@ open class YueBrowserActivity : Activity() {
                         "TRANSLATE_BATCH" -> {
                             val seq = payload.optInt("seq", 0)
                             val batchId = payload.optString("batchId", "")
+                            val sl = payload.optString("sl", "auto")
                             val tl = payload.optString("tl", "vi")
                             val arr = payload.optJSONArray("items") ?: return
                             val list = ArrayList<Pair<Int, String>>(arr.length())
@@ -225,7 +260,7 @@ open class YueBrowserActivity : Activity() {
                                 list.add(it.optInt("i") to it.optString("t"))
                             }
                             activityScope.launch(Dispatchers.IO) {
-                                val translated = YueTranslator.translateBatch(list, tl)
+                                val translated = YueTranslator.translateBatch(list, tl, sl)
                                 val outArr = org.json.JSONArray()
                                 for ((nodeIdx, trText) in translated) {
                                     outArr.put(org.json.JSONObject().put("i", nodeIdx).put("t", trText))
@@ -240,7 +275,34 @@ open class YueBrowserActivity : Activity() {
                         }
                     }
                 }
-            }
+
+                override fun onCredentialSubmitted(tab: TabManager.BrowserTab, host: String, username: String, password: String) {
+                    if (isIncognito || tab.sslBypassedHost.isNotEmpty() || !tab.url.startsWith("https://") ||
+                        !YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_SAVE_PASSWORDS, true)
+                    ) return
+                    val tabHost = YueNative.nativeExtractHost(tab.url)
+                    if (!tabHost.equals(host, ignoreCase = true)) return
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        YueDialogs.showConfirm(
+                            ctx = this@YueBrowserActivity,
+                            title = getString(R.string.passwords_save_prompt_title),
+                            message = getString(R.string.passwords_save_prompt_body, username, host),
+                            positiveText = getString(R.string.save),
+                            negativeText = getString(R.string.cancel),
+                            iconPath = YueIcons.KEY,
+                            palette = palette,
+                            onPositive = {
+                                val saved = YuePasswordVault.saveLogin(this@YueBrowserActivity, tab.url, username, password)
+                                if (saved) {
+                                    Toast.makeText(this@YueBrowserActivity, getString(R.string.passwords_saved_ok), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+                }
+            },
+            isIncognito = isIncognito
         )
         MediaPlaybackService.commandListener = { cmd, arg ->
             val lastMediaId = bgMediaController.latestMedia?.tabId ?: -1
@@ -272,6 +334,16 @@ open class YueBrowserActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == MediaPlaybackService.ACTION_RESUME_FROM_MEDIA) {
+            val mediaTabId = bgMediaController.latestMedia?.tabId ?: -1
+            if (mediaTabId > 0) {
+                val idx = tabManager.tabs.indexOfFirst { it.id == mediaTabId }
+                if (idx >= 0 && idx != tabManager.activeIndex) {
+                    switchToTabIndex(idx)
+                }
+            }
+            return
+        }
         handleIncomingIntent(intent)?.let { url ->
             val tab = tabManager.createTab(url, makeActive = true)
             attachAndLoadTab(tab, url)
@@ -302,7 +374,20 @@ open class YueBrowserActivity : Activity() {
                     palette,
                     tab.url,
                     tab.sslBypassedHost.isNotEmpty(),
-                    isIncognito
+                    isIncognito,
+                    onCopyUrl = { if (!tab.isNtp) copyLinkWithPreference(tab.url) },
+                    onShareUrl = { if (!tab.isNtp) shareUrl(tab.url, tab.title) },
+                    onShowQr = { if (!tab.isNtp) QrMatrixEncoder.showQrDialog(this@YueBrowserActivity, tab.url, tab.title, palette) },
+                    onOpenSiteControls = {
+                        if (!tab.isNtp) {
+                            YueSiteControlsSheet.show(this@YueBrowserActivity, palette, tab.url, isIncognito) { reloadNeeded ->
+                                if (reloadNeeded) {
+                                    ShieldsManager.invalidateCaches(this@YueBrowserActivity)
+                                    reloadActiveTabWithFreshUa()
+                                }
+                            }
+                        }
+                    }
                 ) { reloadActiveTabWithFreshUa() }
             }
             override fun onPipChipClicked() { enterVideoPipNow(fromAuto = false) }
@@ -317,6 +402,46 @@ open class YueBrowserActivity : Activity() {
             override fun onSelectTabIndex(index: Int) = switchToTabIndex(index)
             override fun onNewTabClicked() = openNewTab("yue://newtab")
             override fun onMenuClicked(anchor: View) = openBottomMenu()
+            override fun onMenuLongClicked() {
+                when (YuePrefsClient.getInt(this@YueBrowserActivity, YuePrefsClient.KEY_MENU_LONG_PRESS, 0)) {
+                    1 -> openNewTab("yue://newtab")
+                    2 -> tabManager.activeTab()?.takeIf { !it.isNtp }?.let { shareUrl(it.url, it.title) }
+                    3 -> openReaderMode()
+                    4 -> tabManager.activeTab()?.takeIf { !it.isNtp }?.let { copyLinkWithPreference(it.url) }
+                    else -> openSettings()
+                }
+            }
+            override fun onHomeLongClicked() {
+                when (YuePrefsClient.getInt(this@YueBrowserActivity, YuePrefsClient.KEY_HOME_LONG_PRESS, 0)) {
+                    1 -> openTabSwitcher()
+                    2 -> {
+                        prepareForInternalActivity()
+                        startActivityForResult(
+                            Intent(this@YueBrowserActivity, YueBookmarksActivity::class.java).putExtra(YueBookmarksActivity.EXTRA_INCOGNITO, isIncognito),
+                            REQ_BOOKMARKS
+                        )
+                    }
+                    3 -> tabManager.activeTab()?.takeIf { !it.isNtp }?.let { copyLinkWithPreference(it.url) }
+                    4 -> launchQrScanner()
+                    else -> {
+                        omniboxOverlay.applyPalette(palette)
+                        omniboxOverlay.show("")
+                    }
+                }
+            }
+            override fun onBackLongClicked() {
+                prepareForInternalActivity()
+                startActivityForResult(
+                    Intent(this@YueBrowserActivity, YueHistoryActivity::class.java).putExtra(YueHistoryActivity.EXTRA_INCOGNITO, isIncognito),
+                    REQ_HISTORY
+                )
+            }
+            override fun onCopyCurrentUrl() {
+                val tab = tabManager.activeTab() ?: return
+                if (!tab.isNtp && tab.url.isNotEmpty()) {
+                    copyLinkWithPreference(tab.url)
+                }
+            }
             override fun onSwipeTabDelta(delta: Int) {
                 if (tabManager.tabs.size <= 1) return
                 val next = (tabManager.activeIndex + delta).coerceIn(0, tabManager.tabs.lastIndex)
@@ -368,13 +493,30 @@ open class YueBrowserActivity : Activity() {
             }
         }
 
-        mainColumn.addView(toolbarHost.topSlot)
-        mainColumn.addView(translateBar)
-        mainColumn.addView(findBar)
-        mainColumn.addView(swipeRefresh, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        mainColumn.addView(toolbarHost.bottomSlot)
+        browserFrame = FrameLayout(this)
+        topChromeGroup = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        topChromeGroup.addView(toolbarHost.topSlot)
+        topChromeGroup.addView(translateBar)
+        topChromeGroup.addView(findBar)
 
-        fullscreenVideoContainer = FrameLayout(this).apply {
+        browserFrame.addView(swipeRefresh, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        browserFrame.addView(topChromeGroup, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP
+        ))
+        browserFrame.addView(toolbarHost.bottomSlot, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ))
+        topChromeGroup.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncBrowserFrameMargins() }
+        toolbarHost.bottomSlot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncBrowserFrameMargins() }
+
+        mainColumn.addView(browserFrame, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        fullscreenVideoContainer = YueVideoGestureOverlay(this) { deltaSec ->
+            bgMediaController.sendControl(tabManager.activeTab()?.webView, "SEEK_BY", deltaSec.toString())
+        }.apply {
+            gesturesEnabled = videoGesturesCache
             setBackgroundColor(Color.BLACK)
             visibility = View.GONE
         }
@@ -387,8 +529,8 @@ open class YueBrowserActivity : Activity() {
                 if (tabManager.tabs.isEmpty()) {
                     tabManager.createTab("yue://newtab", makeActive = true)
                 }
-                tabSwitcher.show(palette, tabManager.tabs, tabManager.activeIndex)
                 refreshUi()
+                tabSwitcher.show(palette, tabManager.tabs, tabManager.activeIndex)
                 persistTabsAsync()
             }
             override fun onCloseAllTabs() {
@@ -405,6 +547,9 @@ open class YueBrowserActivity : Activity() {
             override fun onSubmit(input: String) = openUserInput(input)
             override fun onVoiceClicked() = launchVoiceSearch()
             override fun onQrClicked() = launchQrScanner()
+            override fun onCopyUrl(url: String) = copyLinkWithPreference(url)
+            override fun onShareUrl(url: String) = shareUrl(url, tabManager.activeTab()?.title ?: "")
+            override fun onShowQr(url: String) = QrMatrixEncoder.showQrDialog(this@YueBrowserActivity, url, tabManager.activeTab()?.title ?: "", palette)
             override fun onDismiss() {}
         })
         WindowInsetsControllerCompat.applySystemInsets(omniboxOverlay, applyTop = true, applyBottom = true)
@@ -526,12 +671,22 @@ open class YueBrowserActivity : Activity() {
                 }
             }
         }
+        val optsBtn = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = getString(R.string.translate_options)
+            setImageDrawable(YueIcons.stroke(this@YueBrowserActivity, YueIcons.SLIDERS, palette.textSecondary, 16.5f))
+            background = YueTheme.ripple(this@YueBrowserActivity, 0, 18f, palette.isDark)
+            layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueBrowserActivity, 34f), YueTheme.dp(this@YueBrowserActivity, 34f)).apply {
+                marginStart = YueTheme.dp(this@YueBrowserActivity, 4f)
+            }
+            setOnClickListener { showTranslateCustomizeSheet() }
+        }
         val closeBtn = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(YueIcons.stroke(this@YueBrowserActivity, YueIcons.CLOSE, palette.textSecondary, 17f))
             background = YueTheme.ripple(this@YueBrowserActivity, 0, 18f, palette.isDark)
             layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueBrowserActivity, 34f), YueTheme.dp(this@YueBrowserActivity, 34f)).apply {
-                marginStart = YueTheme.dp(this@YueBrowserActivity, 4f)
+                marginStart = YueTheme.dp(this@YueBrowserActivity, 2f)
             }
             setOnClickListener { closeTranslateBar(restore = false) }
         }
@@ -539,6 +694,7 @@ open class YueBrowserActivity : Activity() {
         bar.addView(translateStatusTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(translateLangBtn)
         bar.addView(translateToggleBtn)
+        bar.addView(optsBtn)
         bar.addView(closeBtn)
         return bar
     }
@@ -551,6 +707,7 @@ open class YueBrowserActivity : Activity() {
             return
         }
         val targetLang = YueTranslator.defaultTargetLang(this)
+        val sourceLang = YueTranslator.defaultSourceLang(this)
         translateLangBtn.text = YueTranslator.labelFor(targetLang)
         translateStatusTv.text = getString(R.string.translate_translating)
         translateToggleBtn.text = getString(R.string.translate_show_original)
@@ -559,27 +716,113 @@ open class YueBrowserActivity : Activity() {
         translateBar.visibility = View.VISIBLE
         if (translateScriptJs.isNotEmpty()) {
             wv.evaluateJavascript(
-                "$translateScriptJs\nif(window.__yueTranslateApi){window.__yueTranslateApi.start(${org.json.JSONObject.quote(targetLang)});}",
+                "$translateScriptJs\nif(window.__yueTranslateApi){window.__yueTranslateApi.start(${org.json.JSONObject.quote(targetLang)},${org.json.JSONObject.quote(sourceLang)});}",
                 null
             )
         }
     }
 
+    private fun showTranslateCustomizeSheet() {
+        val host = tabManager.activeTab()?.let { if (it.isNtp) "" else YueNative.nativeExtractHost(it.url) } ?: ""
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(YueTheme.dp(this@YueBrowserActivity, 18f), YueTheme.dp(this@YueBrowserActivity, 14f), YueTheme.dp(this@YueBrowserActivity, 18f), YueTheme.dp(this@YueBrowserActivity, 14f))
+        }
+        val autoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, YueTheme.dp(this@YueBrowserActivity, 4f), 0, YueTheme.dp(this@YueBrowserActivity, 10f))
+        }
+        autoRow.addView(YueTheme.text(this, getString(R.string.translate_auto_title), 14.5f, palette.textPrimary),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        autoRow.addView(android.widget.Switch(this).apply {
+            isChecked = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_AUTO_TRANSLATE, false)
+            setOnCheckedChangeListener { _, checked ->
+                YuePrefsClient.putBool(this@YueBrowserActivity, YuePrefsClient.KEY_AUTO_TRANSLATE, checked)
+            }
+        })
+        col.addView(autoRow)
+
+        var dlg: android.app.Dialog? = null
+
+        fun optionRow(label: String, valLabel: String, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = YueTheme.ripple(this@YueBrowserActivity, palette.pillBg, 12f, palette.isDark)
+                setPadding(YueTheme.dp(this@YueBrowserActivity, 12f), YueTheme.dp(this@YueBrowserActivity, 11f), YueTheme.dp(this@YueBrowserActivity, 12f), YueTheme.dp(this@YueBrowserActivity, 11f))
+                setOnClickListener {
+                    dlg?.dismiss()
+                    onClick()
+                }
+            }
+            row.addView(YueTheme.text(this, label, 14f, palette.textPrimary), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(YueTheme.text(this, valLabel, 13f, palette.accent, medium = true))
+            col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = YueTheme.dp(this@YueBrowserActivity, 8f)
+            })
+        }
+
+        val curSrc = YueTranslator.defaultSourceLang(this)
+        val curDst = YueTranslator.defaultTargetLang(this)
+        optionRow(getString(R.string.translate_source_lang), YueTranslator.labelFor(curSrc)) { showTranslateSourcePicker() }
+        optionRow(getString(R.string.translate_pick_lang), YueTranslator.labelFor(curDst)) { showTranslateLanguagePicker() }
+
+        if (host.isNotEmpty()) {
+            val never = YueTranslator.isNeverTranslateHost(this, host)
+            optionRow(
+                if (never) getString(R.string.translate_allow_site, host) else getString(R.string.translate_never_site, host),
+                ""
+            ) {
+                YueTranslator.setNeverTranslateHost(this, host, !never)
+                if (!never) closeTranslateBar(restore = true)
+            }
+        }
+        dlg = YueDialogs.showStyledDialog(
+            ctx = this,
+            palette = palette,
+            title = getString(R.string.translate_options),
+            iconPath = YueIcons.TRANSLATE,
+            asBottomSheet = true,
+            body = col
+        )
+    }
+
+    private fun showTranslateSourcePicker() {
+        val opts = listOf(YueTranslator.LangOption("auto", getString(R.string.translate_source_auto))) + YueTranslator.LANGUAGES
+        val labels = opts.map { it.label }
+        val cur = YueTranslator.defaultSourceLang(this)
+        val checked = opts.indexOfFirst { it.code == cur }.coerceAtLeast(0)
+        YueDialogs.showSingleChoice(
+            ctx = this,
+            title = getString(R.string.translate_source_lang),
+            options = labels,
+            selectedIndex = checked,
+            iconPath = YueIcons.LANGUAGE,
+            palette = palette
+        ) { which ->
+            YuePrefsClient.putString(this, YuePrefsClient.KEY_TRANSLATE_SOURCE_LANG, opts[which].code)
+            startPageTranslation()
+        }
+    }
+
     private fun showTranslateLanguagePicker() {
         val langs = YueTranslator.LANGUAGES
-        val labels = langs.map { it.label }.toTypedArray()
+        val labels = langs.map { it.label }
         val cur = YueTranslator.defaultTargetLang(this)
         val checked = langs.indexOfFirst { it.code == cur }.coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.translate_pick_lang))
-            .setSingleChoiceItems(labels, checked) { dlg, which ->
-                val chosen = langs[which].code
-                YuePrefsClient.putString(this, YuePrefsClient.KEY_TRANSLATE_LANG, chosen)
-                dlg.dismiss()
-                startPageTranslation()
-            }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .show()
+        YueDialogs.showSingleChoice(
+            ctx = this,
+            title = getString(R.string.translate_pick_lang),
+            options = labels,
+            selectedIndex = checked,
+            iconPath = YueIcons.TRANSLATE,
+            palette = palette
+        ) { which ->
+            val chosen = langs[which].code
+            YuePrefsClient.putString(this, YuePrefsClient.KEY_TRANSLATE_LANG, chosen)
+            startPageTranslation()
+        }
     }
 
     private fun closeTranslateBar(restore: Boolean) {
@@ -667,6 +910,7 @@ open class YueBrowserActivity : Activity() {
                 tab.title = ""
                 tab.isLoading = false
                 tab.sslBypassedHost = ""
+                tab.themeColor = null
                 refreshUi()
                 persistTabsAsync()
                 return
@@ -687,7 +931,7 @@ open class YueBrowserActivity : Activity() {
         tab.url = cleaned
         tab.sslBypassedHost = ""
         val wv = ensureWebView(tab)
-        wv.settings.userAgentString = UserAgentManager.resolveFor(this, cleaned, tab.desktopMode)
+        applySitePoliciesToWebView(tab, wv, cleaned)
         wv.loadUrl(cleaned)
         tabManager.hibernateExcessBackgroundTabs { onBeforeWebViewDestroy(it) }
     }
@@ -734,6 +978,7 @@ open class YueBrowserActivity : Activity() {
             layoutAlgorithm = if (tab.desktopMode) WebSettings.LayoutAlgorithm.NORMAL else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
             builtInZoomControls = true
             displayZoomControls = false
+            textZoom = textZoomCache
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = false
             allowFileAccess = false
@@ -741,10 +986,18 @@ open class YueBrowserActivity : Activity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
             userAgentString = UserAgentManager.resolveFor(this@YueBrowserActivity, tab.url, tab.desktopMode)
+            if (Build.VERSION.SDK_INT >= 26) {
+                safeBrowsingEnabled = false
+            }
             if (Build.VERSION.SDK_INT >= 33) {
                 isAlgorithmicDarkeningAllowed = palette.isDark
             }
         }
+        if (Build.VERSION.SDK_INT >= 26) {
+            // Keep Chromium renderer alive at IMPORTANT priority while background media plays across app switches!
+            wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        }
+        attachWebViewScrollAndEdgeGestures(wv, tab)
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(wv, !isIncognito)
@@ -768,6 +1021,11 @@ open class YueBrowserActivity : Activity() {
                     return true
                 }
                 if (lower.startsWith("http://") || lower.startsWith("https://")) {
+                    val reqPath = (request.url?.path ?: "").lowercase()
+                    if (request.isForMainFrame && request.hasGesture() && reqPath.endsWith(".user.js")) {
+                        YueUserscriptsActivity.promptInstallFromUrl(this@YueBrowserActivity, reqUrl, activityScope)
+                        return true
+                    }
                     val srcHost = YueNative.nativeExtractHost(tab.url)
                     if (ExternalAppLauncher.maybeHandleHttpAppLink(
                             activity = this@YueBrowserActivity,
@@ -809,9 +1067,18 @@ open class YueBrowserActivity : Activity() {
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                val prevHost = YueNative.nativeExtractHost(tab.url)
+                val nextHost = YueNative.nativeExtractHost(url)
                 tab.url = url
                 tab.isLoading = true
                 tab.progress = 15
+                if (prevHost != nextHost) {
+                    tab.themeColor = null
+                    bgMediaController.clearTabMeta(tab.id)
+                    if (tab.id == tabManager.activeTab()?.id) {
+                        syncActiveTabPalette()
+                    }
+                }
                 onPageNavigationStarted(tab, url)
                 refreshToolbarOnly()
             }
@@ -851,6 +1118,17 @@ open class YueBrowserActivity : Activity() {
                 }
             }
 
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                // Recover gracefully without crashing the browser process if OS kills renderer under extreme RAM pressure
+                val targetUrl = tab.url
+                tabManager.destroyTabWebView(tab) { onBeforeWebViewDestroy(it) }
+                if (!isFinishing && !isDestroyed && tab.id == tabManager.activeTab()?.id && !tab.isNtp && targetUrl.isNotEmpty()) {
+                    attachAndLoadTab(tab, targetUrl)
+                    refreshUi()
+                }
+                return true
+            }
+
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 val errUrl = error.url ?: tab.url
                 val errHost = YueNative.nativeExtractHost(errUrl)
@@ -859,17 +1137,23 @@ open class YueBrowserActivity : Activity() {
                     handler.cancel()
                     return
                 }
-                AlertDialog.Builder(this@YueBrowserActivity)
-                    .setTitle(getString(R.string.ssl_warning_title))
-                    .setMessage(getString(R.string.ssl_warning_body, errHost))
-                    .setPositiveButton(getString(R.string.ssl_proceed)) { _, _ ->
+                YueDialogs.showConfirm(
+                    ctx = this@YueBrowserActivity,
+                    title = getString(R.string.ssl_warning_title),
+                    message = getString(R.string.ssl_warning_body, errHost),
+                    positiveText = getString(R.string.ssl_proceed),
+                    negativeText = getString(R.string.cancel),
+                    iconPath = YueIcons.WARN,
+                    danger = true,
+                    palette = palette,
+                    onPositive = {
                         tab.sslBypassedHost = errHost
                         handler.proceed()
                         refreshToolbarOnly()
-                    }
-                    .setNegativeButton(getString(R.string.cancel)) { _, _ -> handler.cancel() }
-                    .setOnCancelListener { handler.cancel() }
-                    .show()
+                    },
+                    onNegative = { handler.cancel() },
+                    onCancel = { handler.cancel() }
+                )
             }
         }
 
@@ -888,7 +1172,8 @@ open class YueBrowserActivity : Activity() {
             }
 
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-                if (!isUserGesture) return false
+                val site = YuePrefsClient.getSiteSetting(this@YueBrowserActivity, YueNative.nativeExtractHost(tab.url))
+                if (!isUserGesture && site.allowPopups != 1) return false
                 // Preserve real WebViewTransport so OAuth `window.opener` / `postMessage` works intact!
                 val popupTab = tabManager.createTab("about:blank", makeActive = true)
                 val popupWv = ensureWebView(popupTab)
@@ -897,6 +1182,39 @@ open class YueBrowserActivity : Activity() {
                 resultMsg.sendToTarget()
                 refreshUi()
                 return true
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+                val host = YueNative.nativeExtractHost(origin)
+                val site = YuePrefsClient.getSiteSetting(this@YueBrowserActivity, host)
+                when (site.allowLocation) {
+                    1 -> callback.invoke(origin, true, false)
+                    2 -> callback.invoke(origin, false, false)
+                    else -> {
+                        if (isFinishing || isDestroyed) {
+                            callback.invoke(origin, false, false)
+                            return
+                        }
+                        YueDialogs.showConfirm(
+                            ctx = this@YueBrowserActivity,
+                            title = getString(R.string.site_location_perm),
+                            message = getString(R.string.perm_location_body, host.ifEmpty { origin }),
+                            positiveText = getString(R.string.allow),
+                            negativeText = getString(R.string.deny),
+                            iconPath = YueIcons.SHIELD,
+                            palette = palette,
+                            onPositive = {
+                                if (!isIncognito && host.isNotEmpty()) YuePrefsClient.setSiteAllowLocation(this@YueBrowserActivity, host, 1)
+                                callback.invoke(origin, true, false)
+                            },
+                            onNegative = {
+                                if (!isIncognito && host.isNotEmpty()) YuePrefsClient.setSiteAllowLocation(this@YueBrowserActivity, host, 2)
+                                callback.invoke(origin, false, false)
+                            },
+                            onCancel = { callback.invoke(origin, false, false) }
+                        )
+                    }
+                }
             }
 
             override fun onCloseWindow(window: WebView) {
@@ -963,13 +1281,18 @@ open class YueBrowserActivity : Activity() {
                         return
                     }
                     val host = request.origin?.host ?: ""
-                    AlertDialog.Builder(this@YueBrowserActivity)
-                        .setTitle(getString(R.string.perm_mic_title))
-                        .setMessage(getString(R.string.perm_mic_body, host))
-                        .setPositiveButton(getString(R.string.allow)) { _, _ -> request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) }
-                        .setNegativeButton(getString(R.string.deny)) { _, _ -> request.deny() }
-                        .setOnCancelListener { request.deny() }
-                        .show()
+                    YueDialogs.showConfirm(
+                        ctx = this@YueBrowserActivity,
+                        title = getString(R.string.perm_mic_title),
+                        message = getString(R.string.perm_mic_body, host),
+                        positiveText = getString(R.string.allow),
+                        negativeText = getString(R.string.deny),
+                        iconPath = YueIcons.MIC,
+                        palette = palette,
+                        onPositive = { request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) },
+                        onNegative = { request.deny() },
+                        onCancel = { request.deny() }
+                    )
                 } else if (!isIncognito && res.contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID) &&
                     request.origin?.scheme == "https"
                 ) {
@@ -983,30 +1306,38 @@ open class YueBrowserActivity : Activity() {
 
     private fun showHttpsFallbackDialog(host: String, httpUrl: String, view: WebView) {
         if (isFinishing || isDestroyed) return
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.https_warning_title))
-            .setMessage(getString(R.string.https_warning_body, host))
-            .setPositiveButton(getString(R.string.https_continue_http)) { _, _ ->
+        YueDialogs.showConfirm(
+            ctx = this,
+            title = getString(R.string.https_warning_title),
+            message = getString(R.string.https_warning_body, host),
+            positiveText = getString(R.string.https_continue_http),
+            negativeText = getString(R.string.cancel),
+            iconPath = YueIcons.LOCK,
+            danger = true,
+            palette = palette,
+            onPositive = {
                 httpAllowedHosts.add(host)
                 view.loadUrl(httpUrl)
             }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .show()
+        )
     }
 
     protected fun refreshUi() {
         val active = tabManager.activeTab() ?: return
+        syncActiveTabPalette()
         for (t in tabManager.tabs) {
             t.webView?.visibility = if (t.id == active.id && !active.isNtp) View.VISIBLE else View.GONE
         }
         ntpView.visibility = if (active.isNtp) View.VISIBLE else View.GONE
         if (active.isNtp) {
+            toolbarHost.resetScrollVisibility()
             val shortcuts = YuePrefsClient.loadShortcuts(this)
             val blocked = YuePrefsClient.getLong(this, YuePrefsClient.KEY_SHIELDS_TOTAL_BLOCKED, 0L)
             val dnsOn = YuePrefsClient.getBool(this, YuePrefsClient.KEY_DNS_ENABLED, false)
             val dnsLabel = if (dnsOn) getString(R.string.dns_auto) else getString(R.string.dns_off)
             ntpView.render(palette, shortcuts, blocked, dnsLabel)
         }
+        syncBrowserFrameMargins()
         refreshToolbarOnly()
     }
 
@@ -1045,7 +1376,12 @@ open class YueBrowserActivity : Activity() {
         val wv = tab.webView ?: return
         if (tab.isNtp) return
         wv.stopLoading()
+        val host = YueNative.nativeExtractHost(tab.url)
+        val site = if (host.isNotEmpty()) YuePrefsClient.getSiteSetting(this, host) else YuePrefsClient.SiteSetting()
         wv.settings.apply {
+            javaScriptEnabled = site.blockJs == 0
+            javaScriptCanOpenWindowsAutomatically = site.allowPopups == 1
+            textZoom = textZoomCache
             userAgentString = UserAgentManager.resolveFor(this@YueBrowserActivity, tab.url, tab.desktopMode)
             useWideViewPort = true
             loadWithOverviewMode = tab.desktopMode
@@ -1110,21 +1446,22 @@ open class YueBrowserActivity : Activity() {
     }
 
     private fun showQuickTabDialog() {
-        val items = arrayOf(getString(R.string.new_tab), getString(R.string.incognito_tab), getString(R.string.close_all_tabs))
-        AlertDialog.Builder(this)
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> openNewTab("yue://newtab")
-                    1 -> switchIncognitoWindow()
-                    2 -> {
-                        tabManager.closeAllTabs { onBeforeWebViewDestroy(it) }
-                        tabManager.createTab("yue://newtab", makeActive = true)
-                        refreshUi()
-                        persistTabsAsync()
-                    }
+        YueDialogs.showActionMenu(
+            ctx = this,
+            title = getString(R.string.tabs_normal, tabManager.tabs.size),
+            iconPath = YueIcons.LAYOUT,
+            palette = palette,
+            items = listOf(
+                YueDialogs.MenuItem(getString(R.string.new_tab), YueIcons.PLUS) { openNewTab("yue://newtab") },
+                YueDialogs.MenuItem(getString(R.string.incognito_tab), YueIcons.INCOGNITO) { switchIncognitoWindow() },
+                YueDialogs.MenuItem(getString(R.string.close_all_tabs), YueIcons.TRASH, danger = true) {
+                    tabManager.closeAllTabs { onBeforeWebViewDestroy(it) }
+                    tabManager.createTab("yue://newtab", makeActive = true)
+                    refreshUi()
+                    persistTabsAsync()
                 }
-            }
-            .show()
+            )
+        )
     }
 
     private fun openBottomMenu() {
@@ -1211,7 +1548,21 @@ open class YueBrowserActivity : Activity() {
                 onBgPlaySettings = { openSettingsPage(YueSettingsActivity.PAGE_KEY_MEDIA) },
                 onStorageSettings = { openSettingsPage(YueSettingsActivity.PAGE_KEY_STORAGE) },
                 onLayoutPreset = { openSettingsPage(YueSettingsActivity.PAGE_KEY_APPEARANCE) },
-                onSettings = { openSettingsPage(null) }
+                onSettings = { openSettingsPage(null) },
+                onCopyLink = {
+                    if (!tab.isNtp && tab.url.isNotEmpty()) copyLinkWithPreference(tab.url)
+                },
+                onShare = {
+                    if (!tab.isNtp && tab.url.isNotEmpty()) shareUrl(tab.url, tab.title)
+                },
+                onReaderMode = { openReaderMode() },
+                onExportSheet = { openExportSheet() },
+                onTextZoom = { openTextZoomSheet() },
+                onExtensions = {
+                    prepareForInternalActivity()
+                    startActivity(Intent(this, YueUserscriptsActivity::class.java))
+                },
+                onWebConsole = { toggleWebConsole() }
             )
         )
     }
@@ -1225,13 +1576,25 @@ open class YueBrowserActivity : Activity() {
         }
         wv.evaluateJavascript("(function(){return document.documentElement?document.documentElement.outerHTML:'';})()") { rawJson ->
             val decoded = decodeEvaluateJsString(rawJson)
-            YueSourceViewerActivity.pendingSourceText = decoded
+            val payloadPath = writeTempIpcPayload("source", decoded)
+            if (payloadPath == null) YueSourceViewerActivity.pendingSourceText = decoded
             prepareForInternalActivity()
             startActivity(Intent(this, YueSourceViewerActivity::class.java).apply {
                 putExtra(YueSourceViewerActivity.EXTRA_URL, tab.url)
                 putExtra(YueSourceViewerActivity.EXTRA_INCOGNITO, isIncognito)
+                if (payloadPath != null) putExtra(YueSourceViewerActivity.EXTRA_PAYLOAD_FILE, payloadPath)
             })
         }
+    }
+
+    private fun writeTempIpcPayload(prefix: String, text: String): String? {
+        if (text.isEmpty()) return null
+        return runCatching {
+            val dir = java.io.File(cacheDir, "ipc_payload").apply { mkdirs() }
+            val f = java.io.File(dir, "${prefix}_${System.nanoTime()}.tmp")
+            f.writeText(text, Charsets.UTF_8)
+            f.absolutePath
+        }.getOrNull()
     }
 
     private fun launchQrScanner() {
@@ -1287,11 +1650,35 @@ open class YueBrowserActivity : Activity() {
         }
     }
 
-    private fun applyLiveAppearance() {
-        palette = YueTheme.resolve(this, isIncognito)
-        currentPreset = BrowserLayoutPreset.fromId(
-            YuePrefsClient.getInt(this, YuePrefsClient.KEY_LAYOUT_PRESET, BrowserLayoutPreset.DEFAULT.id)
-        )
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!isIncognito && ::toolbarHost.isInitialized) {
+            val nextBase = YueTheme.resolve(this, false, newConfig.uiMode)
+            if (nextBase != basePalette) {
+                applyLiveAppearance(newConfig.uiMode)
+            }
+        }
+    }
+
+    private fun computeEffectivePalette(): YueTheme.Palette {
+        val active = if (::tabManager.isInitialized) tabManager.activeTab() else null
+        return if (!isIncognito && dynamicTabColorCache && active != null && !active.isNtp) {
+            YueTheme.forTabColor(basePalette, active.themeColor)
+        } else {
+            basePalette
+        }
+    }
+
+    private fun syncActiveTabPalette() {
+        if (!::toolbarHost.isInitialized) return
+        val target = computeEffectivePalette()
+        if (target != palette) {
+            applyResolvedPalette(target)
+        }
+    }
+
+    private fun applyResolvedPalette(target: YueTheme.Palette) {
+        palette = target
         YueTheme.applySystemBars(this, palette)
         rootStack.setBackgroundColor(palette.bg)
         mainColumn.setBackgroundColor(palette.bg)
@@ -1304,9 +1691,17 @@ open class YueBrowserActivity : Activity() {
         translateToggleBtn.setTextColor(palette.textPrimary)
         translateToggleBtn.background = YueTheme.ripple(this, palette.pillBg, 12f, palette.isDark)
         toolbarHost.rebuild(this, currentPreset, palette)
+    }
+
+    private fun applyLiveAppearance(overrideUiMode: Int? = null) {
+        basePalette = YueTheme.resolve(this, isIncognito, overrideUiMode)
+        currentPreset = BrowserLayoutPreset.fromId(
+            YuePrefsClient.getInt(this, YuePrefsClient.KEY_LAYOUT_PRESET, BrowserLayoutPreset.DEFAULT.id)
+        )
+        applyResolvedPalette(computeEffectivePalette())
         if (Build.VERSION.SDK_INT >= 33) {
             for (t in tabManager.tabs) {
-                t.webView?.settings?.isAlgorithmicDarkeningAllowed = palette.isDark
+                t.webView?.settings?.isAlgorithmicDarkeningAllowed = basePalette.isDark
             }
         }
         refreshUi()
@@ -1337,25 +1732,45 @@ open class YueBrowserActivity : Activity() {
                 val raw = data?.getStringExtra(YueQrScannerActivity.EXTRA_QR_RESULT) ?: return
                 val parsed = YueNative.parseQrPayload(raw)
                 if (parsed.isUrl) {
-                    AlertDialog.Builder(this)
-                        .setTitle(getString(R.string.qr_result_url))
-                        .setMessage(parsed.value)
-                        .setPositiveButton(getString(R.string.open)) { _, _ -> navigateActiveTab(parsed.value) }
-                        .setNeutralButton(getString(R.string.copy)) { _, _ -> copyToClipboard(parsed.value) }
-                        .setNegativeButton(getString(R.string.cancel), null)
-                        .show()
+                    YueDialogs.showConfirm(
+                        ctx = this,
+                        title = getString(R.string.qr_result_url),
+                        message = parsed.value,
+                        positiveText = getString(R.string.open),
+                        negativeText = getString(R.string.cancel),
+                        neutralText = getString(R.string.copy),
+                        onNeutral = { copyToClipboard(parsed.value) },
+                        iconPath = YueIcons.QR,
+                        palette = palette,
+                        onPositive = { navigateActiveTab(parsed.value) }
+                    )
                 } else {
-                    AlertDialog.Builder(this)
-                        .setTitle(getString(R.string.qr_result_text))
-                        .setMessage(parsed.value)
-                        .setPositiveButton(getString(R.string.copy)) { _, _ -> copyToClipboard(parsed.value) }
-                        .setNeutralButton(getString(R.string.open)) { _, _ -> openUserInput(parsed.value) }
-                        .setNegativeButton(getString(R.string.cancel), null)
-                        .show()
+                    YueDialogs.showConfirm(
+                        ctx = this,
+                        title = getString(R.string.qr_result_text),
+                        message = parsed.value,
+                        positiveText = getString(R.string.copy),
+                        negativeText = getString(R.string.cancel),
+                        neutralText = getString(R.string.open),
+                        onNeutral = { openUserInput(parsed.value) },
+                        iconPath = YueIcons.QR,
+                        palette = palette,
+                        onPositive = { copyToClipboard(parsed.value) }
+                    )
                 }
             }
             REQ_SETTINGS -> {
-                recreate() // Ensures language + layout + theme reload cleanly
+                val openUrl = data?.getStringExtra(YueSettingsActivity.EXTRA_OPEN_URL)
+                val newLang = YueLocaleHelper.activeLanguageCode(this)
+                if (newLang != activeLanguageCode) {
+                    recreate() // Recreate ONLY when app language actually changed!
+                } else {
+                    refreshRuntimeSettingCaches()
+                    applyLiveAppearance()
+                }
+                if (!openUrl.isNullOrEmpty()) {
+                    openNewTab(openUrl)
+                }
             }
             REQ_BOOKMARKS -> if (resultCode == RESULT_OK) {
                 val url = data?.getStringExtra(YueBookmarksActivity.EXTRA_OPEN_URL) ?: return
@@ -1366,10 +1781,25 @@ open class YueBrowserActivity : Activity() {
                 val url = data?.getStringExtra(YueHistoryActivity.EXTRA_OPEN_URL) ?: return
                 navigateActiveTab(url)
             }
+            REQ_AUTOFILL_AUTH -> {
+                val entry = pendingAutofillEntry
+                val targetTabId = pendingAutofillTabId
+                pendingAutofillEntry = null
+                pendingAutofillTabId = -1
+                if (resultCode == RESULT_OK && entry != null) {
+                    val tab = tabManager.findTabById(targetTabId)
+                    val wv = tab?.webView
+                    if (tab != null && wv != null && tab.sslBypassedHost.isEmpty() &&
+                        YueNative.nativeExtractHost(tab.url).equals(entry.host, ignoreCase = true)
+                    ) {
+                        fillCredentialIntoWebView(wv, entry)
+                    }
+                }
+            }
         }
     }
 
-    protected fun copyToClipboard(text: String) {
+    protected fun copyToClipboard(text: String, showToast: Boolean = true) {
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         val clip = ClipData.newPlainText("Yue", text)
         if (isIncognito && Build.VERSION.SDK_INT >= 33) {
@@ -1378,7 +1808,9 @@ open class YueBrowserActivity : Activity() {
             }
         }
         cm.setPrimaryClip(clip)
-        Toast.makeText(this, getString(R.string.copied), Toast.LENGTH_SHORT).show()
+        if (showToast) {
+            Toast.makeText(this, getString(R.string.copied), Toast.LENGTH_SHORT).show()
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -1390,6 +1822,7 @@ open class YueBrowserActivity : Activity() {
                 findBar.visibility = View.GONE
                 tabManager.activeTab()?.webView?.clearMatches()
             }
+            translateBar.visibility == View.VISIBLE -> closeTranslateBar(restore = false)
             activeCustomView != null -> activeCustomCallback?.onCustomViewHidden()
             else -> {
                 val tab = tabManager.activeTab()
@@ -1405,11 +1838,34 @@ open class YueBrowserActivity : Activity() {
         }
     }
 
+    private fun refreshRuntimeSettingCaches() {
+        bgPlayEnabledCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_BG_PLAY, true)
+        autoPipEnabledCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_PIP, true)
+        autoHideToolbarCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_HIDE_TOOLBAR, false)
+        edgeGesturesCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_EDGE_GESTURES, true)
+        textZoomCache = YuePrefsClient.getInt(this, YuePrefsClient.KEY_TEXT_ZOOM, 100).coerceIn(50, 200)
+        videoGesturesCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_VIDEO_GESTURES, true)
+        dynamicTabColorCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_DYNAMIC_TAB_COLOR, true)
+        fullscreenVideoContainer.gesturesEnabled = videoGesturesCache
+        for (t in tabManager.tabs) {
+            t.webView?.settings?.textZoom = textZoomCache
+        }
+        syncBrowserFrameMargins()
+    }
+
     override fun onResume() {
         super.onResume()
         launchingInternalActivity = false
-        bgPlayEnabledCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_BG_PLAY, true)
-        autoPipEnabledCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_PIP, true)
+        refreshRuntimeSettingCaches()
+        if (!isIncognito && ::toolbarHost.isInitialized) {
+            val liveBase = YueTheme.resolve(this, false)
+            if (liveBase != basePalette) {
+                applyLiveAppearance()
+            } else {
+                syncActiveTabPalette()
+                refreshToolbarOnly()
+            }
+        }
         val activeWv = tabManager.activeTab()?.webView
         activeWv?.onResume()
         bgMediaController.sendControl(activeWv, "ENTER_FG")
@@ -1491,16 +1947,17 @@ open class YueBrowserActivity : Activity() {
     private fun applyPipChromeVisibility(inPip: Boolean) {
         if (inPip) {
             swipeRefresh.isEnabled = false
-            toolbarHost.topSlot.visibility = View.GONE
+            toolbarHost.resetScrollVisibility()
+            topChromeGroup.visibility = View.GONE
             toolbarHost.bottomSlot.visibility = View.GONE
-            findBar.visibility = View.GONE
             mainColumn.setPadding(0, 0, 0, 0)
         } else {
             swipeRefresh.isEnabled = true
-            toolbarHost.topSlot.visibility = View.VISIBLE
+            topChromeGroup.visibility = View.VISIBLE
             toolbarHost.bottomSlot.visibility = View.VISIBLE
             mainColumn.visibility = View.VISIBLE
             mainColumn.requestApplyInsets()
+            syncBrowserFrameMargins()
         }
     }
 
@@ -1550,6 +2007,7 @@ open class YueBrowserActivity : Activity() {
     }
 
     override fun onDestroy() {
+        MediaPlaybackService.commandListener = null
         try { unregisterReceiver(browserPipReceiver) } catch (_: RuntimeException) {}
         if (!isChangingConfigurations) {
             MediaPlaybackService.stopCleanly(this)
@@ -1564,12 +2022,25 @@ open class YueBrowserActivity : Activity() {
         bgMediaController.attachToWebView(wv, tab)
         installDocumentStartShields(wv)
         installYouTubeAdShield(wv)
+        if (!isIncognito && YuePrefsClient.getBool(this, YuePrefsClient.KEY_SAVE_PASSWORDS, true) &&
+            pwdBridgeJs.isNotEmpty() &&
+            androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)
+        ) {
+            try {
+                androidx.webkit.WebViewCompat.addDocumentStartJavaScript(wv, pwdBridgeJs, setOf("https://*"))
+            } catch (_: RuntimeException) {
+            }
+        }
         wv.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
             val name = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType)
-            if (url.lowercase().contains(".m3u8")) {
-                DownloadCoordinator.startHlsDownload(this, url, name, tab.url, isIncognito)
-            } else {
-                DownloadCoordinator.startDirectDownload(this, url, name, tab.url, mimeType ?: "*/*", isIncognito)
+            val lowerUrl = url.lowercase()
+            when {
+                lowerUrl.endsWith(".user.js") || lowerUrl.contains(".user.js?") || name.lowercase().endsWith(".user.js") ->
+                    YueUserscriptsActivity.promptInstallFromUrl(this, url, activityScope)
+                lowerUrl.contains(".m3u8") ->
+                    DownloadCoordinator.startHlsDownload(this, url, name, tab.url, isIncognito)
+                else ->
+                    DownloadCoordinator.startDirectDownload(this, url, name, tab.url, mimeType ?: "*/*", isIncognito)
             }
         }
     }
@@ -1586,7 +2057,7 @@ open class YueBrowserActivity : Activity() {
             val reqHost = uri.host ?: ""
             val qHost = YueNative.nativeExtractHost(qUrl)
             val safeUrl = if (reqHost.isNotEmpty() && reqHost.equals(qHost, ignoreCase = true)) qUrl else "https://$reqHost/"
-            return ShieldsManager.buildCosmeticBundleResponse(this, safeUrl, tab.desktopMode)
+            return ShieldsManager.buildCosmeticBundleResponse(this, safeUrl, tab.desktopMode, isIncognito)
         }
         val reqUrl = uri.toString()
         val blocked = ShieldsManager.shouldIntercept(this, tab.id, tab.url, request, isIncognito)
@@ -1600,7 +2071,14 @@ open class YueBrowserActivity : Activity() {
                 k.equals("Accept", ignoreCase = true) -> accept = v
             }
         }
-        if (mediaSnifferRegistry.record(tab.id, tab.url, reqUrl, dest, accept)) {
+        // Keep network sniffing strictly limited to real media/stream/document assets like Via (ignore noisy icons/images)
+        val lowerReqPath = (uri.path ?: "").lowercase()
+        val isUiImageNoise = dest.equals("image", ignoreCase = true) ||
+            accept.startsWith("image/", ignoreCase = true) ||
+            lowerReqPath.endsWith(".png") || lowerReqPath.endsWith(".jpg") || lowerReqPath.endsWith(".jpeg") ||
+            lowerReqPath.endsWith(".webp") || lowerReqPath.endsWith(".gif") || lowerReqPath.endsWith(".svg") ||
+            lowerReqPath.endsWith(".avif") || lowerReqPath.endsWith(".ico")
+        if (!isUiImageNoise && mediaSnifferRegistry.record(tab.id, tab.url, reqUrl, dest, accept)) {
             runOnUiThread { refreshToolbarOnly() }
         }
         return null
@@ -1612,6 +2090,7 @@ open class YueBrowserActivity : Activity() {
         tab.isMediaPlaying = false
         tab.isVideoPlaying = false
         tab.lastVideoPlayingMs = 0L
+        toolbarHost.resetScrollVisibility()
         closeTranslateBar(restore = false)
         updateBrowserPipParams(false)
     }
@@ -1625,6 +2104,20 @@ open class YueBrowserActivity : Activity() {
             tab.lastVideoPlayingMs = 0L
             updateBrowserPipParams(false)
         }
+        if (!isIncognito && tab.sslBypassedHost.isEmpty() && url.startsWith("https://") &&
+            YuePrefsClient.getBool(this, YuePrefsClient.KEY_SAVE_PASSWORDS, true)
+        ) {
+            tab.webView?.postDelayed({
+                if (!isFinishing && !isDestroyed && tab.url == url) {
+                    tab.webView?.let { maybeOfferAutofill(tab, it, url) }
+                }
+            }, 350L)
+        }
+        tab.webView?.postDelayed({
+            if (!isFinishing && !isDestroyed && tab.url == url) {
+                tab.webView?.let { probeTabThemeColor(tab, it, url) }
+            }
+        }, 280L)
     }
 
     protected open fun onPageNavigationFinished(tab: TabManager.BrowserTab, wv: WebView, url: String) {
@@ -1652,6 +2145,285 @@ open class YueBrowserActivity : Activity() {
             val on = ShieldsManager.isShieldsActiveFor(this, url)
             wv.evaluateJavascript("if(window.__yueSetYtShields){window.__yueSetYtShields($on);}", null)
         }
+        val docEndScripts = if (isIncognito) "" else YueUserscriptEngine.buildDocumentEndJs(this, url)
+        if (docEndScripts.isNotEmpty()) {
+            wv.evaluateJavascript(docEndScripts, null)
+        }
+        if (!isIncognito && tab.sslBypassedHost.isEmpty() && url.startsWith("https://") &&
+            YuePrefsClient.getBool(this, YuePrefsClient.KEY_SAVE_PASSWORDS, true)
+        ) {
+            maybeOfferAutofill(tab, wv, url)
+        }
+        if (!isIncognito && tab.id == tabManager.activeTab()?.id &&
+            YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_TRANSLATE, false)
+        ) {
+            maybeAutoTranslatePage(tab, wv, url)
+        }
+        probeTabThemeColor(tab, wv, url)
+    }
+
+    private fun probeTabThemeColor(tab: TabManager.BrowserTab, wv: WebView, expectedUrl: String) {
+        if (isIncognito || tab.isNtp || !dynamicTabColorCache) return
+        if (!expectedUrl.startsWith("http://") && !expectedUrl.startsWith("https://")) return
+        wv.evaluateJavascript(THEME_COLOR_EXTRACT_JS) { raw ->
+            if (isFinishing || isDestroyed || tab.url != expectedUrl) return@evaluateJavascript
+            val parsed = YueTheme.parseCssColor(decodeEvaluateJsString(raw))
+            if (parsed != tab.themeColor) {
+                tab.themeColor = parsed
+                if (tab.id == tabManager.activeTab()?.id) {
+                    syncActiveTabPalette()
+                    refreshToolbarOnly()
+                }
+            }
+        }
+    }
+
+    private fun maybeAutoTranslatePage(tab: TabManager.BrowserTab, wv: WebView, url: String) {
+        val host = YueNative.nativeExtractHost(url)
+        if (host.isEmpty() || YueTranslator.isNeverTranslateHost(this, host)) return
+        val targetLang = YueTranslator.defaultTargetLang(this)
+        val targetPrefix = targetLang.substringBefore('-').lowercase()
+        wv.evaluateJavascript("(function(){return (document.documentElement&&document.documentElement.lang)||'';})()") { raw ->
+            if (isFinishing || isDestroyed || tab.id != tabManager.activeTab()?.id || translateActive) return@evaluateJavascript
+            val pageLang = decodeEvaluateJsString(raw).trim().lowercase().substringBefore('-')
+            if (pageLang.isNotEmpty() && pageLang != targetPrefix) {
+                startPageTranslation()
+            }
+        }
+    }
+
+    private fun maybeOfferAutofill(tab: TabManager.BrowserTab, wv: WebView, url: String) {
+        if (tab.sslBypassedHost.isNotEmpty() || !url.startsWith("https://")) return
+        val entries = YuePasswordVault.listEntriesForUrl(this, url)
+        if (entries.isEmpty()) return
+        val host = YueNative.nativeExtractHost(url)
+        val promptKey = "${tab.id}:$host"
+        if (promptKey == lastPromptedLoginKey) return
+        wv.evaluateJavascript("(function(){return !!document.querySelector('input[type=\"password\"]');})()") { res ->
+            if (res == "true" && !isFinishing && !isDestroyed && tab.id == tabManager.activeTab()?.id) {
+                lastPromptedLoginKey = promptKey
+                YueDialogs.showActionMenu(
+                    ctx = this,
+                    title = getString(R.string.passwords_autofill_title, host),
+                    iconPath = YueIcons.KEY,
+                    palette = palette,
+                    items = entries.map { entry ->
+                        YueDialogs.MenuItem(entry.username, YueIcons.PERSON) {
+                            authenticateAndFillEntry(tab.id, wv, entry)
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun authenticateAndFillEntry(tabId: Int, wv: WebView, entry: YuePrefsClient.CredentialEntry) {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        if (km != null && km.isDeviceSecure) {
+            val intent = km.createConfirmDeviceCredentialIntent(
+                getString(R.string.passwords_autofill_title, entry.host),
+                getString(R.string.passwords_unlock_desc)
+            )
+            if (intent != null) {
+                pendingAutofillTabId = tabId
+                pendingAutofillEntry = entry
+                prepareForInternalActivity()
+                try {
+                    startActivityForResult(intent, REQ_AUTOFILL_AUTH)
+                    return
+                } catch (_: Exception) {
+                    pendingAutofillEntry = null
+                    pendingAutofillTabId = -1
+                }
+            }
+        }
+        fillCredentialIntoWebView(wv, entry)
+    }
+
+    private fun fillCredentialIntoWebView(wv: WebView, entry: YuePrefsClient.CredentialEntry) {
+        val plain = YuePasswordVault.decryptEntry(entry)
+        if (plain.isEmpty()) return
+        val uJson = org.json.JSONObject.quote(entry.username)
+        val pJson = org.json.JSONObject.quote(plain)
+        wv.evaluateJavascript("if(window.__yueFillLogin){window.__yueFillLogin($uJson,$pJson);}", null)
+    }
+
+    private fun syncBrowserFrameMargins() {
+        val lp = swipeRefresh.layoutParams as? FrameLayout.LayoutParams ?: return
+        val topH = if (topChromeGroup.visibility == View.VISIBLE) topChromeGroup.height else 0
+        val botH = if (toolbarHost.bottomSlot.visibility == View.VISIBLE) toolbarHost.bottomSlot.height else 0
+        val isFloatingZen = currentPreset == BrowserLayoutPreset.TICH_PHONG_ZEN
+        val wantTopMargin = if (autoHideToolbarCache) 0 else topH
+        val wantBotMargin = if (autoHideToolbarCache || isFloatingZen) 0 else botH
+        if (lp.topMargin != wantTopMargin || lp.bottomMargin != wantBotMargin) {
+            lp.topMargin = wantTopMargin
+            lp.bottomMargin = wantBotMargin
+            swipeRefresh.layoutParams = lp
+        }
+        val ntpPadTop = if (autoHideToolbarCache) topH else 0
+        val ntpPadBot = if (autoHideToolbarCache || isFloatingZen) botH else 0
+        if (ntpView.paddingTop != ntpPadTop || ntpView.paddingBottom != ntpPadBot) {
+            ntpView.setPadding(0, ntpPadTop, 0, ntpPadBot)
+        }
+    }
+
+    private fun applySitePoliciesToWebView(tab: TabManager.BrowserTab, wv: WebView, url: String) {
+        val host = YueNative.nativeExtractHost(url)
+        val site = if (host.isNotEmpty()) YuePrefsClient.getSiteSetting(this, host) else YuePrefsClient.SiteSetting()
+        when (site.rememberDesktop) {
+            1 -> tab.desktopMode = true
+            2 -> tab.desktopMode = false
+        }
+        wv.settings.apply {
+            javaScriptEnabled = site.blockJs == 0
+            javaScriptCanOpenWindowsAutomatically = site.allowPopups == 1
+            textZoom = textZoomCache
+            useWideViewPort = true
+            loadWithOverviewMode = tab.desktopMode
+            layoutAlgorithm = if (tab.desktopMode) WebSettings.LayoutAlgorithm.NORMAL else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
+            userAgentString = UserAgentManager.resolveFor(this@YueBrowserActivity, url, tab.desktopMode)
+        }
+    }
+
+    private fun attachWebViewScrollAndEdgeGestures(wv: WebView, tab: TabManager.BrowserTab) {
+        wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            if (!autoHideToolbarCache || tab.isNtp || activeCustomView != null || tab.id != tabManager.activeTab()?.id) return@setOnScrollChangeListener
+            val dy = scrollY - oldScrollY
+            if (scrollY <= 8 || dy < -18) {
+                toolbarHost.setScrollHidden(false)
+            } else if (dy > 22 && scrollY > 64) {
+                toolbarHost.setScrollHidden(true)
+            }
+        }
+        var edgeStartX = 0f
+        var edgeStartY = 0f
+        var edgeActive = 0 // 0=none, 1=left(back), 2=right(fwd)
+        val edgeWidthPx = YueTheme.dpF(this, 26f)
+        val triggerPx = YueTheme.dpF(this, 76f)
+        wv.setOnTouchListener { view, ev ->
+            if (!edgeGesturesCache) return@setOnTouchListener false
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    edgeStartX = ev.x
+                    edgeStartY = ev.y
+                    edgeActive = when {
+                        ev.x <= edgeWidthPx -> 1
+                        ev.x >= view.width - edgeWidthPx -> 2
+                        else -> 0
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (edgeActive != 0) {
+                        val dx = ev.x - edgeStartX
+                        val dy = ev.y - edgeStartY
+                        if (abs(dx) > triggerPx && abs(dx) > abs(dy) * 2.0f) {
+                            if (edgeActive == 1 && dx > 0f && wv.canGoBack()) {
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                wv.goBack()
+                            } else if (edgeActive == 2 && dx < 0f && wv.canGoForward()) {
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                wv.goForward()
+                            }
+                        }
+                        edgeActive = 0
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> edgeActive = 0
+            }
+            false
+        }
+    }
+
+    private fun copyLinkWithPreference(rawUrl: String) {
+        val clean = if (YuePrefsClient.getBool(this, YuePrefsClient.KEY_CLEAN_COPY_LINK, true)) {
+            YueNative.nativeStripTrackingParams(rawUrl)
+        } else rawUrl
+        copyToClipboard(clean, showToast = false)
+        Toast.makeText(this, getString(R.string.link_copied), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun shareUrl(url: String, title: String) {
+        if (url.isBlank()) return
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, url)
+            if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+        }
+        startActivity(Intent.createChooser(share, getString(R.string.share_link)))
+    }
+
+    private fun openReaderMode() {
+        val tab = tabManager.activeTab() ?: return
+        val wv = tab.webView
+        if (tab.isNtp || wv == null || readerModeJs.isEmpty()) {
+            Toast.makeText(this, getString(R.string.reader_empty), Toast.LENGTH_SHORT).show()
+            return
+        }
+        wv.evaluateJavascript(readerModeJs) { rawJson ->
+            val decoded = decodeEvaluateJsString(rawJson)
+            val payloadPath = writeTempIpcPayload("reader", decoded)
+            if (payloadPath == null) YueReaderActivity.pendingArticleJson = decoded
+            prepareForInternalActivity()
+            startActivity(Intent(this, YueReaderActivity::class.java).apply {
+                putExtra(YueReaderActivity.EXTRA_URL, tab.url)
+                putExtra(YueReaderActivity.EXTRA_INCOGNITO, isIncognito)
+                if (payloadPath != null) putExtra(YueReaderActivity.EXTRA_PAYLOAD_FILE, payloadPath)
+            })
+        }
+    }
+
+    private fun openExportSheet() {
+        val tab = tabManager.activeTab() ?: return
+        val wv = tab.webView
+        if (tab.isNtp || wv == null) {
+            Toast.makeText(this, getString(R.string.source_empty), Toast.LENGTH_SHORT).show()
+            return
+        }
+        YueSheets.showExportSheet(
+            this,
+            palette,
+            onShare = { shareUrl(tab.url, tab.title) },
+            onCopy = { copyLinkWithPreference(tab.url) },
+            onQr = { QrMatrixEncoder.showQrDialog(this, tab.url, tab.title, palette) },
+            onPdf = { YuePageExporter.exportPdf(this, wv, tab.title) },
+            onOfflineMht = { YuePageExporter.saveOfflineMht(this, wv, tab.title) },
+            onShotVisible = { YuePageExporter.captureScreenshot(this, wv, tab.title, fullPage = false, scope = activityScope) },
+            onShotFull = { YuePageExporter.captureScreenshot(this, wv, tab.title, fullPage = true, scope = activityScope) },
+            onWebConsole = { toggleWebConsole() }
+        )
+    }
+
+    private fun openTextZoomSheet() {
+        YueSheets.showTextZoomSheet(this, palette, textZoomCache) { newZoom ->
+            textZoomCache = newZoom
+            YuePrefsClient.putInt(this, YuePrefsClient.KEY_TEXT_ZOOM, newZoom)
+            for (t in tabManager.tabs) {
+                t.webView?.settings?.textZoom = newZoom
+            }
+        }
+    }
+
+    private fun toggleWebConsole() {
+        val tab = tabManager.activeTab() ?: return
+        val wv = tab.webView
+        if (tab.isNtp || wv == null || webConsoleJs.isEmpty()) {
+            Toast.makeText(this, getString(R.string.source_empty), Toast.LENGTH_SHORT).show()
+            return
+        }
+        wv.evaluateJavascript(webConsoleJs, null)
+    }
+
+    private val readerModeJs: String by lazy {
+        try { assets.open("js/reader_mode.js").bufferedReader().use { it.readText() } } catch (_: Exception) { "" }
+    }
+
+    private val webConsoleJs: String by lazy {
+        try { assets.open("js/yue_console.js").bufferedReader().use { it.readText() } } catch (_: Exception) { "" }
+    }
+
+    private val pwdBridgeJs: String by lazy {
+        try { assets.open("js/pwd_bridge.js").bufferedReader().use { it.readText() } } catch (_: Exception) { "" }
     }
 
     private val shieldsBootstrapJs: String by lazy {
@@ -1747,7 +2519,7 @@ open class YueBrowserActivity : Activity() {
     }
 
     protected open fun getActiveTabMediaCount(tab: TabManager.BrowserTab): Int =
-        mediaSnifferRegistry.countForTab(tab.id)
+        mediaSnifferRegistry.listForTab(tab.id).count { it.category != 3 }
 
     protected open fun getActiveTabBlockedCount(tab: TabManager.BrowserTab): Int =
         ShieldsManager.getTabBlockedCount(tab.id)
@@ -1829,6 +2601,24 @@ open class YueBrowserActivity : Activity() {
         private const val REQ_NOTIF_PERM = 4505
         private const val REQ_BOOKMARKS = 4506
         private const val REQ_HISTORY = 4507
+        private const val REQ_AUTOFILL_AUTH = 4508
+
+        private const val THEME_COLOR_EXTRACT_JS =
+            "(function(){try{" +
+            "var ms=document.querySelectorAll('meta[name=\"theme-color\" i]');" +
+            "for(var i=0;i<ms.length;i++){var m=ms[i];var mq=m.getAttribute('media');" +
+            "if(mq&&window.matchMedia&&!window.matchMedia(mq).matches)continue;" +
+            "var c=(m.getAttribute('content')||'').trim();if(c)return c;}" +
+            "var probe=function(el){if(!el)return '';var bg=getComputedStyle(el).backgroundColor;" +
+            "if(!bg||bg==='transparent'||bg==='rgba(0, 0, 0, 0)')return '';" +
+            "var r=bg.match(/rgba?\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+(?:\\s*,\\s*([\\d.]+))?\\s*\\)/i);" +
+            "if(r&&r[1]!==undefined&&parseFloat(r[1])<0.78)return '';return bg;};" +
+            "var els=document.elementsFromPoint?document.elementsFromPoint(Math.floor(window.innerWidth/2),12):[];" +
+            "for(var j=0;j<els.length&&j<4;j++){if(els[j]===document.documentElement)continue;" +
+            "var pr=probe(els[j]);if(pr)return pr;}" +
+            "var hd=probe(document.querySelector('header,nav,[role=\"banner\"]'));if(hd)return hd;" +
+            "return probe(document.body)||probe(document.documentElement)||'';" +
+            "}catch(e){return '';}})()"
 
         /** Properly decodes Chromium evaluateJavascript JSON string including \uXXXX escapes! */
         fun decodeEvaluateJsString(raw: String?): String {

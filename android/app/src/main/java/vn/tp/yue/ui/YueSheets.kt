@@ -1,7 +1,6 @@
 package vn.tp.yue.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.Dialog
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -72,7 +71,14 @@ object YueSheets {
         val onBgPlaySettings: () -> Unit,
         val onStorageSettings: () -> Unit,
         val onLayoutPreset: () -> Unit,
-        val onSettings: () -> Unit
+        val onSettings: () -> Unit,
+        val onCopyLink: () -> Unit,
+        val onShare: () -> Unit,
+        val onReaderMode: () -> Unit,
+        val onExportSheet: () -> Unit,
+        val onTextZoom: () -> Unit,
+        val onExtensions: () -> Unit,
+        val onWebConsole: () -> Unit
     )
 
     private fun createBottomDialog(act: Activity, palette: YueTheme.Palette, content: View): Dialog? {
@@ -145,7 +151,7 @@ object YueSheets {
                 bottomMargin = YueTheme.dp(act, 10f)
             }
         }
-        fun addQuickIcon(path: String, enabled: Boolean, active: Boolean, desc: String, click: () -> Unit) {
+        fun addQuickIcon(path: String, enabled: Boolean, active: Boolean, desc: String, onLong: (() -> Unit)? = null, click: () -> Unit) {
             val tint = when {
                 active -> palette.accent
                 enabled -> palette.textPrimary
@@ -161,14 +167,22 @@ object YueSheets {
                     dialog?.dismiss()
                     click()
                 }
+                if (onLong != null) {
+                    setOnLongClickListener {
+                        dialog?.dismiss()
+                        onLong()
+                        true
+                    }
+                }
             }
             quickStrip.addView(btn, LinearLayout.LayoutParams(0, YueTheme.dp(act, 42f), 1f))
         }
-        addQuickIcon(YueIcons.BACK, actions.canGoBack, false, act.getString(R.string.back), actions.onBack)
-        addQuickIcon(YueIcons.FORWARD, actions.canGoForward, false, act.getString(R.string.forward), actions.onForward)
-        addQuickIcon(YueIcons.RELOAD, true, false, act.getString(R.string.reload), actions.onReload)
-        addQuickIcon(YueIcons.BOOKMARK, true, actions.isBookmarked, act.getString(R.string.bookmarks), actions.onBookmarkToggle)
-        addQuickIcon(YueIcons.PLUS, true, true, act.getString(R.string.new_tab), actions.onNewTab)
+        addQuickIcon(YueIcons.BACK, actions.canGoBack, false, act.getString(R.string.back), click = actions.onBack)
+        addQuickIcon(YueIcons.FORWARD, actions.canGoForward, false, act.getString(R.string.forward), click = actions.onForward)
+        addQuickIcon(YueIcons.RELOAD, true, false, act.getString(R.string.reload), click = actions.onReload)
+        addQuickIcon(YueIcons.COPY, true, false, act.getString(R.string.copy_link), onLong = actions.onShare, click = actions.onCopyLink)
+        addQuickIcon(YueIcons.BOOKMARK, true, actions.isBookmarked, act.getString(R.string.bookmarks), click = actions.onBookmarkToggle)
+        addQuickIcon(YueIcons.PLUS, true, true, act.getString(R.string.new_tab), click = actions.onNewTab)
         grid.addView(quickStrip)
 
         data class Tile(
@@ -192,12 +206,16 @@ object YueSheets {
             Tile(YueIcons.SETTINGS, act.getString(R.string.settings), onLongClick = actions.onLayoutPreset, click = actions.onSettings)
         )
         val proTiles = listOf(
+            Tile(YueIcons.BOOK_OPEN, act.getString(R.string.menu_reader_short), click = actions.onReaderMode),
+            Tile(YueIcons.EXPORT, act.getString(R.string.menu_export_short), onLongClick = actions.onShare, click = actions.onExportSheet),
+            Tile(YueIcons.TEXT_SIZE, act.getString(R.string.menu_zoom_short), click = actions.onTextZoom),
+            Tile(YueIcons.CODE_SCRIPT, act.getString(R.string.menu_extensions_short), click = actions.onExtensions),
             Tile(YueIcons.DNS, act.getString(R.string.menu_dns_short), click = actions.onSecureDns),
             Tile(YueIcons.HEADPHONES, act.getString(R.string.menu_bg_play_short), actions.bgPlayEnabled, onLongClick = actions.onBgPlaySettings, click = actions.onBgPlayToggle),
             Tile(YueIcons.DESKTOP, act.getString(R.string.menu_desktop_short), actions.desktopMode, click = actions.onDesktopToggle),
             Tile(YueIcons.TRANSLATE, act.getString(R.string.translate_page), actions.translateActive, click = actions.onTranslate),
             Tile(YueIcons.FIND, act.getString(R.string.menu_find_short), click = actions.onFindInPage),
-            Tile(YueIcons.CODE, act.getString(R.string.menu_source_short), click = actions.onViewSource),
+            Tile(YueIcons.CODE, act.getString(R.string.menu_source_short), onLongClick = actions.onWebConsole, click = actions.onViewSource),
             Tile(YueIcons.EXTERNAL, act.getString(R.string.menu_ua_short), click = actions.onUserAgent),
             Tile(YueIcons.WARN, act.getString(R.string.menu_blocker_short), click = actions.onElementBlocker)
         )
@@ -437,6 +455,10 @@ object YueSheets {
         url: String,
         sslBypassed: Boolean,
         incognito: Boolean,
+        onCopyUrl: () -> Unit = {},
+        onShareUrl: () -> Unit = {},
+        onShowQr: () -> Unit = {},
+        onOpenSiteControls: () -> Unit = {},
         onSiteSettingsChanged: () -> Unit
     ) {
         if (act.isFinishing || act.isDestroyed) return
@@ -480,11 +502,40 @@ object YueSheets {
 
         var dialog: Dialog? = null
         if (!isInternal) {
+            val quickLinkBar = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, YueTheme.dp(act, 12f), 0, YueTheme.dp(act, 4f))
+            }
+            fun linkPill(icon: String, labelRes: Int, onClick: () -> Unit): LinearLayout {
+                return LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    background = YueTheme.ripple(act, palette.pillBg, 14f, palette.isDark)
+                    setPadding(YueTheme.dp(act, 10f), YueTheme.dp(act, 9f), YueTheme.dp(act, 10f), YueTheme.dp(act, 9f))
+                    addView(YueIcons.iconView(act, icon, palette.accent, 16f, 20f))
+                    addView(YueTheme.text(act, act.getString(labelRes), 12.5f, palette.textPrimary, medium = true).apply {
+                        maxLines = 1
+                        setPadding(YueTheme.dp(act, 5f), 0, 0, 0)
+                    })
+                    setOnClickListener {
+                        dialog?.dismiss()
+                        onClick()
+                    }
+                }
+            }
+            quickLinkBar.addView(linkPill(YueIcons.COPY, R.string.copy_short, onCopyUrl),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
+            quickLinkBar.addView(linkPill(YueIcons.SHARE, R.string.share_short, onShareUrl),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
+            quickLinkBar.addView(linkPill(YueIcons.QR, R.string.qr_short, onShowQr),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            col.addView(quickLinkBar)
+
             col.addView(View(act).apply {
                 setBackgroundColor(palette.divider)
                 alpha = 0.55f
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
-                    topMargin = YueTheme.dp(act, 12f)
+                    topMargin = YueTheme.dp(act, 8f)
                     bottomMargin = YueTheme.dp(act, 6f)
                 }
             })
@@ -506,6 +557,12 @@ object YueSheets {
             }
             shieldRow.addView(sw)
             col.addView(shieldRow)
+
+            // Granular Site Controls + Cookie Viewer/Editor
+            col.addView(makeActionRow(act, palette, YueIcons.SLIDERS, act.getString(R.string.site_controls_title)) {
+                dialog?.dismiss()
+                onOpenSiteControls()
+            })
 
             // Open current URL directly in matching installed native app (YouTube, Shopee, TikTok, etc.)
             col.addView(makeActionRow(act, palette, YueIcons.EXTERNAL, act.getString(R.string.open_in_external_app)) {
@@ -734,14 +791,20 @@ object YueSheets {
                 background = YueTheme.ripple(act, YueTheme.withAlpha(palette.danger, 22), 12f, palette.isDark)
                 setPadding(YueTheme.dp(act, 10f), YueTheme.dp(act, 6f), YueTheme.dp(act, 10f), YueTheme.dp(act, 6f))
                 setOnClickListener {
-                    AlertDialog.Builder(act)
-                        .setMessage(act.getString(R.string.confirm_clear_history))
-                        .setPositiveButton(act.getString(R.string.delete)) { _, _ ->
+                    YueDialogs.showConfirm(
+                        ctx = act,
+                        title = act.getString(R.string.clear_browsing_data),
+                        message = act.getString(R.string.confirm_clear_history),
+                        positiveText = act.getString(R.string.delete),
+                        negativeText = act.getString(R.string.cancel),
+                        iconPath = YueIcons.TRASH,
+                        danger = true,
+                        palette = palette,
+                        onPositive = {
                             YuePrefsClient.clearHistory(act)
                             dialog?.dismiss()
                         }
-                        .setNegativeButton(act.getString(R.string.cancel), null)
-                        .show()
+                    )
                 }
             })
         }
@@ -961,5 +1024,106 @@ object YueSheets {
             cm.setCookie(url, "$name=; Max-Age=0; Path=/; Domain=.$host$secureSuffix")
         }
         cm.flush()
+    }
+
+    fun showExportSheet(
+        act: Activity,
+        palette: YueTheme.Palette,
+        onShare: () -> Unit,
+        onCopy: () -> Unit,
+        onQr: () -> Unit,
+        onPdf: () -> Unit,
+        onOfflineMht: () -> Unit,
+        onShotVisible: () -> Unit,
+        onShotFull: () -> Unit,
+        onWebConsole: () -> Unit
+    ) {
+        if (act.isFinishing || act.isDestroyed) return
+        val col = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(YueTheme.dp(act, 16f), YueTheme.dp(act, 2f), YueTheme.dp(act, 16f), YueTheme.dp(act, 8f))
+        }
+        var dialog: Dialog? = null
+        col.addView(YueTheme.text(act, act.getString(R.string.export_sheet_title), 16.5f, palette.textPrimary, medium = true))
+        col.addView(YueTheme.text(act, act.getString(R.string.export_sheet_sub), 12f, palette.textSecondary).apply {
+            setPadding(0, YueTheme.dp(act, 2f), 0, YueTheme.dp(act, 10f))
+        })
+        fun row(icon: String, labelRes: Int, action: () -> Unit) {
+            col.addView(makeActionRow(act, palette, icon, act.getString(labelRes)) {
+                dialog?.dismiss()
+                action()
+            })
+        }
+        row(YueIcons.SHARE, R.string.share_link, onShare)
+        row(YueIcons.COPY, R.string.copy_link, onCopy)
+        row(YueIcons.QR, R.string.qr_share_title, onQr)
+        row(YueIcons.EXPORT, R.string.export_pdf, onPdf)
+        row(YueIcons.DOWNLOAD, R.string.save_offline_mht, onOfflineMht)
+        row(YueIcons.IMAGE, R.string.capture_screenshot, onShotVisible)
+        row(YueIcons.LAYOUT, R.string.capture_full_page, onShotFull)
+        row(YueIcons.TERMINAL, R.string.web_inspector_console, onWebConsole)
+        dialog = createBottomDialog(act, palette, col)
+    }
+
+    fun showTextZoomSheet(
+        act: Activity,
+        palette: YueTheme.Palette,
+        currentZoom: Int,
+        onZoomChanged: (Int) -> Unit
+    ) {
+        if (act.isFinishing || act.isDestroyed) return
+        var zoom = currentZoom.coerceIn(50, 200)
+        val col = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(YueTheme.dp(act, 18f), YueTheme.dp(act, 4f), YueTheme.dp(act, 18f), YueTheme.dp(act, 10f))
+        }
+        val topRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topRow.addView(YueTheme.text(act, act.getString(R.string.text_zoom_title), 16.5f, palette.textPrimary, medium = true),
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val valTv = YueTheme.text(act, "$zoom%", 15f, palette.accent, medium = true)
+        topRow.addView(valTv)
+        col.addView(topRow)
+
+        val seek = android.widget.SeekBar(act).apply {
+            max = 150 // 50..200 step 1
+            progress = zoom - 50
+            setPadding(0, YueTheme.dp(act, 14f), 0, YueTheme.dp(act, 12f))
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                    val v = ((50 + p) / 5) * 5
+                    if (v != zoom) {
+                        zoom = v
+                        valTv.text = "$zoom%"
+                        onZoomChanged(zoom)
+                    }
+                }
+                override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {}
+            })
+        }
+        col.addView(seek)
+
+        val presetsRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+        for (pct in listOf(85, 100, 115, 130, 150)) {
+            val chip = YueTheme.text(act, "$pct%", 13f, palette.textPrimary, medium = true).apply {
+                gravity = Gravity.CENTER
+                background = YueTheme.ripple(act, palette.pillBg, 14f, palette.isDark)
+                setPadding(0, YueTheme.dp(act, 8f), 0, YueTheme.dp(act, 8f))
+                setOnClickListener {
+                    zoom = pct
+                    seek.progress = pct - 50
+                    valTv.text = "$pct%"
+                    onZoomChanged(pct)
+                }
+            }
+            presetsRow.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = if (pct != 150) YueTheme.dp(act, 6f) else 0
+            })
+        }
+        col.addView(presetsRow)
+        createBottomDialog(act, palette, col)
     }
 }

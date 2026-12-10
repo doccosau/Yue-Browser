@@ -33,17 +33,64 @@ object YuePrefsClient {
     const val KEY_NTP_SHOW_TELEMETRY = "ntp_show_telemetry"
     const val KEY_NTP_SHOW_HALO = "ntp_show_halo"
     const val KEY_MENU_STYLE = "menu_style"              // 0=via_pager, 1=collapsible, 2=full_grid
+    const val KEY_TAB_VIEW_MODE = "tab_view_mode"        // 0=grid, 1=vertical_cards, 2=horizontal, 3=list
     const val KEY_SHIELDS_SNAPSHOT_VER = "shields_snap_ver"
     const val KEY_SHIELDS_LAST_UPDATE_MS = "shields_last_upd_ms"
     const val KEY_TRANSLATE_LANG = "translate_target_lang"
+    const val KEY_TRANSLATE_SOURCE_LANG = "translate_source_lang"
+    const val KEY_AUTO_TRANSLATE = "auto_translate"
+    const val KEY_TRANSLATE_NEVER_HOSTS = "translate_never_hosts"
     const val KEY_OTA_AUTO_CHECK = "ota_auto_check"
     const val KEY_OTA_LAST_CHECK_MS = "ota_last_check_ms"
     const val KEY_OTA_IGNORED_TAG = "ota_ignored_tag"
+    const val KEY_AUTO_HIDE_TOOLBAR = "auto_hide_toolbar"
+    const val KEY_DYNAMIC_TAB_COLOR = "dynamic_tab_color"
+    const val KEY_EDGE_GESTURES = "edge_gestures"
+    const val KEY_HOME_LONG_PRESS = "home_long_press"    // 0=search, 1=tabs, 2=bookmarks, 3=copy_link, 4=qr_scan
+    const val KEY_MENU_LONG_PRESS = "menu_long_press"    // 0=settings, 1=new_tab, 2=share, 3=reader, 4=copy_link
+    const val KEY_TEXT_ZOOM = "text_zoom"                // 50..200 (%)
+    const val KEY_CLEAN_COPY_LINK = "clean_copy_link"    // "1" or "0"
+    const val KEY_SAVE_PASSWORDS = "save_passwords"      // "1" or "0"
+    const val KEY_VIDEO_GESTURES = "video_gestures"      // "1" or "0"
+    const val KEY_READER_THEME = "reader_theme"          // 0=auto, 1=light, 2=sepia, 3=dark
+    const val KEY_READER_FONT_SIZE = "reader_font_size"  // sp int
 
     data class SiteSetting(
         val shieldsDisabled: Boolean = false,
         val customUa: String = "",
-        val allowExternalApp: Int = 0 // 0=default, 1=always allow, 2=never allow
+        val allowExternalApp: Int = 0, // 0=default, 1=always allow, 2=never allow
+        val blockJs: Int = 0,          // 0=default(allow), 1=block
+        val allowPopups: Int = 0,      // 0=default(block), 1=allow
+        val rememberDesktop: Int = 0,  // 0=default, 1=desktop, 2=mobile
+        val allowLocation: Int = 0     // 0=ask/default, 1=always allow, 2=never allow
+    )
+
+    data class SiteSettingRecord(
+        val host: String,
+        val setting: SiteSetting
+    )
+
+    data class UserscriptEntry(
+        val id: Long = 0L,
+        val name: String,
+        val version: String = "1.0",
+        val description: String = "",
+        val matchRules: String = "",
+        val includeRules: String = "",
+        val excludeRules: String = "",
+        val runAt: String = "document-end",
+        val code: String,
+        val sourceUrl: String = "",
+        val enabled: Boolean = true,
+        val updatedMs: Long = 0L
+    )
+
+    data class CredentialEntry(
+        val id: Long = 0L,
+        val host: String,
+        val username: String,
+        val passwordEnc: String,
+        val updatedMs: Long = 0L
     )
 
     data class HistoryEntry(val url: String, val title: String, val visitedMs: Long)
@@ -118,7 +165,11 @@ object YuePrefsClient {
         return SiteSetting(
             shieldsDisabled = b.getBoolean("shields_disabled", false),
             customUa = b.getString("custom_ua") ?: "",
-            allowExternalApp = b.getInt("allow_external_app", 0)
+            allowExternalApp = b.getInt("allow_external_app", 0),
+            blockJs = b.getInt("block_js", 0),
+            allowPopups = b.getInt("allow_popups", 0),
+            rememberDesktop = b.getInt("remember_desktop", 0),
+            allowLocation = b.getInt("allow_location", 0)
         )
     }
 
@@ -138,6 +189,65 @@ object YuePrefsClient {
         if (host.isEmpty()) return
         val b = Bundle().apply { putInt("allow_external_app", policy) }
         call(ctx, YueDataProvider.METHOD_SET_SITE_SETTING, host, b)
+    }
+
+    fun setSiteBlockJs(ctx: Context, host: String, block: Int) {
+        if (host.isEmpty()) return
+        val b = Bundle().apply { putInt("block_js", block) }
+        call(ctx, YueDataProvider.METHOD_SET_SITE_SETTING, host, b)
+    }
+
+    fun setSiteAllowPopups(ctx: Context, host: String, allow: Int) {
+        if (host.isEmpty()) return
+        val b = Bundle().apply { putInt("allow_popups", allow) }
+        call(ctx, YueDataProvider.METHOD_SET_SITE_SETTING, host, b)
+    }
+
+    fun setSiteRememberDesktop(ctx: Context, host: String, mode: Int) {
+        if (host.isEmpty()) return
+        val b = Bundle().apply { putInt("remember_desktop", mode) }
+        call(ctx, YueDataProvider.METHOD_SET_SITE_SETTING, host, b)
+    }
+
+    fun setSiteAllowLocation(ctx: Context, host: String, policy: Int) {
+        if (host.isEmpty()) return
+        val b = Bundle().apply { putInt("allow_location", policy) }
+        call(ctx, YueDataProvider.METHOD_SET_SITE_SETTING, host, b)
+    }
+
+    fun loadAllSiteSettings(ctx: Context): List<SiteSettingRecord> {
+        val b = call(ctx, YueDataProvider.METHOD_LOAD_ALL_SITE_SETTINGS) ?: return emptyList()
+        val hosts = b.getStringArrayList("hosts") ?: return emptyList()
+        val shields = b.getStringArrayList("shields") ?: return emptyList()
+        val uas = b.getStringArrayList("uas") ?: return emptyList()
+        val exts = b.getStringArrayList("exts") ?: return emptyList()
+        val blockJss = b.getStringArrayList("block_jss") ?: return emptyList()
+        val popups = b.getStringArrayList("popups") ?: return emptyList()
+        val desktops = b.getStringArrayList("desktops") ?: return emptyList()
+        val locs = b.getStringArrayList("locs") ?: return emptyList()
+        return hosts.indices.map { i ->
+            SiteSettingRecord(
+                host = hosts[i],
+                setting = SiteSetting(
+                    shieldsDisabled = shields.getOrNull(i) == "1",
+                    customUa = uas.getOrElse(i) { "" },
+                    allowExternalApp = exts.getOrNull(i)?.toIntOrNull() ?: 0,
+                    blockJs = blockJss.getOrNull(i)?.toIntOrNull() ?: 0,
+                    allowPopups = popups.getOrNull(i)?.toIntOrNull() ?: 0,
+                    rememberDesktop = desktops.getOrNull(i)?.toIntOrNull() ?: 0,
+                    allowLocation = locs.getOrNull(i)?.toIntOrNull() ?: 0
+                )
+            )
+        }
+    }
+
+    fun getAllSettings(ctx: Context): Map<String, String> {
+        val b = call(ctx, YueDataProvider.METHOD_GET_ALL_SETTINGS) ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (k in b.keySet()) {
+            out[k] = b.getString(k) ?: ""
+        }
+        return out
     }
 
     fun recordHistory(ctx: Context, url: String, title: String) {
@@ -339,5 +449,101 @@ object YuePrefsClient {
 
     fun deleteDownload(ctx: Context, externalId: Long) {
         call(ctx, YueDataProvider.METHOD_DELETE_DOWNLOAD, null, Bundle().apply { putLong("external_id", externalId) })
+    }
+
+    fun loadUserscripts(ctx: Context): List<UserscriptEntry> {
+        val b = call(ctx, YueDataProvider.METHOD_LOAD_USERSCRIPTS) ?: return emptyList()
+        val ids = b.getStringArrayList("ids") ?: return emptyList()
+        val names = b.getStringArrayList("names") ?: return emptyList()
+        val versions = b.getStringArrayList("versions") ?: return emptyList()
+        val descs = b.getStringArrayList("descriptions") ?: return emptyList()
+        val matches = b.getStringArrayList("match_rules") ?: return emptyList()
+        val includes = b.getStringArrayList("include_rules") ?: return emptyList()
+        val excludes = b.getStringArrayList("exclude_rules") ?: return emptyList()
+        val runAts = b.getStringArrayList("run_ats") ?: return emptyList()
+        val codes = b.getStringArrayList("codes") ?: return emptyList()
+        val sources = b.getStringArrayList("source_urls") ?: return emptyList()
+        val enableds = b.getStringArrayList("enableds") ?: return emptyList()
+        val updateds = b.getStringArrayList("updated_mss") ?: return emptyList()
+        return ids.indices.map { i ->
+            UserscriptEntry(
+                id = ids[i].toLongOrNull() ?: 0L,
+                name = names.getOrElse(i) { "Script" },
+                version = versions.getOrElse(i) { "1.0" },
+                description = descs.getOrElse(i) { "" },
+                matchRules = matches.getOrElse(i) { "" },
+                includeRules = includes.getOrElse(i) { "" },
+                excludeRules = excludes.getOrElse(i) { "" },
+                runAt = runAts.getOrElse(i) { "document-end" },
+                code = codes.getOrElse(i) { "" },
+                sourceUrl = sources.getOrElse(i) { "" },
+                enabled = enableds.getOrNull(i) == "1",
+                updatedMs = updateds.getOrNull(i)?.toLongOrNull() ?: 0L
+            )
+        }
+    }
+
+    fun saveUserscript(ctx: Context, entry: UserscriptEntry): Long {
+        val b = Bundle().apply {
+            putLong("id", entry.id)
+            putString("name", entry.name)
+            putString("version", entry.version)
+            putString("description", entry.description)
+            putString("match_rules", entry.matchRules)
+            putString("include_rules", entry.includeRules)
+            putString("exclude_rules", entry.excludeRules)
+            putString("run_at", entry.runAt)
+            putString("code", entry.code)
+            putString("source_url", entry.sourceUrl)
+            putBoolean("enabled", entry.enabled)
+        }
+        return call(ctx, YueDataProvider.METHOD_SAVE_USERSCRIPT, null, b)?.getLong("id", -1L) ?: -1L
+    }
+
+    fun toggleUserscript(ctx: Context, id: Long, enabled: Boolean) {
+        val b = Bundle().apply {
+            putLong("id", id)
+            putBoolean("enabled", enabled)
+        }
+        call(ctx, YueDataProvider.METHOD_TOGGLE_USERSCRIPT, null, b)
+    }
+
+    fun deleteUserscript(ctx: Context, id: Long) {
+        call(ctx, YueDataProvider.METHOD_DELETE_USERSCRIPT, null, Bundle().apply { putLong("id", id) })
+    }
+
+    fun loadCredentials(ctx: Context, hostFilter: String = ""): List<CredentialEntry> {
+        val b = call(ctx, YueDataProvider.METHOD_LOAD_CREDENTIALS, hostFilter.ifEmpty { null }) ?: return emptyList()
+        val ids = b.getStringArrayList("ids") ?: return emptyList()
+        val hosts = b.getStringArrayList("hosts") ?: return emptyList()
+        val usernames = b.getStringArrayList("usernames") ?: return emptyList()
+        val passEncs = b.getStringArrayList("password_encs") ?: return emptyList()
+        val updateds = b.getStringArrayList("updated_mss") ?: return emptyList()
+        return ids.indices.map { i ->
+            CredentialEntry(
+                id = ids[i].toLongOrNull() ?: 0L,
+                host = hosts.getOrElse(i) { "" },
+                username = usernames.getOrElse(i) { "" },
+                passwordEnc = passEncs.getOrElse(i) { "" },
+                updatedMs = updateds.getOrNull(i)?.toLongOrNull() ?: 0L
+            )
+        }
+    }
+
+    fun saveCredential(ctx: Context, host: String, username: String, passwordEnc: String) {
+        val b = Bundle().apply {
+            putString("host", host)
+            putString("username", username)
+            putString("password_enc", passwordEnc)
+        }
+        call(ctx, YueDataProvider.METHOD_SAVE_CREDENTIAL, null, b)
+    }
+
+    fun deleteCredential(ctx: Context, id: Long) {
+        call(ctx, YueDataProvider.METHOD_DELETE_CREDENTIAL, null, Bundle().apply { putLong("id", id) })
+    }
+
+    fun clearCredentials(ctx: Context) {
+        call(ctx, YueDataProvider.METHOD_CLEAR_CREDENTIALS)
     }
 }

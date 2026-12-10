@@ -53,8 +53,8 @@ def main():
     parser.add_argument(
         "--abis",
         nargs="+",
-        default=["arm64-v8a", "x86_64"],
-        help="Android ABIs to compile (default: arm64-v8a x86_64)",
+        default=["arm64-v8a"],
+        help="Android ABIs to compile (default: arm64-v8a)",
     )
     parser.add_argument("--platform", type=int, default=24, help="Android min API level (default: 24)")
     args = parser.parse_args()

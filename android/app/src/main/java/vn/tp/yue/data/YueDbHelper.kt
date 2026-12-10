@@ -69,7 +69,11 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
                 host TEXT PRIMARY KEY NOT NULL,
                 shields_disabled INTEGER NOT NULL DEFAULT 0,
                 custom_ua TEXT NOT NULL DEFAULT '',
-                allow_external_app INTEGER NOT NULL DEFAULT 0
+                allow_external_app INTEGER NOT NULL DEFAULT 0,
+                block_js INTEGER NOT NULL DEFAULT 0,
+                allow_popups INTEGER NOT NULL DEFAULT 0,
+                remember_desktop INTEGER NOT NULL DEFAULT 0,
+                allow_location INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -105,6 +109,40 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
         )
         seedDefaultShortcuts(db)
         seedBuiltinSubscriptions(db)
+        createV3Tables(db)
+    }
+
+    private fun createV3Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS userscripts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                version TEXT NOT NULL DEFAULT '1.0',
+                description TEXT NOT NULL DEFAULT '',
+                match_rules TEXT NOT NULL DEFAULT '',
+                include_rules TEXT NOT NULL DEFAULT '',
+                exclude_rules TEXT NOT NULL DEFAULT '',
+                run_at TEXT NOT NULL DEFAULT 'document-end',
+                code TEXT NOT NULL,
+                source_url TEXT NOT NULL DEFAULT '',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                updated_ms INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS credentials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                host TEXT NOT NULL,
+                username TEXT NOT NULL,
+                password_enc TEXT NOT NULL,
+                updated_ms INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(host, username)
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -126,6 +164,18 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
                 }
                 db.insertWithOnConflict("adblock_subscriptions", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
             }
+        }
+        if (oldVersion < 3) {
+            val cols = arrayOf(
+                "ALTER TABLE site_settings ADD COLUMN block_js INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE site_settings ADD COLUMN allow_popups INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE site_settings ADD COLUMN remember_desktop INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE site_settings ADD COLUMN allow_location INTEGER NOT NULL DEFAULT 0"
+            )
+            for (sql in cols) {
+                runCatching { db.execSQL(sql) }
+            }
+            createV3Tables(db)
         }
     }
 
@@ -183,6 +233,6 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
 
     companion object {
         private const val DB_NAME = "yue_browser.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }

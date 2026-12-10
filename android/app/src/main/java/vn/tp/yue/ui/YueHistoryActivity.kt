@@ -1,7 +1,6 @@
 package vn.tp.yue.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -205,7 +204,7 @@ class YueHistoryActivity : Activity() {
                 )
             }
             emptyCard.addView(View(this).apply {
-                background = YueIllustrations.heroIllustration(this@YueHistoryActivity, YueIllustrations.HeroType.PRIVACY, palette)
+                background = YueIllustrations.heroIllustration(this@YueHistoryActivity, YueIllustrations.HeroType.HISTORY, palette)
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(this, 100f)))
             val msg = when {
                 isIncognito -> getString(R.string.history_incognito_note)
@@ -336,15 +335,20 @@ class YueHistoryActivity : Activity() {
 
     private fun confirmClearAll() {
         if (allHistory.isEmpty()) return
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.clear_browsing_data))
-            .setMessage(getString(R.string.confirm_clear_history))
-            .setPositiveButton(getString(R.string.delete)) { _, _ ->
+        YueDialogs.showConfirm(
+            ctx = this,
+            title = getString(R.string.clear_browsing_data),
+            message = getString(R.string.confirm_clear_history),
+            positiveText = getString(R.string.delete),
+            negativeText = getString(R.string.cancel),
+            iconPath = YueIcons.TRASH,
+            danger = true,
+            palette = palette,
+            onPositive = {
                 YuePrefsClient.clearHistory(this)
                 reloadData()
             }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .show()
+        )
     }
 
     companion object {

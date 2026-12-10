@@ -1,6 +1,5 @@
 package vn.tp.yue.ui
 
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -54,6 +53,9 @@ class YueNtpView(
         gravity = Gravity.CENTER_HORIZONTAL
     }
     private var palette = YueTheme.resolve(context, incognito)
+    private var cachedWpPath: String = ""
+    private var cachedWpModified: Long = 0L
+    private var cachedWpBitmap: android.graphics.Bitmap? = null
 
     init {
         addView(wallpaperIv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -308,7 +310,16 @@ class YueNtpView(
         val path = YuePrefsClient.getString(context, YuePrefsClient.KEY_NTP_WALLPAPER, "")
         val file = if (path.isNotEmpty()) File(path) else null
         if (file != null && file.isFile) {
-            val bmp = BitmapFactory.decodeFile(file.absolutePath)
+            val mtime = file.lastModified()
+            val bmp = if (path == cachedWpPath && mtime == cachedWpModified && cachedWpBitmap != null) {
+                cachedWpBitmap
+            } else {
+                val decoded = decodeDownsampledWallpaper(file.absolutePath)
+                cachedWpPath = path
+                cachedWpModified = mtime
+                cachedWpBitmap = decoded
+                decoded
+            }
             if (bmp != null) {
                 wallpaperIv.setImageBitmap(bmp)
                 wallpaperIv.visibility = View.VISIBLE
@@ -316,10 +327,27 @@ class YueNtpView(
                 return
             }
         }
+        cachedWpPath = ""
+        cachedWpModified = 0L
+        cachedWpBitmap = null
         wallpaperIv.setImageDrawable(null)
         wallpaperIv.visibility = View.GONE
         scrimView.visibility = View.GONE
     }
+
+    private fun decodeDownsampledWallpaper(path: String): android.graphics.Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val dm = context.resources.displayMetrics
+        val targetW = dm.widthPixels.coerceAtLeast(720)
+        val targetH = dm.heightPixels.coerceAtLeast(1280)
+        var sample = 1
+        while ((bounds.outWidth / (sample * 2)) >= targetW && (bounds.outHeight / (sample * 2)) >= targetH) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeFile(path, opts)
+    }.getOrNull()
 
     private fun shortcutAccentFor(url: String, idx: Int): Int {
         val lower = url.lowercase()
@@ -408,37 +436,30 @@ class YueNtpView(
             val p = YueTheme.dp(context, 18f)
             setPadding(p, p, p, p)
         }
-        val titleEt = EditText(context).apply {
-            hint = context.getString(R.string.shortcut_title)
-            setText(existing?.title ?: "")
-            isSingleLine = true
-        }
-        val urlEt = EditText(context).apply {
-            hint = context.getString(R.string.shortcut_url)
-            setText(existing?.url ?: "https://")
-            isSingleLine = true
-        }
-        col.addView(titleEt)
-        col.addView(urlEt)
-
-        val b = AlertDialog.Builder(context)
-            .setTitle(if (existing == null) context.getString(R.string.add_shortcut) else context.getString(R.string.edit))
-            .setView(col)
-            .setPositiveButton(context.getString(R.string.save)) { _, _ ->
-                val t = titleEt.text?.toString()?.trim() ?: ""
-                val u = urlEt.text?.toString()?.trim() ?: ""
-                if (t.isNotEmpty() && u.isNotEmpty()) {
-                    YuePrefsClient.saveShortcut(context, existing?.id ?: -1L, t, u)
+        YueDialogs.showDualInput(
+            ctx = context,
+            title = if (existing == null) context.getString(R.string.add_shortcut) else context.getString(R.string.edit),
+            hint1 = context.getString(R.string.shortcut_title),
+            val1 = existing?.title ?: "",
+            hint2 = context.getString(R.string.shortcut_url),
+            val2 = existing?.url ?: "https://",
+            positiveText = context.getString(R.string.save),
+            neutralText = if (existing != null) context.getString(R.string.delete) else null,
+            onNeutral = if (existing != null) {
+                {
+                    YuePrefsClient.deleteShortcut(context, existing.id)
                     render(palette, YuePrefsClient.loadShortcuts(context), blockedTotal, dnsLabel)
                 }
-            }
-            .setNegativeButton(context.getString(R.string.cancel), null)
-        if (existing != null) {
-            b.setNeutralButton(context.getString(R.string.delete)) { _, _ ->
-                YuePrefsClient.deleteShortcut(context, existing.id)
+            } else null,
+            iconPath = YueIcons.BOOKMARK,
+            palette = palette
+        ) { rawTitle, rawUrl ->
+            val t = rawTitle.trim()
+            val u = rawUrl.trim()
+            if (t.isNotEmpty() && u.isNotEmpty()) {
+                YuePrefsClient.saveShortcut(context, existing?.id ?: -1L, t, u)
                 render(palette, YuePrefsClient.loadShortcuts(context), blockedTotal, dnsLabel)
             }
         }
-        b.show()
     }
 }

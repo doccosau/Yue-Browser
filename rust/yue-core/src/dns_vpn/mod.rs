@@ -11,6 +11,7 @@ struct ActiveTunnel {
     session_id: u64,
     wake_write_fd: RawFd,
     resolver: Arc<doh::DohResolver>,
+    join_handle: Option<thread::JoinHandle<()>>,
 }
 
 static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -42,16 +43,19 @@ pub fn test_provider(provider: &str, custom_url: &str) -> Result<u64, String> {
 }
 
 /// Stop any running DNS VPN tunnel cleanly by writing to its wakeup pipe
-/// (unblocks `libc::poll` immediately — zero blocking-close kernel hangs!).
+/// and waiting for the reader thread to close `dup_tun` so Android releases `tun0` immediately.
 pub fn stop_tunnel() {
     let prev = ACTIVE_TUNNEL.lock().ok().and_then(|mut g| g.take());
-    if let Some(t) = prev {
+    if let Some(mut t) = prev {
         let b = [1u8];
         unsafe {
             libc::write(t.wake_write_fd, b.as_ptr() as *const libc::c_void, 1);
             libc::close(t.wake_write_fd);
         }
         t.resolver.flush_pool();
+        if let Some(handle) = t.join_handle.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -93,21 +97,19 @@ where
             session_id,
             wake_write_fd,
             resolver: resolver.clone(),
+            join_handle: None,
         });
     }
 
     let protect_arc = Arc::new(protect_fd);
     let write_lock = Arc::new(Mutex::new(()));
 
-    thread::Builder::new()
+    let spawned = thread::Builder::new()
         .name(format!("yue-dns-tun-{session_id}"))
         .spawn(move || {
-            run_poll_loop(dup_tun, wake_read_fd, session_id, resolver, protect_arc, write_lock);
-            unsafe {
-                libc::close(dup_tun);
-                libc::close(wake_read_fd);
-            }
-            // Only clear ACTIVE_TUNNEL if this exact session_id is still active!
+            run_poll_loop(dup_tun, wake_read_fd, session_id, resolver, protect_arc, write_lock.clone());
+            // Clear ACTIVE_TUNNEL under write_lock BEFORE closing dup_tun so no in-flight worker can write to a closed/reused FD!
+            let _wguard = write_lock.lock();
             if let Ok(mut guard) = ACTIVE_TUNNEL.lock() {
                 if guard.as_ref().map(|t| t.session_id) == Some(session_id) {
                     if let Some(t) = guard.take() {
@@ -115,8 +117,28 @@ where
                     }
                 }
             }
-        })
-        .is_ok()
+            unsafe {
+                libc::close(dup_tun);
+                libc::close(wake_read_fd);
+            }
+        });
+
+    match spawned {
+        Ok(handle) => {
+            if let Ok(mut guard) = ACTIVE_TUNNEL.lock() {
+                if let Some(ref mut t) = *guard {
+                    if t.session_id == session_id {
+                        t.join_handle = Some(handle);
+                    }
+                }
+            }
+            true
+        }
+        Err(_) => {
+            stop_tunnel();
+            false
+        }
+    }
 }
 
 fn run_poll_loop<F>(
@@ -171,6 +193,24 @@ fn run_poll_loop<F>(
             break;
         }
         let Some(query) = packet::parse_tun_dns_query(&buf[..n as usize]) else {
+            if let Some(rst_pkt) = packet::build_tun_tcp_rst_reply(&buf[..n as usize]) {
+                if let Ok(_g) = write_lock.lock() {
+                    let still_active = ACTIVE_TUNNEL
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.as_ref().map(|t| t.session_id == session_id))
+                        .unwrap_or(false);
+                    if still_active {
+                        unsafe {
+                            libc::write(
+                                tun_fd,
+                                rst_pkt.as_ptr() as *const libc::c_void,
+                                rst_pkt.len(),
+                            );
+                        }
+                    }
+                }
+            }
             continue;
         };
 

@@ -4,28 +4,39 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import vn.tp.yue.YueApp
 import vn.tp.yue.data.YuePrefsClient
 import vn.tp.yue.nativecore.YueNative
+import java.net.Inet6Address
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Dual-stack IPv4 + IPv6 Per-App Split-Tunnel Secure DNS VPN backed by Rust `libyue_core.so`:
- * - Routes ONLY virtual DNS endpoints (`10.215.173.2/32` and `fd00:7975:65::2/128`) for `vn.tp.yue`
- * - Uses `stopService()` (NEVER background `startService(ACTION_STOP)`) for Android 12-15 compliance
- * - Flushes Rust TLS pool automatically on Wi-Fi <-> Cellular transitions via NetworkCallback
+ * Dual-stack IPv4 + conditional IPv6 Split-Tunnel Secure DNS VPN backed by Rust `libyue_core.so`:
+ * - Routes ONLY virtual DNS endpoints (`10.215.173.2/32`, plus `fd00:7975:65::2/128` when active network has IPv6)
+ * - Tracks the active physical Network via `setUnderlyingNetworks` (never hijacks general traffic)
+ * - Leaves UID range unrestricted so Android `netd` & `NetworkMonitor` can reach virtual DNS cleanly without triggering "Private DNS cannot access network"
+ * - Uses `stopService()` cleanly when Yue leaves foreground (Android 12-15 compliant)
  */
 class YueDnsVpnService : VpnService() {
 
     private var tunPfd: ParcelFileDescriptor? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!YuePrefsClient.getBool(this, YuePrefsClient.KEY_DNS_ENABLED, false) || !YueApp.isAnyProcessForeground()) {
-            teardown()
-            stopSelf()
+        if (intent?.action == ACTION_STOP ||
+            !YuePrefsClient.getBool(this, YuePrefsClient.KEY_DNS_ENABLED, false) ||
+            !YueApp.isAnyProcessForeground()
+        ) {
+            disconnectNow()
             return START_NOT_STICKY
         }
         startTunnel()
@@ -36,9 +47,11 @@ class YueDnsVpnService : VpnService() {
         teardown()
         val provider = YuePrefsClient.getString(this, YuePrefsClient.KEY_DNS_PROVIDER, "auto")
         val customUrl = YuePrefsClient.getString(this, YuePrefsClient.KEY_DNS_CUSTOM_URL, "")
+        val physNet = findActivePhysicalNetwork(this)
+        val hasIpv6 = hasGlobalIpv6(this, physNet)
 
-        val pfd = establishTunnel(provider, dualStack = true)
-            ?: establishTunnel(provider, dualStack = false)
+        val pfd = establishTunnel(provider, physNet, dualStack = hasIpv6)
+            ?: (if (hasIpv6) establishTunnel(provider, physNet, dualStack = false) else null)
             ?: run {
                 stopSelf()
                 return
@@ -55,7 +68,7 @@ class YueDnsVpnService : VpnService() {
         registerNetworkCallback()
     }
 
-    private fun establishTunnel(provider: String, dualStack: Boolean): ParcelFileDescriptor? {
+    private fun establishTunnel(provider: String, physNet: Network?, dualStack: Boolean): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession("Yue Secure DNS ($provider)")
             .setMtu(4096)
@@ -63,7 +76,10 @@ class YueDnsVpnService : VpnService() {
             .addDnsServer("10.215.173.2")
             .addRoute("10.215.173.2", 32)
             .setBlocking(true)
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
+        if (Build.VERSION.SDK_INT >= 22 && physNet != null) {
+            builder.setUnderlyingNetworks(arrayOf(physNet))
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
             builder.setMetered(false)
         }
         if (dualStack) {
@@ -71,10 +87,6 @@ class YueDnsVpnService : VpnService() {
                 .addAddress("fd00:7975:65::1", 126)
                 .addDnsServer("fd00:7975:65::2")
                 .addRoute("fd00:7975:65::2", 128)
-        }
-        try {
-            builder.addAllowedApplication(packageName)
-        } catch (_: Exception) {
         }
         return try {
             builder.establish()
@@ -87,9 +99,35 @@ class YueDnsVpnService : VpnService() {
         val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                if (isVpnTransport(cm, network)) return
+                if (Build.VERSION.SDK_INT >= 22) {
+                    try {
+                        setUnderlyingNetworks(arrayOf(network))
+                    } catch (_: Exception) {
+                    }
+                }
                 YueNative.nativeDnsNotifyNetworkChanged()
             }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                if (Build.VERSION.SDK_INT >= 22) {
+                    try {
+                        setUnderlyingNetworks(arrayOf(network))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
             override fun onLost(network: Network) {
+                if (isVpnTransport(cm, network)) return
+                val next = findActivePhysicalNetwork(this@YueDnsVpnService)
+                if (Build.VERSION.SDK_INT >= 22) {
+                    try {
+                        setUnderlyingNetworks(next?.let { arrayOf(it) })
+                    } catch (_: Exception) {
+                    }
+                }
                 YueNative.nativeDnsNotifyNetworkChanged()
             }
         }
@@ -97,6 +135,14 @@ class YueDnsVpnService : VpnService() {
         try {
             cm.registerDefaultNetworkCallback(cb)
         } catch (_: RuntimeException) {
+        }
+    }
+
+    private fun isVpnTransport(cm: ConnectivityManager, network: Network): Boolean {
+        return try {
+            cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -110,9 +156,16 @@ class YueDnsVpnService : VpnService() {
         }
     }
 
+    @Synchronized
     private fun teardown() {
         RUNNING.set(false)
         unregisterNetworkCallback()
+        if (Build.VERSION.SDK_INT >= 22) {
+            try {
+                setUnderlyingNetworks(null)
+            } catch (_: Exception) {
+            }
+        }
         YueNative.nativeDnsStopTunnel()
         try {
             tunPfd?.close()
@@ -121,25 +174,83 @@ class YueDnsVpnService : VpnService() {
         tunPfd = null
     }
 
-    override fun onRevoke() {
+    fun disconnectNow() {
         teardown()
         stopSelf()
+    }
+
+    override fun onRevoke() {
+        YuePrefsClient.putBool(this, YuePrefsClient.KEY_DNS_ENABLED, false)
+        disconnectNow()
         super.onRevoke()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        teardown()
-        stopSelf()
+        disconnectNow()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         teardown()
         super.onDestroy()
     }
 
     companion object {
+        private const val ACTION_STOP = "vn.tp.yue.dns.ACTION_STOP"
         val RUNNING = AtomicBoolean(false)
+
+        @Volatile
+        private var activeInstance: YueDnsVpnService? = null
+
+        fun findActivePhysicalNetwork(ctx: Context): Network? {
+            val cm = ctx.getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+            val active = if (Build.VERSION.SDK_INT >= 23) cm.activeNetwork else null
+            if (active != null) {
+                val caps = cm.getNetworkCapabilities(active)
+                if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    return active
+                }
+            }
+            @Suppress("DEPRECATION")
+            return cm.allNetworks.firstOrNull { net ->
+                val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }
+
+        private fun hasGlobalIpv6(ctx: Context, network: Network?): Boolean {
+            if (network == null) return false
+            val cm = ctx.getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            val lp = try {
+                cm.getLinkProperties(network)
+            } catch (_: Exception) {
+                null
+            } ?: return false
+            return lp.linkAddresses.any { la ->
+                val addr = la.address
+                addr is Inet6Address && !addr.isLinkLocalAddress && !addr.isLoopbackAddress
+            }
+        }
+
+        fun getStrictPrivateDnsHost(ctx: Context): String? {
+            if (Build.VERSION.SDK_INT < 28) return null
+            val cm = ctx.getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
+            val net = findActivePhysicalNetwork(ctx) ?: return null
+            val lp = try {
+                cm.getLinkProperties(net)
+            } catch (_: Exception) {
+                null
+            } ?: return null
+            return if (lp.isPrivateDnsActive && !lp.privateDnsServerName.isNullOrEmpty()) {
+                lp.privateDnsServerName
+            } else {
+                null
+            }
+        }
 
         fun isPermissionGranted(ctx: Context): Boolean = try {
             prepare(ctx) == null
@@ -157,8 +268,18 @@ class YueDnsVpnService : VpnService() {
             }
         }
 
-        /** Uses `ctx.stopService()` — 100% exempt from Android 12-15 background start restrictions! */
+        /**
+         * Immediately tears down the VPN interface (`tun0`) even when Android's `system_server`
+         * holds an active `BIND_VPN_SERVICE` binding (`stopService` alone does not trigger `onDestroy`).
+         */
         fun stopCleanly(ctx: Context) {
+            activeInstance?.disconnectNow()
+            if (YueApp.isAnyProcessForeground()) {
+                try {
+                    ctx.startService(Intent(ctx, YueDnsVpnService::class.java).setAction(ACTION_STOP))
+                } catch (_: RuntimeException) {
+                }
+            }
             try {
                 ctx.stopService(Intent(ctx, YueDnsVpnService::class.java))
             } catch (_: RuntimeException) {

@@ -29,13 +29,16 @@ object UserAgentManager {
         val raw = try {
             WebSettings.getDefaultUserAgent(ctx)
         } catch (_: RuntimeException) {
-            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
         }
-        val clean = raw
-            .replace("; wv)", ")")
-            .replace("Version/4.0 ", "")
+        var clean = raw
+            .replace(Regex(";\\s*wv\\b"), "")
+            .replace(Regex("Version/\\d+\\.\\d+\\s*"), "")
             .replace("  ", " ")
             .trim()
+        if (!clean.contains("Mobile", ignoreCase = true) && clean.contains("Safari/")) {
+            clean = clean.replace("Safari/", "Mobile Safari/")
+        }
         cachedCleanMobileUa = clean
         return clean
     }

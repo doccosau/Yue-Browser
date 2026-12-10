@@ -200,6 +200,140 @@ pub fn build_tun_dns_reply(query: &ParsedDnsQuery, dns_resp: &[u8]) -> Option<Ve
     }
 }
 
+/// Build an immediate TCP RST/ACK packet for incoming TCP packets on the TUN
+/// (e.g., Android Private DNS DoT probes to port 853 or TCP:53 fallback),
+/// preventing 10-15s SYN timeouts and "Private DNS server cannot be accessed".
+pub fn build_tun_tcp_rst_reply(pkt: &[u8]) -> Option<Vec<u8>> {
+    if pkt.is_empty() {
+        return None;
+    }
+    match pkt[0] >> 4 {
+        4 => build_ipv4_tcp_rst(pkt),
+        6 => build_ipv6_tcp_rst(pkt),
+        _ => None,
+    }
+}
+
+fn tcp_rst_seq_ack_flags(in_seq: u32, in_ack: u32, in_flags: u8, payload_len: u32) -> (u32, u32, u8) {
+    if (in_flags & 0x10) != 0 {
+        (in_ack, 0, 0x04) // RST
+    } else {
+        let mut seg_len = payload_len;
+        if (in_flags & 0x02) != 0 {
+            seg_len = seg_len.wrapping_add(1); // SYN
+        }
+        if (in_flags & 0x01) != 0 {
+            seg_len = seg_len.wrapping_add(1); // FIN
+        }
+        (0, in_seq.wrapping_add(seg_len.max(1)), 0x14) // RST | ACK
+    }
+}
+
+fn build_ipv4_tcp_rst(pkt: &[u8]) -> Option<Vec<u8>> {
+    if pkt.len() < 40 || pkt[9] != 6 {
+        return None;
+    }
+    let ihl = ((pkt[0] & 0x0F) as usize) * 4;
+    if ihl < 20 || pkt.len() < ihl + 20 {
+        return None;
+    }
+    let total_len = u16::from_be_bytes([pkt[2], pkt[3]]) as usize;
+    if total_len < ihl + 20 || total_len > pkt.len() {
+        return None;
+    }
+    let frag = u16::from_be_bytes([pkt[6], pkt[7]]);
+    if (frag & 0x3FFF) != 0 {
+        return None;
+    }
+    let tcp = &pkt[ihl..total_len];
+    let tcp_hdr_len = ((tcp[12] >> 4) as usize) * 4;
+    if tcp_hdr_len < 20 || tcp_hdr_len > tcp.len() {
+        return None;
+    }
+    let in_flags = tcp[13];
+    if (in_flags & 0x04) != 0 {
+        return None; // Never RST an RST
+    }
+    let in_seq = u32::from_be_bytes([tcp[4], tcp[5], tcp[6], tcp[7]]);
+    let in_ack = u32::from_be_bytes([tcp[8], tcp[9], tcp[10], tcp[11]]);
+    let payload_len = (tcp.len() - tcp_hdr_len) as u32;
+    let (out_seq, out_ack, out_flags) = tcp_rst_seq_ack_flags(in_seq, in_ack, in_flags, payload_len);
+
+    let mut out = vec![0u8; 40];
+    out[0] = 0x45;
+    out[2..4].copy_from_slice(&40u16.to_be_bytes());
+    out[6] = 0x40;
+    out[8] = 64;
+    out[9] = 6; // TCP
+    out[12..16].copy_from_slice(&pkt[16..20]); // swap src/dst
+    out[16..20].copy_from_slice(&pkt[12..16]);
+    let ip_csum = internet_checksum(0, &out[0..20]);
+    out[10..12].copy_from_slice(&ip_csum.to_be_bytes());
+
+    out[20..22].copy_from_slice(&tcp[2..4]); // src_port = dst_port
+    out[22..24].copy_from_slice(&tcp[0..2]); // dst_port = src_port
+    out[24..28].copy_from_slice(&out_seq.to_be_bytes());
+    out[28..32].copy_from_slice(&out_ack.to_be_bytes());
+    out[32] = 0x50; // data offset = 5 (20 bytes)
+    out[33] = out_flags;
+
+    let mut psum: u32 = 0;
+    for chunk in out[12..20].chunks_exact(2) {
+        psum += u16::from_be_bytes([chunk[0], chunk[1]]) as u32;
+    }
+    psum += 6u32 + 20u32;
+    let tcsum = internet_checksum(psum, &out[20..40]);
+    out[36..38].copy_from_slice(&tcsum.to_be_bytes());
+    Some(out)
+}
+
+fn build_ipv6_tcp_rst(pkt: &[u8]) -> Option<Vec<u8>> {
+    if pkt.len() < 60 || pkt[6] != 6 {
+        return None;
+    }
+    let payload_len = u16::from_be_bytes([pkt[4], pkt[5]]) as usize;
+    if payload_len < 20 || 40 + payload_len > pkt.len() {
+        return None;
+    }
+    let tcp = &pkt[40..40 + payload_len];
+    let tcp_hdr_len = ((tcp[12] >> 4) as usize) * 4;
+    if tcp_hdr_len < 20 || tcp_hdr_len > tcp.len() {
+        return None;
+    }
+    let in_flags = tcp[13];
+    if (in_flags & 0x04) != 0 {
+        return None;
+    }
+    let in_seq = u32::from_be_bytes([tcp[4], tcp[5], tcp[6], tcp[7]]);
+    let in_ack = u32::from_be_bytes([tcp[8], tcp[9], tcp[10], tcp[11]]);
+    let seg_payload = (tcp.len() - tcp_hdr_len) as u32;
+    let (out_seq, out_ack, out_flags) = tcp_rst_seq_ack_flags(in_seq, in_ack, in_flags, seg_payload);
+
+    let mut out = vec![0u8; 60];
+    out[0] = 0x60;
+    out[4..6].copy_from_slice(&20u16.to_be_bytes());
+    out[6] = 6; // TCP
+    out[7] = 64;
+    out[8..24].copy_from_slice(&pkt[24..40]); // swap src/dst
+    out[24..40].copy_from_slice(&pkt[8..24]);
+
+    out[40..42].copy_from_slice(&tcp[2..4]);
+    out[42..44].copy_from_slice(&tcp[0..2]);
+    out[44..48].copy_from_slice(&out_seq.to_be_bytes());
+    out[48..52].copy_from_slice(&out_ack.to_be_bytes());
+    out[52] = 0x50;
+    out[53] = out_flags;
+
+    let mut psum: u32 = 0;
+    for chunk in out[8..40].chunks_exact(2) {
+        psum += u16::from_be_bytes([chunk[0], chunk[1]]) as u32;
+    }
+    psum += 6u32 + 20u32;
+    let tcsum = internet_checksum(psum, &out[40..60]);
+    out[56..58].copy_from_slice(&tcsum.to_be_bytes());
+    Some(out)
+}
+
 /// Build an immediate DNS SERVFAIL (RCODE = 2) reply when upstream DoH/DoT fails,
 /// avoiding multi-second resolver stalls.
 pub fn build_servfail_reply(dns_query: &[u8]) -> Option<Vec<u8>> {
@@ -348,5 +482,49 @@ mod tests {
         // TC=1 must NOT be cached!
         dns[2] |= 0x02;
         assert_eq!(extract_cacheable_ttl_secs(&dns), None);
+    }
+
+    #[test]
+    fn builds_tcp_rst_ack_for_dot_probes_ipv4_and_ipv6() {
+        // Synthetic IPv4 TCP SYN -> 10.215.173.2:853
+        let mut syn4 = vec![0u8; 40];
+        syn4[0] = 0x45;
+        syn4[2..4].copy_from_slice(&40u16.to_be_bytes());
+        syn4[9] = 6;
+        syn4[12..16].copy_from_slice(&[10, 215, 173, 1]);
+        syn4[16..20].copy_from_slice(&[10, 215, 173, 2]);
+        syn4[20..22].copy_from_slice(&45000u16.to_be_bytes());
+        syn4[22..24].copy_from_slice(&853u16.to_be_bytes());
+        syn4[24..28].copy_from_slice(&1000u32.to_be_bytes());
+        syn4[32] = 0x50;
+        syn4[33] = 0x02; // SYN
+
+        let rst4 = build_tun_tcp_rst_reply(&syn4).unwrap();
+        assert_eq!(rst4[9], 6);
+        assert_eq!(&rst4[12..16], &[10, 215, 173, 2]);
+        assert_eq!(u16::from_be_bytes([rst4[20], rst4[21]]), 853);
+        assert_eq!(u16::from_be_bytes([rst4[22], rst4[23]]), 45000);
+        assert_eq!(u32::from_be_bytes([rst4[28], rst4[29], rst4[30], rst4[31]]), 1001);
+        assert_eq!(rst4[33], 0x14); // RST | ACK
+        assert!(build_tun_tcp_rst_reply(&rst4).is_none()); // Does not RST an RST
+
+        // Synthetic IPv6 TCP SYN -> fd00:7975:65::2:853
+        let mut syn6 = vec![0u8; 60];
+        syn6[0] = 0x60;
+        syn6[4..6].copy_from_slice(&20u16.to_be_bytes());
+        syn6[6] = 6;
+        syn6[8..24].copy_from_slice(&"fd00:7975:65::1".parse::<Ipv6Addr>().unwrap().octets());
+        syn6[24..40].copy_from_slice(&"fd00:7975:65::2".parse::<Ipv6Addr>().unwrap().octets());
+        syn6[40..42].copy_from_slice(&45001u16.to_be_bytes());
+        syn6[42..44].copy_from_slice(&853u16.to_be_bytes());
+        syn6[44..48].copy_from_slice(&2000u32.to_be_bytes());
+        syn6[52] = 0x50;
+        syn6[53] = 0x02;
+
+        let rst6 = build_tun_tcp_rst_reply(&syn6).unwrap();
+        assert_eq!(rst6[0] >> 4, 6);
+        assert_eq!(u16::from_be_bytes([rst6[40], rst6[41]]), 853);
+        assert_eq!(u32::from_be_bytes([rst6[48], rst6[49], rst6[50], rst6[51]]), 2001);
+        assert_eq!(rst6[53], 0x14);
     }
 }

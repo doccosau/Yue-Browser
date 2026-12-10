@@ -4,9 +4,11 @@ import android.content.Context
 import android.webkit.WebView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 import vn.tp.yue.core.TabManager
 import vn.tp.yue.data.YuePrefsClient
+import vn.tp.yue.nativecore.YueNative
 
 /**
  * Coordinates Brave-grade Background Playback + Via Media Sniffer over androidx.webkit
@@ -15,19 +17,29 @@ import vn.tp.yue.data.YuePrefsClient
 class BackgroundMediaController(
     private val context: Context,
     private val snifferRegistry: MediaSnifferRegistry,
-    private val callbacks: Callbacks
+    private val callbacks: Callbacks,
+    private val isIncognito: Boolean = false
 ) {
     interface Callbacks {
         fun onMediaStateUpdated(tab: TabManager.BrowserTab, playing: Boolean, isVideo: Boolean, videoW: Int, videoH: Int)
         fun onSniffedMediaAdded(tab: TabManager.BrowserTab)
         fun onElementBlockedSelector(host: String, selector: String)
         fun onTranslateMessage(tab: TabManager.BrowserTab, type: String, payload: JSONObject)
+        fun onCredentialSubmitted(tab: TabManager.BrowserTab, host: String, username: String, password: String)
     }
+
+    data class TopPageMediaMeta(
+        val title: String,
+        val artist: String,
+        val artworkUrl: String
+    )
 
     data class ActiveMediaMeta(
         val tabId: Int,
         val title: String,
         val artist: String,
+        val siteHost: String,
+        val artworkUrl: String,
         val playing: Boolean,
         val durationMs: Long,
         val positionMs: Long,
@@ -35,9 +47,15 @@ class BackgroundMediaController(
         val videoH: Int
     )
 
+    private val topMetaMap = ConcurrentHashMap<Int, TopPageMediaMeta>()
+
     @Volatile
     var latestMedia: ActiveMediaMeta? = null
         private set
+
+    fun clearTabMeta(tabId: Int) {
+        topMetaMap.remove(tabId)
+    }
 
     private val docStartJs: String by lazy {
         context.assets.open("js/bg_play_bridge.js").bufferedReader().use { it.readText() }
@@ -87,12 +105,22 @@ class BackgroundMediaController(
             MediaPlaybackService.updateOrStart(
                 context,
                 title = meta?.title?.ifBlank { tab.title } ?: tab.title,
-                artist = meta?.artist ?: "",
+                artist = meta?.artist ?: YueNative.nativeExtractHost(tab.url),
+                siteHost = meta?.siteHost ?: YueNative.nativeExtractHost(tab.url),
+                artworkUrl = if (isIncognito) "" else meta?.artworkUrl ?: "",
                 playing = true,
                 durationMs = meta?.durationMs ?: 0L,
                 positionMs = meta?.positionMs ?: 0L
             )
         }
+    }
+
+    private fun isNhacQuanHost(host: String): Boolean =
+        host == "nhacquan.io.vn" || host.endsWith(".nhacquan.io.vn")
+
+    private fun looksLikeYoutubeString(value: String): Boolean {
+        val v = value.trim().lowercase()
+        return v == "youtube" || v == "youtu.be" || v == "youtube.com" || v.endsWith(".youtube.com")
     }
 
     private fun handleMessage(tab: TabManager.BrowserTab, origin: String, rawJson: String, isMainFrame: Boolean) {
@@ -102,16 +130,94 @@ class BackgroundMediaController(
             return
         }
         when (obj.optString("type")) {
+            "TOP_MEDIA_META" -> {
+                if (!isMainFrame) return
+                val t = obj.optString("title", "").trim()
+                val a = obj.optString("artist", "").trim()
+                val art = obj.optString("artwork", "").trim()
+                val prev = topMetaMap[tab.id]
+                val updated = TopPageMediaMeta(
+                    title = t.ifBlank { prev?.title ?: "" },
+                    artist = a.ifBlank { prev?.artist ?: "" },
+                    artworkUrl = art.ifBlank { prev?.artworkUrl ?: "" }
+                )
+                topMetaMap[tab.id] = updated
+                val cur = latestMedia
+                if (cur != null && cur.tabId == tab.id && MediaPlaybackService.isRunning &&
+                    YuePrefsClient.getBool(context, YuePrefsClient.KEY_BG_PLAY, true)
+                ) {
+                    val pageHost = YueNative.nativeExtractHost(tab.url).lowercase()
+                    val nhacQuan = isNhacQuanHost(pageHost)
+                    val title = if (nhacQuan) updated.title.ifBlank { cur.title } else cur.title
+                    val cleanArtist = if (nhacQuan && looksLikeYoutubeString(updated.artist)) "" else updated.artist
+                    val artist = if (nhacQuan) {
+                        if (cleanArtist.isNotBlank() && !cleanArtist.equals(pageHost, true)) "$cleanArtist \u2022 $pageHost" else pageHost
+                    } else {
+                        cleanArtist.ifBlank { cur.artist }
+                    }
+                    val artwork = if (isIncognito) "" else updated.artworkUrl.ifBlank { cur.artworkUrl }
+                    latestMedia = cur.copy(title = title, artist = artist, siteHost = pageHost, artworkUrl = artwork)
+                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artwork, cur.playing, cur.durationMs, cur.positionMs)
+                }
+            }
             "MEDIA_STATE" -> {
                 val playing = obj.optBoolean("playing", false)
                 val isVideo = obj.optBoolean("isVideo", false)
                 val rawTitle = obj.optString("title", "").trim()
-                val title = if (isMainFrame && rawTitle.isNotEmpty()) rawTitle else tab.title.ifBlank { rawTitle }
-                val artist = obj.optString("artist", "")
+                val rawArtist = obj.optString("artist", "").trim()
+                val rawArtwork = obj.optString("artwork", "").trim()
                 val dur = obj.optLong("durationMs", 0L)
                 val pos = obj.optLong("positionMs", 0L)
                 val vw = obj.optInt("videoW", 16)
                 val vh = obj.optInt("videoH", 9)
+
+                val pageHost = YueNative.nativeExtractHost(tab.url).lowercase()
+                val nhacQuan = isNhacQuanHost(pageHost)
+                val topMeta = if (isMainFrame) {
+                    val merged = TopPageMediaMeta(
+                        title = rawTitle.ifBlank { topMetaMap[tab.id]?.title ?: "" },
+                        artist = if (nhacQuan && looksLikeYoutubeString(rawArtist)) "" else rawArtist.ifBlank { topMetaMap[tab.id]?.artist ?: "" },
+                        artworkUrl = rawArtwork.ifBlank { topMetaMap[tab.id]?.artworkUrl ?: "" }
+                    )
+                    topMetaMap[tab.id] = merged
+                    merged
+                } else {
+                    topMetaMap[tab.id]
+                }
+
+                val title = when {
+                    nhacQuan -> topMeta?.title?.takeIf { it.isNotBlank() }
+                        ?: tab.title.takeIf { it.isNotBlank() && !looksLikeYoutubeString(it) }
+                        ?: rawTitle.takeIf { it.isNotBlank() && !looksLikeYoutubeString(it) }
+                        ?: pageHost
+                    isMainFrame && rawTitle.isNotEmpty() -> rawTitle
+                    else -> tab.title.ifBlank { rawTitle }
+                }
+
+                val cleanArtist = if (nhacQuan) {
+                    val candidate = topMeta?.artist?.takeIf { it.isNotBlank() } ?: if (isMainFrame) rawArtist else ""
+                    if (looksLikeYoutubeString(candidate)) "" else candidate
+                } else {
+                    if (!isMainFrame && !pageHost.endsWith("youtube.com") && looksLikeYoutubeString(rawArtist)) "" else rawArtist
+                }
+
+                val artist = if (nhacQuan) {
+                    if (cleanArtist.isNotEmpty() && !cleanArtist.equals(pageHost, true) && !cleanArtist.contains(pageHost, true)) {
+                        "$cleanArtist \u2022 $pageHost"
+                    } else {
+                        pageHost
+                    }
+                } else {
+                    cleanArtist.ifBlank { pageHost }
+                }
+
+                val artworkUrl = if (isIncognito) {
+                    ""
+                } else if (nhacQuan) {
+                    topMeta?.artworkUrl?.takeIf { it.isNotBlank() } ?: rawArtwork
+                } else {
+                    rawArtwork.ifBlank { topMeta?.artworkUrl ?: "" }
+                }
 
                 tab.isMediaPlaying = playing
                 val realVideo = isVideo && vw >= 120 && vh >= 80
@@ -122,14 +228,14 @@ class BackgroundMediaController(
                         tab.lastVideoPlayingMs = System.currentTimeMillis()
                     }
                 }
-                latestMedia = ActiveMediaMeta(tab.id, title, artist, playing, dur, pos, vw, vh)
+                latestMedia = ActiveMediaMeta(tab.id, title, artist, pageHost, artworkUrl, playing, dur, pos, vw, vh)
                 callbacks.onMediaStateUpdated(tab, playing, realVideo, vw, vh)
 
                 val bgOn = YuePrefsClient.getBool(context, YuePrefsClient.KEY_BG_PLAY, true)
                 if (bgOn && playing) {
-                    MediaPlaybackService.updateOrStart(context, title, artist, true, dur, pos)
+                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artworkUrl, true, dur, pos)
                 } else if (!playing && latestMedia?.tabId == tab.id && MediaPlaybackService.isRunning) {
-                    MediaPlaybackService.updateOrStart(context, title, artist, false, dur, pos)
+                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artworkUrl, false, dur, pos)
                 }
             }
             "SNIFF_MEDIA" -> {
@@ -158,6 +264,17 @@ class BackgroundMediaController(
             "TRANSLATE_BATCH", "TRANSLATE_PROGRESS", "TRANSLATE_DONE" -> {
                 if (!isMainFrame) return
                 callbacks.onTranslateMessage(tab, obj.optString("type"), obj)
+            }
+            "CREDENTIAL_SUBMIT" -> {
+                if (!isMainFrame) return
+                val originUri = try { android.net.Uri.parse(origin) } catch (_: Exception) { null } ?: return
+                if (!originUri.scheme.equals("https", ignoreCase = true)) return
+                val verifiedHost = originUri.host?.lowercase() ?: return
+                val user = obj.optString("username", "")
+                val pwd = obj.optString("password", "")
+                if (verifiedHost.isNotEmpty() && user.isNotEmpty() && pwd.isNotEmpty()) {
+                    callbacks.onCredentialSubmitted(tab, verifiedHost, user, pwd)
+                }
             }
         }
     }

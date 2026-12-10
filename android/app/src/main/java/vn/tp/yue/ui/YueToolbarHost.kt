@@ -42,11 +42,16 @@ class YueToolbarHost(
         fun onSelectTabIndex(index: Int)
         fun onNewTabClicked()
         fun onMenuClicked(anchor: View)
+        fun onMenuLongClicked()
+        fun onHomeLongClicked()
+        fun onBackLongClicked()
+        fun onCopyCurrentUrl()
         fun onSwipeTabDelta(delta: Int)
     }
 
     val topSlot = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val bottomSlot = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private var scrollHidden = false
 
     private var preset: BrowserLayoutPreset = BrowserLayoutPreset.DEFAULT
     private var palette: YueTheme.Palette = YueTheme.resolve(context, false)
@@ -125,8 +130,16 @@ class YueToolbarHost(
             }
             BrowserLayoutPreset.TICH_PHONG_ZEN -> {
                 bottomSlot.setBackgroundColor(Color.TRANSPARENT)
-                bottomSlot.addView(progress)
                 bottomSlot.addView(buildSingleRowBar(ctx, bottomStyle = true, floating = true, firefoxStyle = false))
+                val zenProg = progress.apply {
+                    (layoutParams as? LinearLayout.LayoutParams)?.apply {
+                        leftMargin = YueTheme.dp(ctx, 28f)
+                        rightMargin = YueTheme.dp(ctx, 28f)
+                        bottomMargin = YueTheme.dp(ctx, 2f)
+                    }
+                    visibility = View.GONE
+                }
+                bottomSlot.addView(zenProg, 0)
             }
         }
     }
@@ -207,23 +220,24 @@ class YueToolbarHost(
             val hPad = YueTheme.dp(ctx, if (floating) 8f else 6f)
             setPadding(hPad, 0, hPad, 0)
             if (floating) {
-                background = YueTheme.rounded(palette.toolbarBg, 25f, ctx, palette.divider, 0.8f)
-                elevation = YueTheme.dpF(ctx, 8f)
+                val pillFill = YueTheme.withAlpha(palette.toolbarBg, if (palette.isDark) 235 else 242)
+                background = YueTheme.rounded(pillFill, 26f, ctx, palette.divider, 0.85f)
+                elevation = YueTheme.dpF(ctx, 10f)
             }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(ctx, heightDp)).apply {
                 if (floating) {
                     val m = YueTheme.dp(ctx, 14f)
-                    setMargins(m, YueTheme.dp(ctx, 4f), m, YueTheme.dp(ctx, 10f))
+                    setMargins(m, YueTheme.dp(ctx, 2f), m, YueTheme.dp(ctx, 10f))
                 }
             }
         }
         attachHorizontalTabSwipe(bar)
 
         if (bottomStyle && !firefoxStyle) {
-            backBtn = makeIconBtn(ctx, YueIcons.BACK, ctx.getString(R.string.back)) { callbacks.onBackClicked() }
+            backBtn = makeIconBtn(ctx, YueIcons.BACK, ctx.getString(R.string.back), { callbacks.onBackLongClicked() }) { callbacks.onBackClicked() }
             bar.addView(backBtn)
         } else {
-            homeBtn = makeIconBtn(ctx, YueIcons.HOME, ctx.getString(R.string.home)) { callbacks.onHomeClicked() }
+            homeBtn = makeIconBtn(ctx, YueIcons.HOME, ctx.getString(R.string.home), { callbacks.onHomeLongClicked() }) { callbacks.onHomeClicked() }
             bar.addView(homeBtn)
         }
 
@@ -235,7 +249,7 @@ class YueToolbarHost(
 
         bar.addView(buildTabCounterBtn(ctx))
         val menuIcon = if (bottomStyle && !firefoxStyle) YueIcons.MENU else YueIcons.MORE_VERT
-        menuBtn = makeIconBtn(ctx, menuIcon, ctx.getString(R.string.settings)) { v -> callbacks.onMenuClicked(v) }
+        menuBtn = makeIconBtn(ctx, menuIcon, ctx.getString(R.string.settings), { callbacks.onMenuLongClicked() }) { v -> callbacks.onMenuClicked(v) }
         bar.addView(menuBtn)
         return bar
     }
@@ -259,10 +273,10 @@ class YueToolbarHost(
         }
         attachHorizontalTabSwipe(nav)
         fun slot(v: View) = nav.addView(v, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        backBtn = makeIconBtn(ctx, YueIcons.BACK, ctx.getString(R.string.back)) { callbacks.onBackClicked() }
+        backBtn = makeIconBtn(ctx, YueIcons.BACK, ctx.getString(R.string.back), { callbacks.onBackLongClicked() }) { callbacks.onBackClicked() }
         fwdBtn = makeIconBtn(ctx, YueIcons.FORWARD, ctx.getString(R.string.forward)) { callbacks.onForwardClicked() }
-        homeBtn = makeIconBtn(ctx, YueIcons.HOME, ctx.getString(R.string.home)) { callbacks.onHomeClicked() }
-        menuBtn = makeIconBtn(ctx, YueIcons.MENU, ctx.getString(R.string.settings)) { v -> callbacks.onMenuClicked(v) }
+        homeBtn = makeIconBtn(ctx, YueIcons.HOME, ctx.getString(R.string.home), { callbacks.onHomeLongClicked() }) { callbacks.onHomeClicked() }
+        menuBtn = makeIconBtn(ctx, YueIcons.MENU, ctx.getString(R.string.settings), { callbacks.onMenuLongClicked() }) { v -> callbacks.onMenuClicked(v) }
         slot(backBtn!!)
         slot(fwdBtn!!)
         slot(homeBtn!!)
@@ -291,6 +305,10 @@ class YueToolbarHost(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(YueTheme.dp(ctx, 4f), 0, YueTheme.dp(ctx, 4f), 0)
             setOnClickListener { callbacks.onOmniboxClicked() }
+            setOnLongClickListener {
+                callbacks.onCopyCurrentUrl()
+                true
+            }
         }
         pipChipBtn = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
@@ -360,7 +378,13 @@ class YueToolbarHost(
         }
     }
 
-    private fun makeIconBtn(ctx: Context, iconPath: String, desc: String, onClick: (View) -> Unit): ImageView {
+    private fun makeIconBtn(
+        ctx: Context,
+        iconPath: String,
+        desc: String,
+        onLongClick: (() -> Unit)? = null,
+        onClick: (View) -> Unit
+    ): ImageView {
         return ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(YueIcons.stroke(ctx, iconPath, palette.textPrimary, 20f))
@@ -368,7 +392,30 @@ class YueToolbarHost(
             contentDescription = desc
             layoutParams = LinearLayout.LayoutParams(YueTheme.dp(ctx, 44f), YueTheme.dp(ctx, 46f))
             setOnClickListener { onClick(this) }
+            if (onLongClick != null) {
+                setOnLongClickListener {
+                    onLongClick()
+                    true
+                }
+            }
         }
+    }
+
+    fun setScrollHidden(hidden: Boolean) {
+        if (scrollHidden == hidden) return
+        scrollHidden = hidden
+        val topTarget = if (hidden && topSlot.childCount > 0) -topSlot.height.toFloat().coerceAtLeast(YueTheme.dpF(topSlot.context, 60f)) else 0f
+        val botTarget = if (hidden && bottomSlot.childCount > 0) bottomSlot.height.toFloat().coerceAtLeast(YueTheme.dpF(bottomSlot.context, 64f)) else 0f
+        topSlot.animate().translationY(topTarget).setDuration(180L).start()
+        bottomSlot.animate().translationY(botTarget).setDuration(180L).start()
+    }
+
+    fun resetScrollVisibility() {
+        scrollHidden = false
+        topSlot.animate().cancel()
+        bottomSlot.animate().cancel()
+        topSlot.translationY = 0f
+        bottomSlot.translationY = 0f
     }
 
     private fun attachHorizontalTabSwipe(view: View) {
@@ -428,8 +475,7 @@ class YueToolbarHost(
             setImageDrawable(YueIcons.stroke(ctx, if (isLoading) YueIcons.CLOSE else YueIcons.RELOAD, palette.textSecondary, 17f))
         }
         pipChipBtn?.visibility = if (videoPlaying && !isNtp) View.VISIBLE else View.GONE
-        mediaChipBox?.visibility = if (mediaCount > 0 && !isNtp) View.VISIBLE else View.GONE
-        mediaBadgeTv?.text = mediaCount.toString()
+        mediaChipBox?.visibility = View.GONE
         tabCountTv?.text = if (tabCount > 99) "99+" else tabCount.toString()
         backBtn?.apply {
             val showHomeWhenCantBack = preset == BrowserLayoutPreset.VIA_CLASSIC || preset == BrowserLayoutPreset.TICH_PHONG_ZEN
@@ -448,7 +494,7 @@ class YueToolbarHost(
                 fill.layoutParams = FrameLayout.LayoutParams(w, FrameLayout.LayoutParams.MATCH_PARENT)
             }
         } else {
-            track.visibility = View.INVISIBLE
+            track.visibility = if (preset == BrowserLayoutPreset.TICH_PHONG_ZEN) View.GONE else View.INVISIBLE
         }
     }
 }

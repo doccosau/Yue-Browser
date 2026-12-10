@@ -1,6 +1,6 @@
 # Yue Browser (`vn.tp.yue`) — by Tịch Phong
 
-> Trình duyệt Android siêu nhẹ (**~4.8 MB** `arm64-v8a`), tốc độ cao, phát video chạy nền & PiP mượt mà như Brave, tùy biến tinh gọn như Via, kết hợp mỹ cảm cổ phong **Nguyệt (Trăng) × Tịch Phong Ecosystem × MagicOS 11**.
+> Trình duyệt Android siêu nhẹ (**~5.1 MB** `arm64-v8a`), tốc độ cao, phát video chạy nền & PiP mượt mà, tùy biến tinh gọn đa phong cách, kết hợp mỹ cảm cổ phong **Nguyệt (Trăng) × Hệ sinh thái Tịch Phong**.
 
 [![GitHub Releases](https://img.shields.io/github/v/release/doccosau/Yue-Browser?display_name=tag&style=flat-square)](https://github.com/doccosau/Yue-Browser/releases)
 [![Android MinSDK](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--35)-0F766E?style=flat-square)](https://github.com/doccosau/Yue-Browser)
@@ -11,22 +11,32 @@
 
 ## Tính năng nổi bật
 
-- **Siêu nhẹ & không phình to:** Dung lượng `arm64-v8a` chỉ dưới **5 MB** (giới hạn kiến trúc ≤ 6.00 MB), toàn bộ biểu tượng và minh họa vẽ bằng **SVG thuần** (0 emoji, 0 Compose/Material/Firebase/Play Services), hỗ trợ căn lề trang **16 KB ELF** chuẩn Android 15+.
-- **Giao diện Yue UI & 6 bố cục trình duyệt:** `Yue UI` (mặc định — pill nổi tối giản), `Via Cổ điển`, `Chrome Hiện đại`, `Brave Gọn nhanh`, `Firefox Tinh gọn`, `Vivaldi Tab Strip` kèm 6 bảng màu (*Theo hệ thống, Sáng, Tối, AMOLED, Nguyệt Bạch, Mặc Lam*), 5 màu nhấn cổ phong (*Thiên Thanh, Thanh Lam, Chu Sa, Phỉ Thúy, Tử Đằng*) và tùy biến bật/tắt từng thành phần Trang chủ.
+- **Siêu nhẹ & không phình to:** Dung lượng `arm64-v8a` chỉ **~5.1 MB** (giới hạn kiến trúc `<= 6.00 MB`), toàn bộ biểu tượng và minh họa vẽ bằng **SVG thuần** (0 emoji, 0 Compose/Material/Firebase/Play Services), hỗ trợ căn lề trang **16 KB ELF** chuẩn Android 15+.
+- **Giao diện Yue UI, Đồng bộ màu trang web & Trình chuyển Tab đa chế độ:**
+  - 6 bố cục (*Yue UI* mặc định thanh nổi tối giản, *Via Cổ điển*, *Chrome Hiện đại*, *Brave Gọn nhanh*, *Firefox Tinh gọn*, *Vivaldi Tab Strip*), 6 bảng màu (*Theo hệ thống Sáng/Tối chuẩn Android, Sáng, Tối, AMOLED, Nguyệt Bạch, Mặc Lam*) và 5 màu nhấn cổ phong (*Thiên Thanh, Thanh Lam, Chu Sa, Phỉ Thúy, Tử Đằng*).
+  - **Đồng bộ màu giao diện theo từng tab trang web** (tự thích ứng thanh trạng thái, điều hướng và thanh công cụ theo `theme-color` / nền đầu trang).
+  - **Trình chuyển Tab 4 chế độ** (*Lưới 2 cột, Thẻ xếp dọc, Thẻ xếp ngang* có thu phóng phối cảnh & vuốt lên đóng tab, *Danh sách thu gọn*) cùng **hộp thoại SVG thống nhất** thay thế hoàn toàn popup hệ thống cũ.
 - **Khiên chặn quảng cáo chuẩn Brave (`adblock-rust` + `ArcSwap`):**
   - Đóng gói sẵn FlatBuffers `shields.dat` (> 21.000 luật từ Brave, uBlock Origin `filters`/`quick-fixes`/`unbreak`, ABPVN, Peter Lowe, AdGuard Mobile) khởi động < 15 ms.
   - Tích hợp sẵn thư viện scriptlet uBlock Origin (`set-constant`, `json-prune`, `trusted-rpfr`, `trusted-replace-xhr-response`, `trusted-click-element`, `aopr`, `aeld`, `nostif`, `nowoif`, v.v.) và bộ lọc phần tử nâng cao (`:has-text`, `:upward`, `:matches-css`, `:remove()`).
   - Tách riêng bộ máy cho quy tắc thủ công của người dùng & *Chọn chặn phần tử trực quan*; tự động cập nhật bộ lọc nền mỗi 12 giờ.
-- **Phát Video Chạy Nền & Hình trong hình (PiP):**
-  - Tự động giữ luồng âm thanh & `MediaSession` (màn hình khóa / tai nghe Bluetooth) ổn định cho YouTube và các trang đa phương tiện.
+- **Phát Video Chạy Nền, Hình trong hình (PiP) & Media Control hoàn chỉnh:**
+  - Chặn quảng cáo YouTube chuyên sâu (`yt_ad_shield.js` lọc `adPlacements`/`adSlots` tại gốc và tua/ẩn quảng cáo), giữ luồng âm thanh & GPU surface ổn định không đen màn hình.
   - Hỗ trợ **PiP** cả toàn màn hình lẫn video nhúng với nút **Nghe nhạc nền (Headphones)** ngay trong cửa sổ nổi PiP.
-- **DNS Bảo mật (DoH/DoT Dual-Stack IPv4 + IPv6):** Split-tunnel VPN nội bộ viết bằng Rust (`rustls`) hỗ trợ Cloudflare, Google, AdGuard DNS, Quad9, OpenDNS, CleanBrowsing hoặc máy chủ DoH tùy chỉnh; tự ngắt khi ứng dụng xuống nền để tiết kiệm pin.
+  - Hiển thị **ảnh bìa (Artwork)** trên màn hình khóa & thanh thông báo, giữ đúng địa chỉ nguồn trang (ví dụ **`nhacquan.io.vn`** dù phát qua nguồn YouTube nhúng), và chạm thông báo quay lại đúng tab đang phát mà không tải lại trang.
+- **DNS Bảo mật (DoH/DoT Dual-Stack IPv4 + IPv6):** Split-tunnel VPN nội bộ viết bằng Rust (`rustls`) hỗ trợ Cloudflare, Google, AdGuard DNS, Quad9, OpenDNS, CleanBrowsing hoặc máy chủ DoH tùy chỉnh; tự phản hồi `TCP RST|ACK` cổng DoT (853) tránh lỗi *DNS riêng tư không có kết nối mạng*, phát hiện xung đột Private DNS máy và ngắt/bật kết nối tức thì ngay trên công tắc ứng dụng.
 - **Bắt link đa phương tiện & Trình tải HLS AES-128:** Bắt video/HLS/DASH, âm thanh, ảnh theo từng tab; tải và giải mã HLS streaming sang `.mp4` ngay trong thư viện Rust.
 - **Công cụ thiết thực cho người dùng Việt & Quốc tế:**
   - **Dịch trang tức thì** ngay trên giao diện trang (chuyển đổi 1 chạm giữa Bản dịch và Bản gốc cho 10 ngôn ngữ).
   - **Quét mã QR siêu nhẹ** (`Camera2` + Rust `rqrr`, hỗ trợ đèn pin, quét ảnh từ thư viện, ảnh cắt sát viền và mã QR nền tối).
-  - **Chế độ máy tính (Desktop)** giả lập `navigator.userAgentData` + viewport `1120px`, đổi định danh trình duyệt toàn cục/theo từng trang, xem mã nguồn trang, mở liên kết bằng ứng dụng đã cài trên máy (hỗ trợ cả YouTube / Morphe / ReVanced, Zalo, Shopee, MoMo).
+  - **Chế độ máy tính (Desktop)** giả lập `navigator.userAgentData` + viewport `1120px`, đổi User Agent toàn cục/theo từng trang, xem mã nguồn trang, mở liên kết bằng ứng dụng đã cài trên máy (hỗ trợ YouTube / Morphe / ReVanced, **Tịch Phong Nhạc Quán**, Zalo, Shopee, MoMo).
+  - **Hệ sinh thái Tịch Phong & Ủng hộ dự án (VietQR):** Trung tâm ứng dụng Tịch Phong (*Power Intelligence, Nhạc Quán, Honor Toolkit, 24 Tiết Khí, Tịch Phong Share, Theme Extractor*), tự kiểm tra phiên bản mới, kèm tạo mã VietQR & 1 chạm mở 15+ ứng dụng ngân hàng Việt Nam; **Trang Giới thiệu (About)** chuyên sâu trong Cài đặt.
   - **Quản lý Dấu trang & Lịch sử toàn màn hình**, **Tab Ẩn danh cô lập tiến trình riêng (`:incognito`)** với `FLAG_SECURE`, và **Song ngữ Việt / Anh**.
+  - **Chế độ Đọc sách (Reader Mode)** trích xuất bài viết sạch sẽ với 3 nền (*Giấy sáng, Vàng dịu, Ban đêm*) và phóng to/thu nhỏ chữ tức thì.
+  - **Xuất & Chia sẻ toàn diện:** Sao chép liên kết sạch 1 chạm (tại thanh địa chỉ, Site Info, Menu nhanh), **tạo & chia sẻ Mã QR ngoại tuyến**, in/lưu **PDF**, lưu trang **ngoại tuyến (.mht)**, chụp ảnh màn hình / **chụp cuộn toàn trang**, thu phóng cỡ chữ `50%–200%`.
+  - **Tiện ích mở rộng (`.user.js`):** Cài 1 chạm từ liên kết hoặc nhập tệp, trình soạn thảo & chạy ở `document-start`/`document-end` với nhân khớp URL trong Rust.
+  - **Quyền từng trang web & Sửa Cookie:** Chặn kịch bản, chặn cửa sổ bật lên, ghi nhớ chế độ máy tính, quyền vị trí và xem/sửa/xóa Cookie trực tiếp, kèm **Bảng kiểm tra trang (Web Inspector)** và **Cử chỉ vuốt video toàn màn hình** (độ sáng, âm lượng, tua).
+  - **Kho mật khẩu mã hóa phần cứng (`AndroidKeyStore AES-256-GCM`) & Sao lưu toàn bộ:** Bảo vệ bằng khóa màn hình trước khi xem/sao chép; xuất/khôi phục toàn bộ cài đặt, dấu trang và xuất/nhập dấu trang chuẩn `.html` tương thích Chrome/Firefox/Via.
 
 ---
 
@@ -35,7 +45,7 @@
 Yue tích hợp sẵn trình cập nhật OTA ([`YueOtaUpdater.kt`](android/app/src/main/java/vn/tp/yue/ota/YueOtaUpdater.kt)) kiểm tra trực tiếp từ **GitHub Releases** (`doccosau/Yue-Browser`):
 
 1. **Tự động & Thủ công:** Kiểm tra phiên bản mới định kỳ mỗi 24 giờ khi mở app (có thể tắt trong Cài đặt) hoặc bấm **Cài đặt → Giới thiệu về Yue → Kiểm tra cập nhật**.
-2. **Chọn đúng kiến trúc CPU:** Tự chọn tệp APK khớp `Build.SUPPORTED_ABIS` (`arm64-v8a` hoặc `x86_64`) từ mục `assets` của bản phát hành mới nhất.
+2. **Chọn đúng kiến trúc CPU:** Tự chọn tệp APK khớp `Build.SUPPORTED_ABIS` (`arm64-v8a`) từ mục `assets` của bản phát hành mới nhất.
 3. **Kiểm định an toàn 3 lớp trước khi cài đặt:**
    - Chỉ tải qua `HTTPS` từ tên miền hợp lệ của GitHub.
    - Kiểm tra **SHA-256** (khớp với `digest` từ GitHub API hoặc tệp `SHA256SUMS.txt` đi kèm release).
@@ -47,7 +57,7 @@ Yue tích hợp sẵn trình cập nhật OTA ([`YueOtaUpdater.kt`](android/app/
 
 ```text
 yue-browser/
-├── VERSION                          # Phiên bản đồng bộ toàn dự án (ví dụ: 1.0.0 -> 10000)
+├── VERSION                          # Phiên bản đồng bộ toàn dự án (ví dụ: 1.0.1 -> 10001)
 ├── .github/workflows/android.yml    # CI build Rust + Gradle + 10-Gate + tự phát hành Release khi push tag v*
 ├── scripts/
 │   ├── generate_launcher_icons.py   # Sinh bộ icon Nguyệt Quỹ cho 5 mật độ + Adaptive Monochrome
@@ -60,17 +70,20 @@ yue-browser/
 │   ├── hls/                         # Trình phân tích & tải HLS + giải mã AES-128
 │   ├── media_sniffer.rs             # Phân loại đa phương tiện thông minh
 │   ├── qr_scanner.rs                # Bộ giải mã QR 3 lượt trên rqrr
+│   ├── userscripts.rs               # Phân tích header & so khớp URL chuẩn Userscript
 │   └── url_engine.rs                # Chuẩn hóa URL WHATWG, dọn tham số theo dõi, kiểm tra SSRF
 └── android/app/src/main/java/vn/tp/yue/
-    ├── core/                        # YueBrowserActivity, TabManager, ExternalAppLauncher, YueTranslator
-    ├── data/                        # YueDbHelper, YueDataProvider, YuePrefsClient (SQLite IPC đa tiến trình)
+    ├── core/                        # YueBrowserActivity, YuePageExporter, TabManager, ExternalAppLauncher
+    ├── data/                        # YueDbHelper (v3), YueDataProvider, YueBackupManager, YuePasswordVault
     ├── dns/                         # YueDnsVpnService, YueSecureDnsActivity
     ├── downloads/                   # DownloadCoordinator, YueDownloadsActivity, YueDownloadsFileProvider
-    ├── media/                       # BackgroundMediaController, MediaPlaybackService, PipController, YueCinemaActivity
+    ├── ecosystem/                   # YueEcosystemPage, EcosystemOtaChecker, YueDonatePage, VietQrGenerator
+    ├── media/                       # BackgroundMediaController, YueVideoGestureOverlay, PipController, YueCinemaActivity
     ├── ota/                         # YueOtaUpdater (GitHub Releases OTA)
-    ├── qr/                          # YueQrScannerActivity
+    ├── qr/                          # YueQrScannerActivity, QrMatrixEncoder
     ├── shields/                     # ShieldsManager, YueShieldsActivity, ElementBlocker
-    └── ui/                          # YueTheme, YueIcons, YueIllustrations, YueToolbarHost, YueSettingsActivity
+    ├── userscripts/                 # YueUserscriptEngine, YueUserscriptsActivity
+    └── ui/                          # YueTheme, YueDialogs, YueTabSwitcherView, YueAboutPage, YueReaderActivity, YueSettingsActivity
 ```
 
 ---
@@ -80,7 +93,7 @@ yue-browser/
 ### Yêu cầu môi trường
 - **JDK 17** (`JAVA_HOME`)
 - **Android SDK** (`compileSdk 35`, `NDK 27.0.12077973`)
-- **Rust toolchain** (`rustup target add aarch64-linux-android x86_64-linux-android`) + `cargo-ndk`
+- **Rust toolchain** (`rustup target add aarch64-linux-android`) + `cargo-ndk`
 - **Python 3**
 
 ### Các bước build & kiểm định
@@ -91,7 +104,7 @@ python3 -B scripts/generate_launcher_icons.py
 
 # 2. Chạy unit test & biên dịch nhân Rust (căn lề 16 KB)
 cd rust/yue-core && cargo test --lib && cd ../..
-python3 -B scripts/build_rust_core.py --abis arm64-v8a x86_64
+python3 -B scripts/build_rust_core.py --abis arm64-v8a
 
 # 3. Đóng gói Release APK (R8 full minify + resource shrink)
 cd android

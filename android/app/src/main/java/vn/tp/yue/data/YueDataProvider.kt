@@ -53,13 +53,17 @@ class YueDataProvider : ContentProvider() {
             METHOD_GET_SITE_SETTING -> {
                 val host = (arg ?: "").lowercase()
                 db.rawQuery(
-                    "SELECT shields_disabled, custom_ua, allow_external_app FROM site_settings WHERE host = ?",
+                    "SELECT shields_disabled, custom_ua, allow_external_app, block_js, allow_popups, remember_desktop, allow_location FROM site_settings WHERE host = ?",
                     arrayOf(host)
                 ).use { c ->
                     if (c.moveToFirst()) {
                         out.putBoolean("shields_disabled", c.getInt(0) != 0)
                         out.putString("custom_ua", c.getString(1) ?: "")
                         out.putInt("allow_external_app", c.getInt(2))
+                        out.putInt("block_js", c.getInt(3))
+                        out.putInt("allow_popups", c.getInt(4))
+                        out.putInt("remember_desktop", c.getInt(5))
+                        out.putInt("allow_location", c.getInt(6))
                     }
                 }
             }
@@ -69,14 +73,22 @@ class YueDataProvider : ContentProvider() {
                 var shieldsDisabled = false
                 var customUa = ""
                 var allowExt = 0
+                var blockJs = 0
+                var allowPopups = 0
+                var rememberDesktop = 0
+                var allowLocation = 0
                 db.rawQuery(
-                    "SELECT shields_disabled, custom_ua, allow_external_app FROM site_settings WHERE host = ?",
+                    "SELECT shields_disabled, custom_ua, allow_external_app, block_js, allow_popups, remember_desktop, allow_location FROM site_settings WHERE host = ?",
                     arrayOf(host)
                 ).use { c ->
                     if (c.moveToFirst()) {
                         shieldsDisabled = c.getInt(0) != 0
                         customUa = c.getString(1) ?: ""
                         allowExt = c.getInt(2)
+                        blockJs = c.getInt(3)
+                        allowPopups = c.getInt(4)
+                        rememberDesktop = c.getInt(5)
+                        allowLocation = c.getInt(6)
                     }
                 }
                 if (extras != null) {
@@ -89,15 +101,64 @@ class YueDataProvider : ContentProvider() {
                     if (extras.containsKey("allow_external_app")) {
                         allowExt = extras.getInt("allow_external_app")
                     }
+                    if (extras.containsKey("block_js")) {
+                        blockJs = extras.getInt("block_js")
+                    }
+                    if (extras.containsKey("allow_popups")) {
+                        allowPopups = extras.getInt("allow_popups")
+                    }
+                    if (extras.containsKey("remember_desktop")) {
+                        rememberDesktop = extras.getInt("remember_desktop")
+                    }
+                    if (extras.containsKey("allow_location")) {
+                        allowLocation = extras.getInt("allow_location")
+                    }
                 }
                 val cv = ContentValues().apply {
                     put("host", host)
                     put("shields_disabled", if (shieldsDisabled) 1 else 0)
                     put("custom_ua", customUa)
                     put("allow_external_app", allowExt)
+                    put("block_js", blockJs)
+                    put("allow_popups", allowPopups)
+                    put("remember_desktop", rememberDesktop)
+                    put("allow_location", allowLocation)
                 }
                 db.insertWithOnConflict("site_settings", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
                 out.putBoolean("ok", true)
+            }
+            METHOD_LOAD_ALL_SITE_SETTINGS -> {
+                val hosts = ArrayList<String>()
+                val shields = ArrayList<String>()
+                val uas = ArrayList<String>()
+                val exts = ArrayList<String>()
+                val blockJss = ArrayList<String>()
+                val popups = ArrayList<String>()
+                val desktops = ArrayList<String>()
+                val locs = ArrayList<String>()
+                db.rawQuery(
+                    "SELECT host, shields_disabled, custom_ua, allow_external_app, block_js, allow_popups, remember_desktop, allow_location FROM site_settings ORDER BY host ASC",
+                    null
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        hosts.add(c.getString(0))
+                        shields.add(c.getInt(1).toString())
+                        uas.add(c.getString(2) ?: "")
+                        exts.add(c.getInt(3).toString())
+                        blockJss.add(c.getInt(4).toString())
+                        popups.add(c.getInt(5).toString())
+                        desktops.add(c.getInt(6).toString())
+                        locs.add(c.getInt(7).toString())
+                    }
+                }
+                out.putStringArrayList("hosts", hosts)
+                out.putStringArrayList("shields", shields)
+                out.putStringArrayList("uas", uas)
+                out.putStringArrayList("exts", exts)
+                out.putStringArrayList("block_jss", blockJss)
+                out.putStringArrayList("popups", popups)
+                out.putStringArrayList("desktops", desktops)
+                out.putStringArrayList("locs", locs)
             }
             METHOD_RECORD_HISTORY -> {
                 val url = extras?.getString("url") ?: return out
@@ -431,6 +492,140 @@ class YueDataProvider : ContentProvider() {
                 db.delete("downloads", "external_id = ?", arrayOf(extId.toString()))
                 out.putBoolean("ok", true)
             }
+            METHOD_LOAD_USERSCRIPTS -> {
+                val ids = ArrayList<String>()
+                val names = ArrayList<String>()
+                val versions = ArrayList<String>()
+                val descs = ArrayList<String>()
+                val matches = ArrayList<String>()
+                val includes = ArrayList<String>()
+                val excludes = ArrayList<String>()
+                val runAts = ArrayList<String>()
+                val codes = ArrayList<String>()
+                val sources = ArrayList<String>()
+                val enableds = ArrayList<String>()
+                val updateds = ArrayList<String>()
+                db.rawQuery(
+                    "SELECT id, name, version, description, match_rules, include_rules, exclude_rules, run_at, code, source_url, enabled, updated_ms FROM userscripts ORDER BY id DESC",
+                    null
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        ids.add(c.getLong(0).toString())
+                        names.add(c.getString(1))
+                        versions.add(c.getString(2))
+                        descs.add(c.getString(3))
+                        matches.add(c.getString(4))
+                        includes.add(c.getString(5))
+                        excludes.add(c.getString(6))
+                        runAts.add(c.getString(7))
+                        codes.add(c.getString(8))
+                        sources.add(c.getString(9))
+                        enableds.add(c.getInt(10).toString())
+                        updateds.add(c.getLong(11).toString())
+                    }
+                }
+                out.putStringArrayList("ids", ids)
+                out.putStringArrayList("names", names)
+                out.putStringArrayList("versions", versions)
+                out.putStringArrayList("descriptions", descs)
+                out.putStringArrayList("match_rules", matches)
+                out.putStringArrayList("include_rules", includes)
+                out.putStringArrayList("exclude_rules", excludes)
+                out.putStringArrayList("run_ats", runAts)
+                out.putStringArrayList("codes", codes)
+                out.putStringArrayList("source_urls", sources)
+                out.putStringArrayList("enableds", enableds)
+                out.putStringArrayList("updated_mss", updateds)
+            }
+            METHOD_SAVE_USERSCRIPT -> {
+                val id = extras?.getLong("id", 0L) ?: 0L
+                val name = extras?.getString("name") ?: "Script"
+                val cv = ContentValues().apply {
+                    put("name", name)
+                    put("version", extras?.getString("version") ?: "1.0")
+                    put("description", extras?.getString("description") ?: "")
+                    put("match_rules", extras?.getString("match_rules") ?: "")
+                    put("include_rules", extras?.getString("include_rules") ?: "")
+                    put("exclude_rules", extras?.getString("exclude_rules") ?: "")
+                    put("run_at", extras?.getString("run_at") ?: "document-end")
+                    put("code", extras?.getString("code") ?: "")
+                    put("source_url", extras?.getString("source_url") ?: "")
+                    put("enabled", if (extras?.getBoolean("enabled", true) != false) 1 else 0)
+                    put("updated_ms", System.currentTimeMillis())
+                }
+                val newId = if (id > 0L) {
+                    db.update("userscripts", cv, "id = ?", arrayOf(id.toString()))
+                    id
+                } else {
+                    db.insert("userscripts", null, cv)
+                }
+                out.putLong("id", newId)
+                out.putBoolean("ok", newId >= 0L)
+            }
+            METHOD_TOGGLE_USERSCRIPT -> {
+                val id = extras?.getLong("id", 0L) ?: 0L
+                val enabled = if (extras?.getBoolean("enabled", true) == true) 1 else 0
+                val cv = ContentValues().apply { put("enabled", enabled) }
+                db.update("userscripts", cv, "id = ?", arrayOf(id.toString()))
+                out.putBoolean("ok", true)
+            }
+            METHOD_DELETE_USERSCRIPT -> {
+                val id = extras?.getLong("id", 0L) ?: 0L
+                db.delete("userscripts", "id = ?", arrayOf(id.toString()))
+                out.putBoolean("ok", true)
+            }
+            METHOD_LOAD_CREDENTIALS -> {
+                val hostFilter = (arg ?: "").lowercase()
+                val ids = ArrayList<String>()
+                val hosts = ArrayList<String>()
+                val usernames = ArrayList<String>()
+                val passwordEncs = ArrayList<String>()
+                val updateds = ArrayList<String>()
+                val sql = if (hostFilter.isNotEmpty()) {
+                    "SELECT id, host, username, password_enc, updated_ms FROM credentials WHERE host = ? ORDER BY updated_ms DESC"
+                } else {
+                    "SELECT id, host, username, password_enc, updated_ms FROM credentials ORDER BY host ASC, updated_ms DESC"
+                }
+                val args = if (hostFilter.isNotEmpty()) arrayOf(hostFilter) else null
+                db.rawQuery(sql, args).use { c ->
+                    while (c.moveToNext()) {
+                        ids.add(c.getLong(0).toString())
+                        hosts.add(c.getString(1))
+                        usernames.add(c.getString(2))
+                        passwordEncs.add(c.getString(3))
+                        updateds.add(c.getLong(4).toString())
+                    }
+                }
+                out.putStringArrayList("ids", ids)
+                out.putStringArrayList("hosts", hosts)
+                out.putStringArrayList("usernames", usernames)
+                out.putStringArrayList("password_encs", passwordEncs)
+                out.putStringArrayList("updated_mss", updateds)
+            }
+            METHOD_SAVE_CREDENTIAL -> {
+                val host = (extras?.getString("host") ?: "").lowercase()
+                val username = extras?.getString("username") ?: ""
+                val passwordEnc = extras?.getString("password_enc") ?: ""
+                if (host.isNotEmpty() && username.isNotEmpty() && passwordEnc.isNotEmpty()) {
+                    val cv = ContentValues().apply {
+                        put("host", host)
+                        put("username", username)
+                        put("password_enc", passwordEnc)
+                        put("updated_ms", System.currentTimeMillis())
+                    }
+                    db.insertWithOnConflict("credentials", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
+                    out.putBoolean("ok", true)
+                }
+            }
+            METHOD_DELETE_CREDENTIAL -> {
+                val id = extras?.getLong("id", 0L) ?: 0L
+                db.delete("credentials", "id = ?", arrayOf(id.toString()))
+                out.putBoolean("ok", true)
+            }
+            METHOD_CLEAR_CREDENTIALS -> {
+                db.delete("credentials", null, null)
+                out.putBoolean("ok", true)
+            }
         }
         return out
     }
@@ -480,5 +675,14 @@ class YueDataProvider : ContentProvider() {
         const val METHOD_UPSERT_DOWNLOAD = "upsert_download"
         const val METHOD_LOAD_DOWNLOADS = "load_downloads"
         const val METHOD_DELETE_DOWNLOAD = "delete_download"
+        const val METHOD_LOAD_ALL_SITE_SETTINGS = "load_all_site_settings"
+        const val METHOD_LOAD_USERSCRIPTS = "load_userscripts"
+        const val METHOD_SAVE_USERSCRIPT = "save_userscript"
+        const val METHOD_TOGGLE_USERSCRIPT = "toggle_userscript"
+        const val METHOD_DELETE_USERSCRIPT = "delete_userscript"
+        const val METHOD_LOAD_CREDENTIALS = "load_credentials"
+        const val METHOD_SAVE_CREDENTIAL = "save_credential"
+        const val METHOD_DELETE_CREDENTIAL = "delete_credential"
+        const val METHOD_CLEAR_CREDENTIALS = "clear_credentials"
     }
 }

@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -20,6 +22,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import vn.tp.yue.R
 import vn.tp.yue.core.YueBrowserActivity
 import vn.tp.yue.ui.YueIcons
@@ -39,8 +45,14 @@ class MediaPlaybackService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var idleStopRunnable: Runnable? = null
 
+    private val artworkExecutor = Executors.newSingleThreadExecutor()
+
     private var currentTitle: String = ""
     private var currentArtist: String = ""
+    private var currentSiteHost: String = ""
+    private var currentArtworkUrl: String = ""
+    private var cachedArtworkUrl: String = ""
+    private var cachedArtworkBitmap: Bitmap? = null
     private var isPlaying: Boolean = false
     private var durationMs: Long = 0L
     private var positionMs: Long = 0L
@@ -78,6 +90,7 @@ class MediaPlaybackService : Service() {
                 stopSelf()
             }
         })
+        session.setSessionActivity(buildResumePendingIntent())
         session.isActive = true
         mediaSession = session
 
@@ -92,6 +105,17 @@ class MediaPlaybackService : Service() {
             ACTION_UPDATE -> {
                 currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST) ?: ""
+                currentSiteHost = intent.getStringExtra(EXTRA_SITE_HOST) ?: ""
+                val newArtUrl = intent.getStringExtra(EXTRA_ARTWORK_URL) ?: ""
+                if (newArtUrl != currentArtworkUrl) {
+                    currentArtworkUrl = newArtUrl
+                    if (newArtUrl.isBlank()) {
+                        cachedArtworkUrl = ""
+                        cachedArtworkBitmap = null
+                    } else if (newArtUrl != cachedArtworkUrl) {
+                        fetchArtworkAsync(newArtUrl)
+                    }
+                }
                 isPlaying = intent.getBooleanExtra(EXTRA_PLAYING, true)
                 durationMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L)
                 positionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
@@ -173,18 +197,96 @@ class MediaPlaybackService : Service() {
 
         val metaBuilder = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist.ifBlank { getString(R.string.app_name) })
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist.ifBlank { currentSiteHost.ifBlank { getString(R.string.app_name) } })
+        if (currentSiteHost.isNotBlank()) {
+            metaBuilder.putString(MediaMetadata.METADATA_KEY_ALBUM, currentSiteHost)
+        }
         if (durationMs > 0L) {
             metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+        }
+        val bmp = if (currentArtworkUrl.isNotBlank() && currentArtworkUrl == cachedArtworkUrl) cachedArtworkBitmap else null
+        if (bmp != null && !bmp.isRecycled) {
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, bmp)
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
         }
         session.setMetadata(metaBuilder.build())
     }
 
-    private fun buildNotification(): Notification {
-        val openIntent = Intent(this, YueBrowserActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    private fun fetchArtworkAsync(artUrl: String) {
+        if (!artUrl.startsWith("https://") && !artUrl.startsWith("http://")) return
+        artworkExecutor.execute {
+            val bmp = downloadScaledBitmap(artUrl)
+            handler.post {
+                if (!isRunning || currentArtworkUrl != artUrl) return@post
+                cachedArtworkUrl = artUrl
+                cachedArtworkBitmap = bmp
+                if (bmp != null) {
+                    updateMediaSessionState()
+                    try {
+                        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                        nm.notify(NOTIF_ID, buildNotification())
+                    } catch (_: RuntimeException) {
+                    }
+                }
+            }
         }
-        val contentPi = PendingIntent.getActivity(this, 100, openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun downloadScaledBitmap(urlStr: String): Bitmap? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4000
+                readTimeout = 4000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0")
+            }
+            if (conn.responseCode !in 200..299) return null
+            val out = ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > 1_572_864) return null // 1.5 MB safety cap
+                    out.write(buf, 0, n)
+                }
+            }
+            val bytes = out.toByteArray()
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            var sample = 1
+            while ((opts.outWidth / sample) > 360 || (opts.outHeight / sample) > 360) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun buildResumePendingIntent(): PendingIntent {
+        val openIntent = Intent(this, YueBrowserActivity::class.java).apply {
+            action = ACTION_RESUME_FROM_MEDIA
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        }
+        return PendingIntent.getActivity(
+            this,
+            100,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun buildNotification(): Notification {
+        val contentPi = buildResumePendingIntent()
 
         fun svcPi(action: String, reqCode: Int): PendingIntent {
             val i = Intent(this, MediaPlaybackService::class.java).setAction(action)
@@ -208,10 +310,14 @@ class MediaPlaybackService : Service() {
             .setMediaSession(mediaSession?.sessionToken)
             .setShowActionsInCompactView(0, 1, 2)
 
-        return builder
+        val largeArt = if (currentArtworkUrl.isNotBlank() && currentArtworkUrl == cachedArtworkUrl) {
+            cachedArtworkBitmap?.takeIf { !it.isRecycled }
+        } else null
+
+        val builderBuilt = builder
             .setSmallIcon(R.drawable.ic_stat_yue)
             .setContentTitle(currentTitle)
-            .setContentText(currentArtist.ifBlank { getString(if (isPlaying) R.string.media_notif_playing else R.string.media_notif_paused) })
+            .setContentText(currentArtist.ifBlank { currentSiteHost.ifBlank { getString(if (isPlaying) R.string.media_notif_playing else R.string.media_notif_paused) } })
             .setContentIntent(contentPi)
             .setOngoing(isPlaying)
             .setOnlyAlertOnce(true)
@@ -221,7 +327,13 @@ class MediaPlaybackService : Service() {
             .addAction(Notification.Action.Builder(toggleIcon, if (isPlaying) "Pause" else "Play", svcPi(ACTION_CMD_PLAY_PAUSE, 102)).build())
             .addAction(Notification.Action.Builder(fwdIcon, "+10s", svcPi(ACTION_CMD_NEXT, 103)).build())
             .addAction(Notification.Action.Builder(closeIcon, "Stop", svcPi(ACTION_CMD_STOP, 104)).build())
-            .build()
+        if (currentSiteHost.isNotBlank()) {
+            builderBuilt.setSubText(currentSiteHost)
+        }
+        if (largeArt != null) {
+            builderBuilt.setLargeIcon(largeArt)
+        }
+        return builderBuilt.build()
     }
 
     private fun ensureNotificationChannel() {
@@ -290,6 +402,8 @@ class MediaPlaybackService : Service() {
     override fun onDestroy() {
         isRunning = false
         cancelIdleStop()
+        artworkExecutor.shutdownNow()
+        cachedArtworkBitmap = null
         releaseWakeLock()
         unregisterNoisyReceiver()
         mediaSession?.isActive = false
@@ -309,9 +423,12 @@ class MediaPlaybackService : Service() {
         const val ACTION_CMD_PREV = "vn.tp.yue.media.PREV"
         const val ACTION_CMD_NEXT = "vn.tp.yue.media.NEXT"
         const val ACTION_CMD_STOP = "vn.tp.yue.media.STOP"
+        const val ACTION_RESUME_FROM_MEDIA = "vn.tp.yue.media.RESUME_FROM_NOTIFICATION"
 
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
+        const val EXTRA_SITE_HOST = "site_host"
+        const val EXTRA_ARTWORK_URL = "artwork_url"
         const val EXTRA_PLAYING = "playing"
         const val EXTRA_DURATION_MS = "duration_ms"
         const val EXTRA_POSITION_MS = "position_ms"
@@ -332,6 +449,8 @@ class MediaPlaybackService : Service() {
             ctx: Context,
             title: String,
             artist: String,
+            siteHost: String,
+            artworkUrl: String,
             playing: Boolean,
             durationMs: Long,
             positionMs: Long
@@ -340,7 +459,7 @@ class MediaPlaybackService : Service() {
             if (!playing && !isRunning) return
             // Deduplicate rapid play+playing updates so Android NotificationService NEVER sheds notifications!
             val now = System.currentTimeMillis()
-            val key = "$title|$artist|$playing"
+            val key = "$title|$artist|$siteHost|$artworkUrl|$playing"
             if (isRunning && key == lastPushKey && (now - lastPushMs) < 2_500L) return
             lastPushKey = key
             lastPushMs = now
@@ -349,6 +468,8 @@ class MediaPlaybackService : Service() {
                 action = ACTION_UPDATE
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_ARTIST, artist)
+                putExtra(EXTRA_SITE_HOST, siteHost)
+                putExtra(EXTRA_ARTWORK_URL, artworkUrl)
                 putExtra(EXTRA_PLAYING, playing)
                 putExtra(EXTRA_DURATION_MS, durationMs)
                 putExtra(EXTRA_POSITION_MS, positionMs)

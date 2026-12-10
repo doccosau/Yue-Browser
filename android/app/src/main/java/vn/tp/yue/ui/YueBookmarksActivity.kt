@@ -1,7 +1,6 @@
 package vn.tp.yue.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -178,7 +177,7 @@ class YueBookmarksActivity : Activity() {
                 )
             }
             emptyCard.addView(View(this).apply {
-                background = YueIllustrations.heroIllustration(this@YueBookmarksActivity, YueIllustrations.HeroType.BROWSING, palette)
+                background = YueIllustrations.heroIllustration(this@YueBookmarksActivity, YueIllustrations.HeroType.BOOKMARKS, palette)
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(this, 100f)))
             val msg = if (currentQuery.isNotEmpty()) getString(R.string.search_no_results) else getString(R.string.bookmarks_empty)
             emptyCard.addView(YueTheme.text(this, msg, 14f, palette.textSecondary).apply {
@@ -264,64 +263,51 @@ class YueBookmarksActivity : Activity() {
     }
 
     private fun showItemMenu(bm: YuePrefsClient.BookmarkEntry) {
-        val opts = arrayOf(
-            getString(R.string.open_in_new_tab),
-            getString(R.string.edit),
-            getString(R.string.copy_link),
-            getString(R.string.delete)
-        )
-        AlertDialog.Builder(this)
-            .setTitle(bm.title.ifBlank { bm.url })
-            .setItems(opts) { _, which ->
-                when (which) {
-                    0 -> deliverOpen(bm.url, newTab = true)
-                    1 -> showAddOrEditDialog(bm)
-                    2 -> {
-                        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("Bookmark", bm.url))
-                        Toast.makeText(this, getString(R.string.copied), Toast.LENGTH_SHORT).show()
-                    }
-                    3 -> {
-                        YuePrefsClient.deleteBookmark(this, bm.url)
-                        reloadData()
-                    }
+        YueDialogs.showActionMenu(
+            ctx = this,
+            title = bm.title.ifBlank { bm.url },
+            subtitle = bm.url,
+            iconPath = YueIcons.BOOKMARK,
+            palette = palette,
+            items = listOf(
+                YueDialogs.MenuItem(getString(R.string.open_in_new_tab), YueIcons.PLUS) {
+                    deliverOpen(bm.url, newTab = true)
+                },
+                YueDialogs.MenuItem(getString(R.string.edit), YueIcons.SLIDERS) {
+                    showAddOrEditDialog(bm)
+                },
+                YueDialogs.MenuItem(getString(R.string.copy_link), YueIcons.COPY) {
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Bookmark", bm.url))
+                    Toast.makeText(this, getString(R.string.copied), Toast.LENGTH_SHORT).show()
+                },
+                YueDialogs.MenuItem(getString(R.string.delete), YueIcons.TRASH, danger = true) {
+                    YuePrefsClient.deleteBookmark(this, bm.url)
+                    reloadData()
                 }
-            }
-            .show()
+            )
+        )
     }
 
     private fun showAddOrEditDialog(existing: YuePrefsClient.BookmarkEntry?) {
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = YueTheme.dp(this@YueBookmarksActivity, 18f)
-            setPadding(p, p, p, p)
-        }
-        val titleEt = EditText(this).apply {
-            hint = getString(R.string.shortcut_title)
-            setText(existing?.title ?: "")
-            isSingleLine = true
-        }
-        val urlEt = EditText(this).apply {
-            hint = getString(R.string.shortcut_url)
-            setText(existing?.url ?: "https://")
-            isSingleLine = true
-        }
-        col.addView(titleEt)
-        col.addView(urlEt)
-
-        AlertDialog.Builder(this)
-            .setTitle(getString(if (existing == null) R.string.bookmarks_add else R.string.bookmarks_edit))
-            .setView(col)
-            .setPositiveButton(getString(R.string.save)) { _, _ ->
-                val t = titleEt.text?.toString()?.trim() ?: ""
-                val u = urlEt.text?.toString()?.trim() ?: ""
-                if (u.isNotEmpty()) {
-                    YuePrefsClient.saveBookmark(this, existing?.url ?: "", u, t.ifEmpty { u })
-                    reloadData()
-                }
+        YueDialogs.showDualInput(
+            ctx = this,
+            title = getString(if (existing == null) R.string.bookmarks_add else R.string.bookmarks_edit),
+            hint1 = getString(R.string.shortcut_title),
+            val1 = existing?.title ?: "",
+            hint2 = getString(R.string.shortcut_url),
+            val2 = existing?.url ?: "https://",
+            positiveText = getString(R.string.save),
+            iconPath = YueIcons.BOOKMARK,
+            palette = palette
+        ) { rawTitle, rawUrl ->
+            val t = rawTitle.trim()
+            val u = rawUrl.trim()
+            if (u.isNotEmpty()) {
+                YuePrefsClient.saveBookmark(this, existing?.url ?: "", u, t.ifEmpty { u })
+                reloadData()
             }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .show()
+        }
     }
 
     private fun deliverOpen(url: String, newTab: Boolean) {

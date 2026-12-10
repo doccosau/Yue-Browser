@@ -142,9 +142,29 @@
   window.addEventListener('pointercancel', onGestureCancelled, true);
 
   // 2. Capture navigator.mediaSession metadata for Lock Screen / Magic Capsule / Bluetooth notification
+  var metaUrl = '';
   var metaTitle = '';
   var metaArtist = '';
   var metaArtwork = '';
+
+  function absUrl(u) {
+    if (!u || typeof u !== 'string') return '';
+    u = u.trim();
+    if (!u || u.startsWith('data:') || u.startsWith('blob:')) return '';
+    try { return new URL(u, location.href).href; } catch (_) { return u; }
+  }
+
+  function emitTopMeta() {
+    if (!isTop) return;
+    post({
+      type: 'TOP_MEDIA_META',
+      title: collectTitle(),
+      artist: collectArtist(),
+      artwork: collectArtwork(),
+      host: location.hostname || ''
+    });
+  }
+
   try {
     if (navigator.mediaSession) {
       var origDesc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(navigator.mediaSession), 'metadata');
@@ -154,13 +174,19 @@
           get: function () { return origDesc.get ? origDesc.get.call(this) : null; },
           set: function (val) {
             if (val) {
+              metaUrl = location.href;
               metaTitle = val.title || '';
               metaArtist = val.artist || val.album || '';
+              metaArtwork = '';
               if (val.artwork && val.artwork.length) {
-                metaArtwork = val.artwork[val.artwork.length - 1].src || '';
+                for (var ai = val.artwork.length - 1; ai >= 0; ai--) {
+                  var cand = absUrl(val.artwork[ai] && val.artwork[ai].src);
+                  if (cand) { metaArtwork = cand; break; }
+                }
               }
             }
             origDesc.set.call(this, val);
+            if (isTop) emitTopMeta();
             if (activeMedia && !activeMedia.paused) notifyMediaState(true, activeMedia);
           }
         });
@@ -168,22 +194,80 @@
     }
   } catch (_) {}
 
+  function hasFreshMeta() {
+    return metaUrl && metaUrl === location.href;
+  }
+
   function collectTitle() {
-    if (metaTitle) return metaTitle;
+    if (hasFreshMeta() && metaTitle) return metaTitle;
     var og = document.querySelector('meta[property="og:title"]');
     return (og && og.content) || document.title || location.hostname;
   }
 
   function collectArtist() {
-    if (metaArtist) return metaArtist;
-    var ch = document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .slim-owner-icon-and-title, [itemprop="author"]');
+    if (hasFreshMeta() && metaArtist) return metaArtist;
+    var ch = document.querySelector(
+      'ytm-slim-owner-renderer .slim-owner-channel-name,' +
+      'ytm-slim-owner-renderer .slim-owner-icon-and-title,' +
+      'ytd-channel-name #text, ytd-channel-name a, [itemprop="author"]'
+    );
     return (ch && ch.textContent ? ch.textContent.trim() : '') || location.hostname;
   }
 
+  function extractYoutubeThumbUrl() {
+    var host = (location.hostname || '').toLowerCase();
+    if (!host.endsWith('youtube.com') && host !== 'youtu.be') return '';
+    try {
+      var u = new URL(location.href);
+      var vid = u.searchParams.get('v');
+      if (!vid && host === 'youtu.be') {
+        vid = u.pathname.replace(/^\/+/, '').split('/')[0];
+      }
+      if (!vid) {
+        var m = u.pathname.match(/\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/);
+        if (m) vid = m[1];
+      }
+      if (vid && /^[A-Za-z0-9_-]{6,}$/.test(vid)) {
+        return 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg';
+      }
+    } catch (_) {}
+    return '';
+  }
+
   function collectArtwork() {
-    if (metaArtwork) return metaArtwork;
-    var og = document.querySelector('meta[property="og:image"]');
-    return (og && og.content) || '';
+    if (hasFreshMeta() && metaArtwork) return metaArtwork;
+    var ytThumb = extractYoutubeThumbUrl();
+    if (ytThumb) return ytThumb;
+    var cover = document.querySelector('.vinyl img, .cover img, .album img, img[class*="cover" i], img[class*="vinyl" i]');
+    if (cover && cover.src) {
+      var cu = absUrl(cover.src);
+      if (cu) return cu;
+    }
+    var og = document.querySelector('meta[property="og:image"], link[rel="image_src"]');
+    var ogUrl = og ? absUrl(og.content || og.href || '') : '';
+    if (ogUrl) return ogUrl;
+    var ico = document.querySelector('link[rel="apple-touch-icon"], link[rel~="icon"]');
+    return ico ? absUrl(ico.href || '') : '';
+  }
+
+  if (isTop) {
+    try {
+      var lastTopTitle = document.title;
+      var syncTopMeta = function () {
+        if (document.title && document.title !== lastTopTitle) {
+          lastTopTitle = document.title;
+          emitTopMeta();
+        }
+      };
+      var tObserver = new MutationObserver(syncTopMeta);
+      var observeTitle = function () {
+        var tEl = document.querySelector('title');
+        if (tEl) tObserver.observe(tEl, { childList: true, characterData: true, subtree: true });
+      };
+      if (document.head) observeTitle();
+      else document.addEventListener('DOMContentLoaded', observeTitle, { once: true });
+      window.addEventListener('popstate', function () { setTimeout(emitTopMeta, 150); });
+    } catch (_) {}
   }
 
   function bestMediaUrl(el) {
@@ -534,11 +618,11 @@
         }
         break;
       case 'NEXT':
-        var nextBtn = document.querySelector('.ytp-next-button, button[aria-label*="Next"], button[aria-label*="Tiếp"]');
+        var nextBtn = document.querySelector('.ytp-next-button, button[aria-label*="Next"], button[aria-label*="Tiếp"], button[aria-label*="Sau"], button[title*="Next"], button[title*="Tiếp"], [data-action="next"], .next-btn, .btn-next');
         if (nextBtn) nextBtn.click();
         break;
       case 'PREV':
-        var prevBtn = document.querySelector('.ytp-prev-button, button[aria-label*="Previous"], button[aria-label*="Trước"]');
+        var prevBtn = document.querySelector('.ytp-prev-button, button[aria-label*="Previous"], button[aria-label*="Trước"], button[title*="Prev"], button[title*="Trước"], [data-action="prev"], .prev-btn, .btn-prev');
         if (prevBtn) prevBtn.click();
         break;
       case 'PROBE_MEDIA':

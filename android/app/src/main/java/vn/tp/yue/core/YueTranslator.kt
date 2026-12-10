@@ -41,14 +41,40 @@ object YueTranslator {
         }
     }
 
+    fun defaultSourceLang(ctx: Context): String {
+        val saved = YuePrefsClient.getString(ctx, YuePrefsClient.KEY_TRANSLATE_SOURCE_LANG, "auto")
+        return if (saved == "auto" || LANGUAGES.any { it.code == saved }) saved else "auto"
+    }
+
+    fun isNeverTranslateHost(ctx: Context, host: String): Boolean {
+        if (host.isBlank()) return false
+        val raw = YuePrefsClient.getString(ctx, YuePrefsClient.KEY_TRANSLATE_NEVER_HOSTS, "")
+        return raw.split('\n').any { it.equals(host, ignoreCase = true) }
+    }
+
+    fun setNeverTranslateHost(ctx: Context, host: String, never: Boolean) {
+        if (host.isBlank()) return
+        val set = YuePrefsClient.getString(ctx, YuePrefsClient.KEY_TRANSLATE_NEVER_HOSTS, "")
+            .split('\n')
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        if (never) set.add(host.lowercase()) else set.remove(host.lowercase())
+        YuePrefsClient.putString(ctx, YuePrefsClient.KEY_TRANSLATE_NEVER_HOSTS, set.joinToString("\n"))
+    }
+
     fun labelFor(code: String): String =
-        LANGUAGES.firstOrNull { it.code == code }?.label ?: code.uppercase()
+        if (code == "auto") "Auto" else (LANGUAGES.firstOrNull { it.code == code }?.label ?: code.uppercase())
 
     /**
      * Translates a list of `(nodeIndex, rawText)` pairs into `targetLang` on a worker thread.
-     * Preserves leading/trailing whitespace of each DOM text node so layout typography stays intact.
+     * Uses HTTP POST form encoding so larger 4 KB parallel batches run fast without URL-length truncation.
      */
-    fun translateBatch(items: List<Pair<Int, String>>, targetLang: String): List<Pair<Int, String>> {
+    fun translateBatch(
+        items: List<Pair<Int, String>>,
+        targetLang: String,
+        sourceLang: String = "auto"
+    ): List<Pair<Int, String>> {
         if (items.isEmpty()) return emptyList()
         val payload = buildString(items.size * 48) {
             for (pos in items.indices) {
@@ -57,18 +83,24 @@ object YueTranslator {
                 append('[').append(pos).append("] ").append(sanitized)
             }
         }
-        val query = URLEncoder.encode(payload, "UTF-8")
-        val endpoint = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${URLEncoder.encode(targetLang, "UTF-8")}&dt=t&q=$query"
+        val sl = sourceLang.ifBlank { "auto" }
+        val formBody = "q=" + URLEncoder.encode(payload, "UTF-8")
+        val endpoint = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=${URLEncoder.encode(sl, "UTF-8")}&tl=${URLEncoder.encode(targetLang, "UTF-8")}&dt=t"
 
         var conn: HttpURLConnection? = null
         val respText = try {
+            val bodyBytes = formBody.toByteArray(Charsets.UTF_8)
             conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 7_000
-                readTimeout = 10_000
-                requestMethod = "GET"
+                connectTimeout = 6_000
+                readTimeout = 8_000
+                requestMethod = "POST"
+                doOutput = true
                 useCaches = false
+                setFixedLengthStreamingMode(bodyBytes.size)
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
                 setRequestProperty("User-Agent", "Mozilla/5.0")
             }
+            conn.outputStream.use { it.write(bodyBytes) }
             if (conn.responseCode != 200) return emptyList()
             conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (_: Exception) {

@@ -60,6 +60,31 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Tich Phong Ecosystem package visibility (Android 11+) -->
+        <package android:name="vn.tp.powerintelligence" />
+        <package android:name="vn.tp.powerintelligence.debug" />
+        <package android:name="vn.io.nhacquan" />
+        <package android:name="vn.io.nhacquan.debug" />
+        <package android:name="vn.tp.thememanager" />
+        <package android:name="vn.tp.thememanager.debug" />
+        <package android:name="vn.tichphong.share" />
+        <package android:name="vn.tichphong.share.debug" />
+        <!-- Vietnamese banking & e-wallet packages for 1-tap VietQR Donate -->
+        <package android:name="com.tpb.mb.gprsandroid" />
+        <package android:name="com.mbmobile" />
+        <package android:name="com.vcb.digibank" />
+        <package android:name="com.VCB" />
+        <package android:name="vn.com.techcombank.bb.app" />
+        <package android:name="com.vnpay.bidv" />
+        <package android:name="com.vietinbank.ipay" />
+        <package android:name="com.vnpay.vpbankonline" />
+        <package android:name="com.vpbank.neo" />
+        <package android:name="mobile.acb.com.vn" />
+        <package android:name="vn.banvietbank.mobilebanking" />
+        <package android:name="com.mservice.momotransfer" />
+        <package android:name="com.mservice.momopay" />
+        <package android:name="vn.com.vng.zalopay" />
+        <package android:name="com.bplus.vtpay" />
     </queries>
 
     <application
@@ -95,7 +120,7 @@
             android:alwaysRetainTaskState="true"
             android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection">
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -128,31 +153,31 @@
             android:excludeFromRecents="true"
             android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
             android:name=".ui.YueSettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
             android:name=".ui.YueBookmarksActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
             android:name=".ui.YueHistoryActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
             android:name=".ui.YueSourceViewerActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
             android:name=".ui.YueVoiceSearchActivity"
@@ -171,19 +196,36 @@
             android:name=".shields.YueShieldsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
             android:name=".dns.YueSecureDnsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
             android:name=".downloads.YueDownloadsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
+
+        <activity
+            android:name=".ui.YueReaderActivity"
+            android:exported="false"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
+
+        <activity
+            android:name=".userscripts.YueUserscriptsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
+
+        <activity
+            android:name=".ui.YuePasswordsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
             android:name=".media.YueCinemaActivity"

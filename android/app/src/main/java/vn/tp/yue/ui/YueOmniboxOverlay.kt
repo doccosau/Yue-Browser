@@ -45,6 +45,9 @@ class YueOmniboxOverlay(
         fun onSubmit(input: String)
         fun onVoiceClicked()
         fun onQrClicked()
+        fun onCopyUrl(url: String)
+        fun onShareUrl(url: String)
+        fun onShowQr(url: String)
         fun onDismiss()
     }
 
@@ -53,9 +56,15 @@ class YueOmniboxOverlay(
     private val clearOrMicBtn: ImageView
     private val qrBtn: ImageView
     private val backBtn: ImageView
+    private val currentActionRow: LinearLayout
+    private val currentHostTv: android.widget.TextView
+    private val copyCurrentBtn: ImageView
+    private val shareCurrentBtn: ImageView
+    private val qrCurrentBtn: ImageView
     private val listCol: LinearLayout
     private var suggestJob: Job? = null
     private var cachedClipboard: String = ""
+    private var currentActiveUrl: String = ""
 
     init {
         orientation = VERTICAL
@@ -126,6 +135,43 @@ class YueOmniboxOverlay(
         bar.addView(clearOrMicBtn)
         addView(bar)
 
+        currentHostTv = YueTheme.text(context, "", 13f, palette.textSecondary, medium = true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        fun actionChip(descRes: Int, onClick: () -> Unit): ImageView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = context.getString(descRes)
+            layoutParams = LayoutParams(YueTheme.dp(context, 40f), YueTheme.dp(context, 38f))
+            setOnClickListener { onClick() }
+        }
+        copyCurrentBtn = actionChip(R.string.copy_link) {
+            val u = currentActiveUrl
+            hide()
+            if (u.isNotEmpty()) callbacks.onCopyUrl(u)
+        }
+        shareCurrentBtn = actionChip(R.string.share_link) {
+            val u = currentActiveUrl
+            hide()
+            if (u.isNotEmpty()) callbacks.onShareUrl(u)
+        }
+        qrCurrentBtn = actionChip(R.string.qr_share_title) {
+            val u = currentActiveUrl
+            hide()
+            if (u.isNotEmpty()) callbacks.onShowQr(u)
+        }
+        currentActionRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(YueTheme.dp(context, 14f), YueTheme.dp(context, 4f), YueTheme.dp(context, 10f), YueTheme.dp(context, 4f))
+            addView(currentHostTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(copyCurrentBtn)
+            addView(shareCurrentBtn)
+            addView(qrCurrentBtn)
+        }
+        addView(currentActionRow)
+
         listCol = LinearLayout(context).apply { orientation = VERTICAL }
         val scroll = ScrollView(context).apply { addView(listCol) }
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -142,12 +188,26 @@ class YueOmniboxOverlay(
         qrBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.QR, palette.textPrimary, 19f))
         qrBtn.background = YueTheme.ripple(context, 0, 20f, palette.isDark)
         clearOrMicBtn.background = YueTheme.ripple(context, 0, 20f, palette.isDark)
+        currentActionRow.setBackgroundColor(palette.surface)
+        currentHostTv.setTextColor(palette.textSecondary)
+        copyCurrentBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.COPY, palette.textPrimary, 18f))
+        copyCurrentBtn.background = YueTheme.ripple(context, 0, 18f, palette.isDark)
+        shareCurrentBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.SHARE, palette.textPrimary, 18f))
+        shareCurrentBtn.background = YueTheme.ripple(context, 0, 18f, palette.isDark)
+        qrCurrentBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.QR, palette.textPrimary, 18f))
+        qrCurrentBtn.background = YueTheme.ripple(context, 0, 18f, palette.isDark)
         updateActionIcon(!inputEt.text.isNullOrEmpty())
     }
 
     fun show(initialUrl: String) {
         // Read clipboard ONCE on open (skip in Incognito for strict privacy)
         cachedClipboard = if (incognito) "" else readClipboardOnce()
+        currentActiveUrl = initialUrl
+        val isHttp = initialUrl.startsWith("http://") || initialUrl.startsWith("https://")
+        currentActionRow.visibility = if (isHttp) View.VISIBLE else View.GONE
+        if (isHttp) {
+            currentHostTv.text = initialUrl
+        }
         visibility = View.VISIBLE
         val display = if (initialUrl.startsWith("yue://")) "" else initialUrl
         inputEt.setText(display)

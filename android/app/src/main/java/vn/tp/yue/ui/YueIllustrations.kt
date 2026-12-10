@@ -25,7 +25,14 @@ object YueIllustrations {
         LANGUAGE,
         PRIVACY,
         MEDIA,
-        STORAGE
+        STORAGE,
+        SHIELDS,
+        DNS,
+        EXTENSIONS,
+        PASSWORDS,
+        BOOKMARKS,
+        HISTORY,
+        DOWNLOADS
     }
 
     /**
@@ -195,6 +202,13 @@ object YueIllustrations {
             HeroType.PRIVACY -> YueIcons.SHIELD
             HeroType.MEDIA -> YueIcons.HEADPHONES
             HeroType.STORAGE -> YueIcons.STORAGE
+            HeroType.SHIELDS -> YueIcons.SHIELD
+            HeroType.DNS -> YueIcons.DNS
+            HeroType.EXTENSIONS -> YueIcons.CODE_SCRIPT
+            HeroType.PASSWORDS -> YueIcons.KEY
+            HeroType.BOOKMARKS -> YueIcons.BOOKMARK
+            HeroType.HISTORY -> YueIcons.HISTORY
+            HeroType.DOWNLOADS -> YueIcons.DOWNLOAD
         }
         val sideLeftPath = when (type) {
             HeroType.APPEARANCE -> YueIcons.IMAGE
@@ -203,6 +217,13 @@ object YueIllustrations {
             HeroType.PRIVACY -> YueIcons.LOCK
             HeroType.MEDIA -> YueIcons.PIP
             HeroType.STORAGE -> YueIcons.DOWNLOAD
+            HeroType.SHIELDS -> YueIcons.CODE
+            HeroType.DNS -> YueIcons.SHIELD
+            HeroType.EXTENSIONS -> YueIcons.TERMINAL
+            HeroType.PASSWORDS -> YueIcons.LOCK
+            HeroType.BOOKMARKS -> YueIcons.BOOK_OPEN
+            HeroType.HISTORY -> YueIcons.CLOCK
+            HeroType.DOWNLOADS -> YueIcons.STORAGE
         }
         val sideRightPath = when (type) {
             HeroType.APPEARANCE -> YueIcons.SETTINGS
@@ -211,6 +232,13 @@ object YueIllustrations {
             HeroType.PRIVACY -> YueIcons.DNS
             HeroType.MEDIA -> YueIcons.VIDEO
             HeroType.STORAGE -> YueIcons.TRASH
+            HeroType.SHIELDS -> YueIcons.LOCK
+            HeroType.DNS -> YueIcons.LOCK
+            HeroType.EXTENSIONS -> YueIcons.SLIDERS
+            HeroType.PASSWORDS -> YueIcons.SHIELD
+            HeroType.BOOKMARKS -> YueIcons.EXPORT
+            HeroType.HISTORY -> YueIcons.SEARCH
+            HeroType.DOWNLOADS -> YueIcons.VIDEO
         }
 
         val mainDrawable = YueIcons.stroke(ctx, mainIconPath, accent, 28f, 1.85f)

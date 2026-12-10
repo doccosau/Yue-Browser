@@ -190,6 +190,11 @@
     if (bundle.js) {
       try { (0, eval)(bundle.js); } catch (_) {}
     }
+    if (bundle.userscripts && bundle.userscripts.length) {
+      for (var ui = 0; ui < bundle.userscripts.length; ui++) {
+        try { (0, eval)(bundle.userscripts[ui]); } catch (_) {}
+      }
+    }
     if (bundle.proc && bundle.proc.length) {
       applyProceduralFilters(bundle.proc);
     }

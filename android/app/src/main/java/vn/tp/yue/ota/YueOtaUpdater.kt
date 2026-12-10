@@ -1,8 +1,6 @@
 package vn.tp.yue.ota
 
 import android.app.Activity
-import android.app.AlertDialog
-import android.app.ProgressDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
@@ -96,11 +94,14 @@ object YueOtaUpdater {
                     ).show()
                 }
                 is CheckOutcome.Error -> {
-                    AlertDialog.Builder(activity)
-                        .setTitle(activity.getString(R.string.ota_title))
-                        .setMessage(activity.getString(R.string.ota_check_failed, outcome.message))
-                        .setPositiveButton(activity.getString(R.string.ok), null)
-                        .show()
+                    vn.tp.yue.ui.YueDialogs.showConfirm(
+                        ctx = activity,
+                        title = activity.getString(R.string.ota_title),
+                        message = activity.getString(R.string.ota_check_failed, outcome.message),
+                        positiveText = activity.getString(R.string.ok),
+                        iconPath = vn.tp.yue.ui.YueIcons.WARN,
+                        danger = true
+                    )
                 }
             }
         }
@@ -229,26 +230,33 @@ object YueOtaUpdater {
             appendLine()
             append(release.changelog)
         }
-        AlertDialog.Builder(activity)
-            .setTitle(activity.getString(R.string.ota_update_available))
-            .setMessage(message)
-            .setPositiveButton(activity.getString(R.string.ota_download_install)) { _, _ ->
+        vn.tp.yue.ui.YueDialogs.showConfirm(
+            ctx = activity,
+            title = activity.getString(R.string.ota_update_available),
+            message = message,
+            positiveText = activity.getString(R.string.ota_download_install),
+            negativeText = activity.getString(R.string.ota_later),
+            neutralText = activity.getString(R.string.ota_skip_version),
+            onNeutral = {
+                YuePrefsClient.putString(activity, YuePrefsClient.KEY_OTA_IGNORED_TAG, release.tagName)
+            },
+            iconPath = vn.tp.yue.ui.YueIcons.DOWNLOAD,
+            onPositive = {
                 downloadAndInstallWithUi(activity, scope, release)
             }
-            .setNeutralButton(activity.getString(R.string.ota_skip_version)) { _, _ ->
-                YuePrefsClient.putString(activity, YuePrefsClient.KEY_OTA_IGNORED_TAG, release.tagName)
-            }
-            .setNegativeButton(activity.getString(R.string.ota_later), null)
-            .show()
+        )
     }
 
-    @Suppress("DEPRECATION")
     private fun downloadAndInstallWithUi(activity: Activity, scope: CoroutineScope, release: ReleaseInfo) {
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
-            AlertDialog.Builder(activity)
-                .setTitle(activity.getString(R.string.ota_permission_title))
-                .setMessage(activity.getString(R.string.ota_permission_body))
-                .setPositiveButton(activity.getString(R.string.settings)) { _, _ ->
+            vn.tp.yue.ui.YueDialogs.showConfirm(
+                ctx = activity,
+                title = activity.getString(R.string.ota_permission_title),
+                message = activity.getString(R.string.ota_permission_body),
+                positiveText = activity.getString(R.string.settings),
+                negativeText = activity.getString(R.string.cancel),
+                iconPath = vn.tp.yue.ui.YueIcons.SHIELD,
+                onPositive = {
                     try {
                         activity.startActivity(
                             Intent(
@@ -259,18 +267,14 @@ object YueOtaUpdater {
                     } catch (_: Exception) {
                     }
                 }
-                .setNegativeButton(activity.getString(R.string.cancel), null)
-                .show()
+            )
             return
         }
 
-        val progress = ProgressDialog(activity).apply {
-            setTitle(activity.getString(R.string.ota_downloading, release.version))
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
-            max = 100
-            setCancelable(false)
-            show()
-        }
+        val progress = vn.tp.yue.ui.YueDialogs.showProgress(
+            activity,
+            activity.getString(R.string.ota_downloading, release.version)
+        )
 
         val appCtx = activity.applicationContext
         scope.launch {
@@ -278,23 +282,26 @@ object YueOtaUpdater {
                 downloadAndVerifyApk(appCtx, release) { pct ->
                     activity.runOnUiThread {
                         if (!activity.isFinishing && !activity.isDestroyed) {
-                            progress.progress = pct.coerceIn(0, 100)
+                            progress.update(pct)
                         }
                     }
                 }
             }
             if (!activity.isFinishing && !activity.isDestroyed) {
-                try { progress.dismiss() } catch (_: Exception) {}
+                progress.dismiss()
             }
             result.onSuccess { apkFile ->
                 installVerifiedApk(activity, apkFile)
             }.onFailure { err ->
                 if (!activity.isFinishing && !activity.isDestroyed) {
-                    AlertDialog.Builder(activity)
-                        .setTitle(activity.getString(R.string.ota_title))
-                        .setMessage(activity.getString(R.string.ota_verify_failed, err.message ?: "Error"))
-                        .setPositiveButton(activity.getString(R.string.ok), null)
-                        .show()
+                    vn.tp.yue.ui.YueDialogs.showConfirm(
+                        ctx = activity,
+                        title = activity.getString(R.string.ota_title),
+                        message = activity.getString(R.string.ota_verify_failed, err.message ?: "Error"),
+                        positiveText = activity.getString(R.string.ok),
+                        iconPath = vn.tp.yue.ui.YueIcons.WARN,
+                        danger = true
+                    )
                 }
             }
         }
@@ -443,7 +450,7 @@ object YueOtaUpdater {
         try {
             activity.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(activity, e.message ?: "Installer unavailable", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, e.message ?: activity.getString(R.string.ota_installer_unavailable), Toast.LENGTH_LONG).show()
         }
     }
 

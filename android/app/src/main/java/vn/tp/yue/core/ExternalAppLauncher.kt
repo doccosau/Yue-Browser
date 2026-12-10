@@ -1,7 +1,6 @@
 package vn.tp.yue.core
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -113,6 +112,10 @@ object ExternalAppLauncher {
                 "app.revanced.android.youtube",
                 "app.morphe.android.youtube"
             )
+            lower.contains("nhacquan.io.vn") -> listOf(
+                "vn.io.nhacquan",
+                "vn.io.nhacquan.debug"
+            )
             lower.contains("shopee.vn/") -> listOf("com.shopee.vn")
             lower.contains("tiktok.com/") -> listOf("com.ss.android.ugc.trill", "com.zhiliaoapp.musically")
             lower.contains("zalo.me/") -> listOf("com.zing.zalo")
@@ -209,6 +212,7 @@ object ExternalAppLauncher {
         val pkg = intent.`package`?.lowercase() ?: ""
         return when {
             pkg == "com.google.android.youtube" || scheme == "vnd.youtube" || scheme == "youtube" -> "YouTube"
+            pkg == "vn.io.nhacquan" || pkg == "vn.io.nhacquan.debug" -> "Tich Phong Nhac Quan"
             pkg.contains("facebook") || scheme == "fb" || scheme == "fb-messenger" -> "Facebook"
             pkg.contains("zing.zalo") || scheme == "zalo" -> "Zalo"
             pkg.contains("shopee") || scheme.startsWith("shopee") -> "Shopee"
@@ -359,18 +363,23 @@ object ExternalAppLauncher {
         onStay: () -> Unit = {}
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
-        val builder = AlertDialog.Builder(activity)
-            .setTitle(activity.getString(R.string.external_apps))
-            .setMessage(activity.getString(R.string.ext_app_prompt, appName))
-            .setPositiveButton(activity.getString(R.string.open)) { _, _ -> onOpen() }
-            .setNegativeButton(activity.getString(R.string.stay_here)) { _, _ -> onStay() }
-            .setOnCancelListener { onStay() }
-        if (sourceHost.isNotEmpty()) {
-            builder.setNeutralButton(activity.getString(R.string.always_allow_site)) { _, _ ->
-                YuePrefsClient.setSiteExternalAppPolicy(activity, sourceHost, 1)
-                onOpen()
-            }
-        }
-        builder.show()
+        vn.tp.yue.ui.YueDialogs.showConfirm(
+            ctx = activity,
+            title = activity.getString(R.string.external_apps),
+            message = activity.getString(R.string.ext_app_prompt, appName),
+            positiveText = activity.getString(R.string.open),
+            negativeText = activity.getString(R.string.stay_here),
+            neutralText = if (sourceHost.isNotEmpty()) activity.getString(R.string.always_allow_site) else null,
+            onNeutral = if (sourceHost.isNotEmpty()) {
+                {
+                    YuePrefsClient.setSiteExternalAppPolicy(activity, sourceHost, 1)
+                    onOpen()
+                }
+            } else null,
+            iconPath = vn.tp.yue.ui.YueIcons.EXTERNAL,
+            onPositive = onOpen,
+            onNegative = onStay,
+            onCancel = onStay
+        )
     }
 }

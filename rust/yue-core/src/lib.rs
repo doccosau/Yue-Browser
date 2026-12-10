@@ -5,6 +5,7 @@ pub mod media_sniffer;
 pub mod qr_scanner;
 pub mod scriptlets;
 pub mod url_engine;
+pub mod userscripts;
 
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jint, jlong};
@@ -439,4 +440,36 @@ pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeHlsCancel<'a>(
     task_id: jlong,
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| hls::cancel_task(task_id)));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeUserscriptParseMeta<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    script_text: JString<'a>,
+) -> JString<'a> {
+    safe_string(&mut env, "", |e| {
+        let code = read_jstring(e, script_text);
+        userscripts::parse_metadata_tsv(&code)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeUserscriptMatchUrl<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    url_str: JString<'a>,
+    match_lines: JString<'a>,
+    include_lines: JString<'a>,
+    exclude_lines: JString<'a>,
+) -> jboolean {
+    let ok = catch_unwind(AssertUnwindSafe(|| {
+        let u = read_jstring(&mut env, url_str);
+        let m = read_jstring(&mut env, match_lines);
+        let i = read_jstring(&mut env, include_lines);
+        let ex = read_jstring(&mut env, exclude_lines);
+        userscripts::url_matches_script(&u, &m, &i, &ex)
+    }))
+    .unwrap_or(false);
+    if ok { 1 } else { 0 }
 }

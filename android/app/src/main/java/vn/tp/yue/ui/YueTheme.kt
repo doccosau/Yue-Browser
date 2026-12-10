@@ -60,7 +60,7 @@ object YueTheme {
         val danger: Int
     )
 
-    fun resolve(ctx: Context, incognito: Boolean): Palette {
+    fun resolve(ctx: Context, incognito: Boolean, overrideUiMode: Int? = null): Palette {
         if (incognito) {
             // Standard Chrome/Brave Incognito surface tokens with subtle Moonlit Celadon accent
             return Palette(
@@ -79,7 +79,10 @@ object YueTheme {
         }
         val mode = YuePrefsClient.getInt(ctx, YuePrefsClient.KEY_THEME_MODE, MODE_SYSTEM)
         val accentId = YuePrefsClient.getInt(ctx, YuePrefsClient.KEY_ACCENT_PALETTE, ACCENT_TP_TEAL)
-        val systemDark = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        val liveUiMode = overrideUiMode
+            ?: ctx.applicationContext?.resources?.configuration?.uiMode
+            ?: ctx.resources.configuration.uiMode
+        val systemDark = (liveUiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val dark = when (mode) {
             MODE_LIGHT, MODE_TP_MIST -> false
@@ -170,6 +173,103 @@ object YueTheme {
                 danger = 0xFFD93025.toInt()
             )
         }
+    }
+
+    /** Adapts a resolved base palette to match an active webpage's header/theme color (Via style). */
+    fun forTabColor(base: Palette, colorInt: Int?): Palette {
+        if (colorInt == null) return base
+        val alpha = (colorInt ushr 24) and 0xFF
+        if (alpha < 200) return base
+        val solid = colorInt or 0xFF000000.toInt()
+        val luma = perceivedBrightness(solid)
+        val isLightPage = luma >= 0.56f
+        val toolbarBg = solid
+        val bg = if (isLightPage) blendColors(solid, 0xFF000000.toInt(), 0.03f)
+        else blendColors(solid, 0xFF000000.toInt(), 0.08f)
+        val surface = if (isLightPage) solid else blendColors(solid, 0xFFFFFFFF.toInt(), 0.06f)
+        val pillBg = if (isLightPage) blendColors(solid, 0xFF000000.toInt(), 0.08f)
+        else blendColors(solid, 0xFFFFFFFF.toInt(), 0.14f)
+        val divider = if (isLightPage) blendColors(solid, 0xFF000000.toInt(), 0.14f)
+        else blendColors(solid, 0xFFFFFFFF.toInt(), 0.16f)
+        val textPrimary = if (isLightPage) 0xFF14181F.toInt() else 0xFFF3F6FA.toInt()
+        val textSecondary = if (isLightPage) 0xFF4B5563.toInt() else 0xFFB8C2CE.toInt()
+        val accentContrast = kotlin.math.abs(perceivedBrightness(base.accent) - luma)
+        val accent = when {
+            accentContrast >= 0.22f -> base.accent
+            isLightPage -> blendColors(base.accent, 0xFF0E1B2A.toInt(), 0.50f)
+            else -> blendColors(base.accent, 0xFFFFFFFF.toInt(), 0.45f)
+        }
+        return Palette(
+            isDark = !isLightPage,
+            bg = bg,
+            toolbarBg = toolbarBg,
+            surface = surface,
+            pillBg = pillBg,
+            divider = divider,
+            textPrimary = textPrimary,
+            textSecondary = textSecondary,
+            accent = accent,
+            accentSoft = withAlpha(accent, if (isLightPage) 28 else 44),
+            danger = if (isLightPage) 0xFFC62828.toInt() else 0xFFFF6B6B.toInt()
+        )
+    }
+
+    /** Parses CSS #RGB, #RRGGBB, #RRGGBBAA, rgb(...), or rgba(...) into an opaque ARGB color if legible. */
+    fun parseCssColor(raw: String): Int? {
+        val s = raw.trim().lowercase()
+        if (s.isEmpty() || s == "transparent" || s == "none" || s == "inherit") return null
+        if (s.startsWith("#")) {
+            val hex = s.substring(1)
+            return when (hex.length) {
+                3 -> {
+                    val r = hex[0].digitToIntOrNull(16) ?: return null
+                    val g = hex[1].digitToIntOrNull(16) ?: return null
+                    val b = hex[2].digitToIntOrNull(16) ?: return null
+                    Color.rgb((r shl 4) or r, (g shl 4) or g, (b shl 4) or b)
+                }
+                6 -> {
+                    val rgb = hex.toIntOrNull(16) ?: return null
+                    0xFF000000.toInt() or rgb
+                }
+                8 -> {
+                    val rgba = hex.toLongOrNull(16) ?: return null
+                    val a = (rgba and 0xFFL).toInt()
+                    if (a < 200) return null
+                    0xFF000000.toInt() or ((rgba ushr 8).toInt() and 0x00FFFFFF)
+                }
+                else -> null
+            }
+        }
+        if (s.startsWith("rgb")) {
+            val inner = s.substringAfter('(', "").substringBeforeLast(')', "")
+            val parts = inner.split(',', '/').map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.size < 3) return null
+            val r = parts[0].toFloatOrNull()?.toInt()?.coerceIn(0, 255) ?: return null
+            val g = parts[1].toFloatOrNull()?.toInt()?.coerceIn(0, 255) ?: return null
+            val b = parts[2].toFloatOrNull()?.toInt()?.coerceIn(0, 255) ?: return null
+            if (parts.size >= 4) {
+                val a = parts[3].toFloatOrNull() ?: return null
+                if (a < 0.78f) return null
+            }
+            return Color.rgb(r, g, b)
+        }
+        return null
+    }
+
+    private fun perceivedBrightness(color: Int): Float {
+        val r = Color.red(color) / 255f
+        val g = Color.green(color) / 255f
+        val b = Color.blue(color) / 255f
+        return 0.299f * r + 0.587f * g + 0.114f * b
+    }
+
+    private fun blendColors(from: Int, to: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val inv = 1f - t
+        val r = (Color.red(from) * inv + Color.red(to) * t).toInt().coerceIn(0, 255)
+        val g = (Color.green(from) * inv + Color.green(to) * t).toInt().coerceIn(0, 255)
+        val b = (Color.blue(from) * inv + Color.blue(to) * t).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
     }
 
     /** Recessed MagicOS 11 grouped-settings canvas color. */

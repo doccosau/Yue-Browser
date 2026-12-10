@@ -186,10 +186,29 @@ class YueDownloadsActivity : Activity() {
     private fun renderRows(rows: List<DisplayRow>) {
         listCol.removeAllViews()
         if (rows.isEmpty()) {
-            listCol.addView(YueTheme.text(this, getString(R.string.downloads_empty), 14f, palette.textSecondary).apply {
+            val emptyCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = YueTheme.rounded(YueTheme.settingsCard(palette), 20f, this@YueDownloadsActivity)
+                setPadding(
+                    YueTheme.dp(this@YueDownloadsActivity, 20f),
+                    YueTheme.dp(this@YueDownloadsActivity, 22f),
+                    YueTheme.dp(this@YueDownloadsActivity, 20f),
+                    YueTheme.dp(this@YueDownloadsActivity, 26f)
+                )
+            }
+            emptyCard.addView(View(this).apply {
+                background = vn.tp.yue.ui.YueIllustrations.heroIllustration(
+                    this@YueDownloadsActivity,
+                    vn.tp.yue.ui.YueIllustrations.HeroType.DOWNLOADS,
+                    palette
+                )
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(this, 100f)))
+            emptyCard.addView(YueTheme.text(this, getString(R.string.downloads_empty), 14f, palette.textSecondary).apply {
                 gravity = Gravity.CENTER
-                setPadding(0, YueTheme.dp(this@YueDownloadsActivity, 48f), 0, 0)
+                setPadding(0, YueTheme.dp(this@YueDownloadsActivity, 10f), 0, 0)
             })
+            listCol.addView(emptyCard)
             return
         }
         for (row in rows) {

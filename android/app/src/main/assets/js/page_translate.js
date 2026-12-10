@@ -5,6 +5,7 @@
     originals: [],
     active: false,
     targetLang: '',
+    sourceLang: 'auto',
     reqSeq: 0,
     inflight: {}
   });
@@ -21,7 +22,9 @@
     if (!document.body) return [];
     var skipTags = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEXTAREA: 1, CODE: 1, PRE: 1, SVG: 1 };
     var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
-    var added = [];
+    var vh = window.innerHeight || 800;
+    var visible = [];
+    var rest = [];
     var n;
     while ((n = walker.nextNode())) {
       if (n.__yueTrSeen) continue;
@@ -36,9 +39,17 @@
       var idx = state.nodes.length;
       state.nodes.push(n);
       state.originals.push(raw);
-      added.push({ i: idx, t: raw });
+      var item = { i: idx, t: raw };
+      try {
+        var r = p.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && r.bottom >= -150 && r.top <= vh + 500) {
+          visible.push(item);
+          continue;
+        }
+      } catch (_) {}
+      rest.push(item);
     }
-    return added;
+    return visible.concat(rest);
   }
 
   function sendPendingChunks(items, seq) {
@@ -46,42 +57,60 @@
       postMsg({ type: 'TRANSLATE_DONE', seq: seq, count: 0 });
       return;
     }
+    var batches = [];
     var idx = 0;
-    function nextBatch() {
-      if (!state.active || state.reqSeq !== seq || idx >= items.length) {
-        if (state.reqSeq === seq) postMsg({ type: 'TRANSLATE_DONE', seq: seq, count: items.length });
-        return;
-      }
+    while (idx < items.length) {
       var batch = [];
       var charBudget = 0;
-      while (idx < items.length && batch.length < 28 && charBudget < 2600) {
+      while (idx < items.length && batch.length < 40 && charBudget < 3800) {
         var it = items[idx++];
         batch.push(it);
         charBudget += it.t.length;
       }
-      var batchId = 'b_' + seq + '_' + idx;
-      state.inflight[batchId] = function () {
-        setTimeout(nextBatch, 20);
-      };
-      postMsg({
-        type: 'TRANSLATE_BATCH',
-        seq: seq,
-        batchId: batchId,
-        tl: state.targetLang,
-        items: batch
-      });
+      batches.push(batch);
     }
-    nextBatch();
+
+    var cursor = 0;
+    var activeCount = 0;
+    var maxConcurrent = 4;
+
+    function pump() {
+      if (!state.active || state.reqSeq !== seq) return;
+      while (activeCount < maxConcurrent && cursor < batches.length) {
+        var bIdx = cursor++;
+        var batch = batches[bIdx];
+        var batchId = 'b_' + seq + '_' + bIdx;
+        activeCount++;
+        state.inflight[batchId] = function () {
+          activeCount--;
+          if (state.reqSeq !== seq) return;
+          if (cursor >= batches.length && activeCount === 0) {
+            postMsg({ type: 'TRANSLATE_DONE', seq: seq, count: items.length });
+          } else {
+            pump();
+          }
+        };
+        postMsg({
+          type: 'TRANSLATE_BATCH',
+          seq: seq,
+          batchId: batchId,
+          sl: state.sourceLang || 'auto',
+          tl: state.targetLang,
+          items: batch
+        });
+      }
+    }
+    pump();
   }
 
   window.__yueTranslateApi = {
-    start: function (targetLang) {
+    start: function (targetLang, sourceLang) {
       if (!targetLang) return;
       state.reqSeq += 1;
       var seq = state.reqSeq;
       state.targetLang = targetLang;
+      state.sourceLang = sourceLang || 'auto';
       state.active = true;
-      // If previously translated to another language, restore originals first
       for (var k = 0; k < state.nodes.length; k++) {
         try {
           state.nodes[k].nodeValue = state.originals[k];

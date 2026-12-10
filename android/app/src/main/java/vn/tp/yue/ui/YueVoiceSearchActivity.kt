@@ -1,7 +1,6 @@
 package vn.tp.yue.ui
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -40,23 +39,21 @@ class YueVoiceSearchActivity : Activity() {
     }
 
     private fun showFallbackTextDialog() {
-        val input = EditText(this).apply {
-            hint = getString(R.string.omnibox_hint)
-            isSingleLine = true
-        }
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.voice_search))
-            .setView(input)
-            .setPositiveButton(getString(R.string.open)) { _, _ ->
-                val text = input.text?.toString()?.trim() ?: ""
-                if (text.isNotEmpty()) {
-                    setResult(RESULT_OK, Intent().putExtra(EXTRA_VOICE_TEXT, text))
-                }
-                finish()
+        YueDialogs.showTextInput(
+            ctx = this,
+            title = getString(R.string.voice_search),
+            hint = getString(R.string.omnibox_hint),
+            initialValue = "",
+            positiveText = getString(R.string.open),
+            negativeText = getString(R.string.cancel),
+            iconPath = YueIcons.MIC
+        ) { raw ->
+            val text = raw.trim()
+            if (text.isNotEmpty()) {
+                setResult(RESULT_OK, Intent().putExtra(EXTRA_VOICE_TEXT, text))
             }
-            .setNegativeButton(getString(R.string.cancel)) { _, _ -> finish() }
-            .setOnCancelListener { finish() }
-            .show()
+            finish()
+        }?.setOnCancelListener { finish() }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

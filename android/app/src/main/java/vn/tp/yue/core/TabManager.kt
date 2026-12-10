@@ -30,7 +30,8 @@ class TabManager(
         var isVideoPlaying: Boolean = false,
         var lastVideoPlayingMs: Long = 0L,
         var lastUsedSeq: Long = 0L,
-        var thumbnail: Bitmap? = null
+        var thumbnail: Bitmap? = null,
+        var themeColor: Int? = null
     ) {
         val isNtp: Boolean get() = url.equals("yue://newtab", ignoreCase = true) || url.isBlank()
         fun isMediaProtected(): Boolean = isMediaPlaying || (System.currentTimeMillis() - lastMediaPlayingMs) < 5_000L

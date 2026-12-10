@@ -17,6 +17,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify VERSION matches Git tag (when triggered by tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VER=$(cat VERSION | tr -d '[:space:]')
+          TAG_VER="${GITHUB_REF#refs/tags/v}"
+          if [ "$VER" != "$TAG_VER" ]; then
+            echo "ERROR: Tag v$TAG_VER does not match VERSION=$VER"
+            exit 1
+          fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,7 +34,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
@@ -40,7 +50,7 @@ jobs:
           cd rust/yue-core && cargo test
           cd ../..
           python3 -B scripts/generate_launcher_icons.py
-          python3 -B scripts/build_rust_core.py --abis arm64-v8a x86_64
+          python3 -B scripts/build_rust_core.py --abis arm64-v8a
 
       - name: Build Release APK (R8 Full Mode)
         run: |
@@ -55,7 +65,6 @@ jobs:
           VER=$(cat VERSION | tr -d '[:space:]')
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk "dist/Yue-${VER}-arm64-v8a.apk"
-          cp android/app/build/outputs/apk/release/app-x86_64-release.apk "dist/Yue-${VER}-x86_64.apk"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
 
       - name: Upload Release Artifacts
@@ -71,5 +80,4 @@ jobs:
           generate_release_notes: true
           files: |
             dist/Yue-*-arm64-v8a.apk
-            dist/Yue-*-x86_64.apk
             dist/SHA256SUMS.txt

@@ -85,6 +85,13 @@ object YueNative {
         progressCallback: HlsProgressCallback?
     ): String
     @JvmStatic external fun nativeHlsCancel(taskId: Long)
+    @JvmStatic external fun nativeUserscriptParseMeta(scriptText: String): String
+    @JvmStatic external fun nativeUserscriptMatchUrl(
+        url: String,
+        matchLines: String,
+        includeLines: String,
+        excludeLines: String
+    ): Boolean
 
     data class SanitizedQr(val isUrl: Boolean, val value: String)
 
@@ -94,6 +101,32 @@ object YueNative {
         val priority: Int,
         val filename: String
     )
+
+    data class UserscriptMeta(
+        val name: String,
+        val version: String,
+        val description: String,
+        val runAtStart: Boolean,
+        val matches: String,
+        val includes: String,
+        val excludes: String
+    )
+
+    fun parseUserscriptMeta(code: String): UserscriptMeta? {
+        val raw = nativeUserscriptParseMeta(code)
+        if (raw.isEmpty()) return null
+        val p = raw.split('\t')
+        if (p.size < 7) return null
+        return UserscriptMeta(
+            name = p[0].ifBlank { "Script" },
+            version = p[1].ifBlank { "1.0" },
+            description = p[2],
+            runAtStart = p[3] == "1",
+            matches = p[4],
+            includes = p[5],
+            excludes = p[6]
+        )
+    }
 
     fun parseQrPayload(raw: String): SanitizedQr {
         val res = nativeSanitizeQrPayload(raw)

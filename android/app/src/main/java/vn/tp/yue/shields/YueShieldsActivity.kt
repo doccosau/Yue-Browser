@@ -1,7 +1,6 @@
 package vn.tp.yue.shields
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -24,7 +23,9 @@ import vn.tp.yue.R
 import vn.tp.yue.core.WindowInsetsControllerCompat
 import vn.tp.yue.data.YuePrefsClient
 import vn.tp.yue.nativecore.YueNative
+import vn.tp.yue.ui.YueDialogs
 import vn.tp.yue.ui.YueIcons
+import vn.tp.yue.ui.YueIllustrations
 import vn.tp.yue.ui.YueLocaleHelper
 import vn.tp.yue.ui.YueTheme
 
@@ -100,6 +101,18 @@ class YueShieldsActivity : Activity() {
     private fun renderBody() {
         bodyCol.removeAllViews()
 
+        val bannerCard = LinearLayout(this).apply {
+            background = YueTheme.rounded(YueTheme.settingsCard(palette), 20f, this@YueShieldsActivity)
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = YueTheme.dp(this@YueShieldsActivity, 10f)
+            }
+            addView(View(this@YueShieldsActivity).apply {
+                background = YueIllustrations.heroIllustration(this@YueShieldsActivity, YueIllustrations.HeroType.SHIELDS, palette)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(this@YueShieldsActivity, 104f)))
+        }
+        bodyCol.addView(bannerCard)
+
         val blocked = YuePrefsClient.getLong(this, YuePrefsClient.KEY_SHIELDS_TOTAL_BLOCKED, 0L)
         // MagicOS 11 Hero Telemetry Card for Shields
         val heroCard = LinearLayout(this).apply {
@@ -136,11 +149,28 @@ class YueShieldsActivity : Activity() {
             YuePrefsClient.putBool(this, YuePrefsClient.KEY_SHIELDS_ENABLED, it)
             ShieldsManager.invalidateCaches(this)
         }
-        addToggleTo(togglesCard, getString(R.string.shields_aggressive), YuePrefsClient.getBool(this, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, false)) {
-            YuePrefsClient.putBool(this, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, it)
+        addToggleTo(togglesCard, getString(R.string.shields_aggressive), YuePrefsClient.getBool(this, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, false)) { checked ->
+            YuePrefsClient.putBool(this, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, checked)
+            ShieldsManager.invalidateCaches(this)
+            val subs = YuePrefsClient.loadSubscriptions(this)
+            for (s in subs) {
+                if (s.url.contains("easyprivacy") || s.url.contains("filters/3.txt") || s.url.contains("annoyances")) {
+                    YuePrefsClient.toggleSubscription(this, s.id, checked)
+                }
+            }
+            scope.launch(Dispatchers.IO) { ShieldsManager.rebuildFromAllSourcesSync(this@YueShieldsActivity) }
+            renderBody()
         }
-        addToggleTo(togglesCard, getString(R.string.shields_cookie_notices), YuePrefsClient.getBool(this, YuePrefsClient.KEY_SHIELDS_COOKIE_BLOCK, true)) {
-            YuePrefsClient.putBool(this, YuePrefsClient.KEY_SHIELDS_COOKIE_BLOCK, it)
+        addToggleTo(togglesCard, getString(R.string.shields_cookie_notices), YuePrefsClient.getBool(this, YuePrefsClient.KEY_SHIELDS_COOKIE_BLOCK, true)) { checked ->
+            YuePrefsClient.putBool(this, YuePrefsClient.KEY_SHIELDS_COOKIE_BLOCK, checked)
+            val subs = YuePrefsClient.loadSubscriptions(this)
+            for (s in subs) {
+                if (s.url.contains("cookiemonster") || s.name.contains("Cookie", ignoreCase = true)) {
+                    YuePrefsClient.toggleSubscription(this, s.id, checked)
+                }
+            }
+            scope.launch(Dispatchers.IO) { ShieldsManager.rebuildFromAllSourcesSync(this@YueShieldsActivity) }
+            renderBody()
         }
         addToggleTo(togglesCard, getString(R.string.shields_clean_urls), YuePrefsClient.getBool(this, YuePrefsClient.KEY_SHIELDS_CLEAN_URLS, true)) {
             YuePrefsClient.putBool(this, YuePrefsClient.KEY_SHIELDS_CLEAN_URLS, it)
@@ -281,35 +311,25 @@ class YueShieldsActivity : Activity() {
     }
 
     private fun showAddSubscriptionDialog() {
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = YueTheme.dp(this@YueShieldsActivity, 16f)
-            setPadding(p, p, p, p)
-        }
-        val nameEt = EditText(this).apply {
-            hint = getString(R.string.shortcut_title)
-            isSingleLine = true
-        }
-        val urlEt = EditText(this).apply {
-            hint = "https://.../filters.txt"
-            isSingleLine = true
-        }
-        col.addView(nameEt)
-        col.addView(urlEt)
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.shields_add_list_url))
-            .setView(col)
-            .setPositiveButton(getString(R.string.add)) { _, _ ->
-                val n = nameEt.text?.toString()?.trim() ?: ""
-                val u = urlEt.text?.toString()?.trim() ?: ""
-                if (u.startsWith("https://") && !YueNative.nativeIsLoopbackOrPrivate(u)) {
-                    YuePrefsClient.upsertSubscription(this, n.ifBlank { YueNative.nativeExtractHost(u) }, u, true)
-                    renderBody()
-                    triggerSyncNow()
-                }
+        YueDialogs.showDualInput(
+            ctx = this,
+            title = getString(R.string.shields_add_list_url),
+            hint1 = getString(R.string.shortcut_title),
+            val1 = "",
+            hint2 = "https://.../filters.txt",
+            val2 = "",
+            positiveText = getString(R.string.add),
+            iconPath = YueIcons.SHIELD,
+            palette = palette
+        ) { rawName, rawUrl ->
+            val n = rawName.trim()
+            val u = rawUrl.trim()
+            if (u.startsWith("https://") && !YueNative.nativeIsLoopbackOrPrivate(u)) {
+                YuePrefsClient.upsertSubscription(this, n.ifBlank { YueNative.nativeExtractHost(u) }, u, true)
+                renderBody()
+                triggerSyncNow()
             }
-            .setNegativeButton(getString(R.string.cancel), null)
-            .show()
+        }
     }
 
     private fun triggerSyncNow() {
