@@ -1,0 +1,34 @@
+[package]
+name = "yue-core"
+version = "1.0.0"
+edition = "2021"
+description = "Native Rust engine for Yue Browser (WHATWG URL, Media Sniffer, QR rqrr, Brave adblock-rust, IPv4/IPv6 DoH VPN, Streaming HLS)"
+
+[lib]
+name = "yue_core"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "compile_shields"
+path = "src/bin/compile_shields.rs"
+
+[dependencies]
+adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation"] }
+aes = "0.8"
+arc-swap = "1.9"
+cbc = { version = "0.1", features = ["block-padding"] }
+jni = "0.21"
+libc = "0.2"
+once_cell = "1"
+rqrr = { version = "0.8", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+socket2 = "0.6"
+url = "2"
+webpki-roots = "1"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

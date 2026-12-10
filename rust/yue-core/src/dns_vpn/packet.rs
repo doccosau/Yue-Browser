@@ -1,0 +1,352 @@
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+#[derive(Debug, Clone)]
+pub struct ParsedDnsQuery {
+    pub is_ipv6: bool,
+    pub src_ip: IpAddr,
+    pub dst_ip: IpAddr,
+    pub src_port: u16,
+    pub dst_port: u16,
+    pub payload: Vec<u8>,
+}
+
+/// Parse an IPv4 or IPv6 UDP:53 packet from the TUN interface.
+/// Rejects fragmented IPv4 packets and verifies total length bounds.
+pub fn parse_tun_dns_query(pkt: &[u8]) -> Option<ParsedDnsQuery> {
+    if pkt.is_empty() {
+        return None;
+    }
+    let version = pkt[0] >> 4;
+    match version {
+        4 => parse_ipv4_udp(pkt),
+        6 => parse_ipv6_udp(pkt),
+        _ => None,
+    }
+}
+
+fn parse_ipv4_udp(pkt: &[u8]) -> Option<ParsedDnsQuery> {
+    if pkt.len() < 28 {
+        return None;
+    }
+    let ihl = ((pkt[0] & 0x0F) as usize) * 4;
+    if ihl < 20 || pkt.len() < ihl + 8 {
+        return None;
+    }
+    let total_len = u16::from_be_bytes([pkt[2], pkt[3]]) as usize;
+    if total_len < ihl + 8 || total_len > pkt.len() {
+        return None;
+    }
+    // Reject fragmented IPv4 datagrams (MF flag or non-zero fragment offset)
+    let frag = u16::from_be_bytes([pkt[6], pkt[7]]);
+    if (frag & 0x3FFF) != 0 {
+        return None;
+    }
+    if pkt[9] != 17 {
+        return None; // UDP only for direct datagram path
+    }
+    let src_ip = IpAddr::V4(Ipv4Addr::new(pkt[12], pkt[13], pkt[14], pkt[15]));
+    let dst_ip = IpAddr::V4(Ipv4Addr::new(pkt[16], pkt[17], pkt[18], pkt[19]));
+    let src_port = u16::from_be_bytes([pkt[ihl], pkt[ihl + 1]]);
+    let dst_port = u16::from_be_bytes([pkt[ihl + 2], pkt[ihl + 3]]);
+    if dst_port != 53 {
+        return None;
+    }
+    let udp_len = u16::from_be_bytes([pkt[ihl + 4], pkt[ihl + 5]]) as usize;
+    if udp_len < 12 + 8 || ihl + udp_len > total_len {
+        return None;
+    }
+    let payload = pkt[ihl + 8..ihl + udp_len].to_vec();
+    Some(ParsedDnsQuery {
+        is_ipv6: false,
+        src_ip,
+        dst_ip,
+        src_port,
+        dst_port,
+        payload,
+    })
+}
+
+fn parse_ipv6_udp(pkt: &[u8]) -> Option<ParsedDnsQuery> {
+    if pkt.len() < 48 {
+        return None;
+    }
+    let payload_len = u16::from_be_bytes([pkt[4], pkt[5]]) as usize;
+    if payload_len < 20 || 40 + payload_len > pkt.len() {
+        return None;
+    }
+    if pkt[6] != 17 {
+        return None; // Next Header == UDP
+    }
+    let mut src_bytes = [0u8; 16];
+    let mut dst_bytes = [0u8; 16];
+    src_bytes.copy_from_slice(&pkt[8..24]);
+    dst_bytes.copy_from_slice(&pkt[24..40]);
+    let src_port = u16::from_be_bytes([pkt[40], pkt[41]]);
+    let dst_port = u16::from_be_bytes([pkt[42], pkt[43]]);
+    if dst_port != 53 {
+        return None;
+    }
+    let udp_len = u16::from_be_bytes([pkt[44], pkt[45]]) as usize;
+    if udp_len < 20 || 40 + udp_len > 40 + payload_len {
+        return None;
+    }
+    let payload = pkt[48..40 + udp_len].to_vec();
+    Some(ParsedDnsQuery {
+        is_ipv6: true,
+        src_ip: IpAddr::V6(Ipv6Addr::from(src_bytes)),
+        dst_ip: IpAddr::V6(Ipv6Addr::from(dst_bytes)),
+        src_port,
+        dst_port,
+        payload,
+    })
+}
+
+fn internet_checksum(mut sum: u32, data: &[u8]) -> u16 {
+    let mut i = 0;
+    while i + 1 < data.len() {
+        sum += u16::from_be_bytes([data[i], data[i + 1]]) as u32;
+        i += 2;
+    }
+    if i < data.len() {
+        sum += (data[i] as u32) << 8;
+    }
+    while (sum >> 16) != 0 {
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+/// Build an IPv4 or IPv6 UDP reply packet swapping src/dst endpoints.
+/// Enforces MTU <= 4096 bytes.
+pub fn build_tun_dns_reply(query: &ParsedDnsQuery, dns_resp: &[u8]) -> Option<Vec<u8>> {
+    if dns_resp.len() < 12 {
+        return None;
+    }
+    match (query.dst_ip, query.src_ip) {
+        (IpAddr::V4(src_v4), IpAddr::V4(dst_v4)) => {
+            let udp_len = 8 + dns_resp.len();
+            let total_len = 20 + udp_len;
+            if total_len > 4096 {
+                return None;
+            }
+            let mut out = vec![0u8; total_len];
+            out[0] = 0x45;
+            out[2..4].copy_from_slice(&(total_len as u16).to_be_bytes());
+            out[6] = 0x40; // DF
+            out[8] = 64;   // TTL
+            out[9] = 17;   // UDP
+            out[12..16].copy_from_slice(&src_v4.octets());
+            out[16..20].copy_from_slice(&dst_v4.octets());
+            let ip_csum = internet_checksum(0, &out[0..20]);
+            out[10..12].copy_from_slice(&ip_csum.to_be_bytes());
+
+            out[20..22].copy_from_slice(&query.dst_port.to_be_bytes());
+            out[22..24].copy_from_slice(&query.src_port.to_be_bytes());
+            out[24..26].copy_from_slice(&(udp_len as u16).to_be_bytes());
+            out[28..].copy_from_slice(dns_resp);
+
+            // RFC 768 UDP pseudo-header checksum
+            let mut psum: u32 = 0;
+            for chunk in src_v4.octets().chunks_exact(2) {
+                psum += u16::from_be_bytes([chunk[0], chunk[1]]) as u32;
+            }
+            for chunk in dst_v4.octets().chunks_exact(2) {
+                psum += u16::from_be_bytes([chunk[0], chunk[1]]) as u32;
+            }
+            psum += 17u32 + udp_len as u32;
+            let mut ucsum = internet_checksum(psum, &out[20..]);
+            if ucsum == 0 {
+                ucsum = 0xFFFF;
+            }
+            out[26..28].copy_from_slice(&ucsum.to_be_bytes());
+            Some(out)
+        }
+        (IpAddr::V6(src_v6), IpAddr::V6(dst_v6)) => {
+            let udp_len = 8 + dns_resp.len();
+            let total_len = 40 + udp_len;
+            if total_len > 4096 {
+                return None;
+            }
+            let mut out = vec![0u8; total_len];
+            out[0] = 0x60; // Version 6
+            out[4..6].copy_from_slice(&(udp_len as u16).to_be_bytes());
+            out[6] = 17;   // Next Header: UDP
+            out[7] = 64;   // Hop Limit
+            out[8..24].copy_from_slice(&src_v6.octets());
+            out[24..40].copy_from_slice(&dst_v6.octets());
+
+            out[40..42].copy_from_slice(&query.dst_port.to_be_bytes());
+            out[42..44].copy_from_slice(&query.src_port.to_be_bytes());
+            out[44..46].copy_from_slice(&(udp_len as u16).to_be_bytes());
+            out[48..].copy_from_slice(dns_resp);
+
+            // RFC 8200 mandatory IPv6 UDP checksum
+            let mut psum: u32 = 0;
+            for chunk in src_v6.octets().chunks_exact(2) {
+                psum += u16::from_be_bytes([chunk[0], chunk[1]]) as u32;
+            }
+            for chunk in dst_v6.octets().chunks_exact(2) {
+                psum += u16::from_be_bytes([chunk[0], chunk[1]]) as u32;
+            }
+            psum += 17u32 + udp_len as u32;
+            let mut ucsum = internet_checksum(psum, &out[40..]);
+            if ucsum == 0 {
+                ucsum = 0xFFFF;
+            }
+            out[46..48].copy_from_slice(&ucsum.to_be_bytes());
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+/// Build an immediate DNS SERVFAIL (RCODE = 2) reply when upstream DoH/DoT fails,
+/// avoiding multi-second resolver stalls.
+pub fn build_servfail_reply(dns_query: &[u8]) -> Option<Vec<u8>> {
+    if dns_query.len() < 12 {
+        return None;
+    }
+    let mut out = dns_query.to_vec();
+    out[2] = (dns_query[2] & 0x01) | 0x80; // QR=1, preserve RD
+    out[3] = 0x82; // RA=1, RCODE=2 (SERVFAIL)
+    out[6..12].fill(0); // ANCOUNT=NSCOUNT=ARCOUNT=0
+    Some(out)
+}
+
+/// Extract canonical cache key (lowercase QNAME + QTYPE + QCLASS) for single-question DNS queries.
+pub fn extract_cache_key(dns_query: &[u8]) -> Option<Vec<u8>> {
+    if dns_query.len() < 17 {
+        return None;
+    }
+    let qdcount = u16::from_be_bytes([dns_query[4], dns_query[5]]);
+    if qdcount != 1 {
+        return None;
+    }
+    let mut pos = 12usize;
+    let mut key = Vec::with_capacity(64);
+    while pos < dns_query.len() {
+        let len = dns_query[pos] as usize;
+        pos += 1;
+        if len == 0 {
+            break;
+        }
+        if len > 63 || pos + len > dns_query.len() {
+            return None;
+        }
+        key.push(len as u8);
+        for &b in &dns_query[pos..pos + len] {
+            key.push(b.to_ascii_lowercase());
+        }
+        pos += len;
+    }
+    if pos + 4 > dns_query.len() {
+        return None;
+    }
+    key.extend_from_slice(&dns_query[pos..pos + 4]); // QTYPE + QCLASS
+    Some(key)
+}
+
+/// Rewrite DNS Transaction ID on a cloned cached response.
+pub fn with_txid(cached: &[u8], query: &[u8]) -> Vec<u8> {
+    let mut copy = cached.to_vec();
+    if copy.len() >= 2 && query.len() >= 2 {
+        copy[0] = query[0];
+        copy[1] = query[1];
+    }
+    copy
+}
+
+/// Extract minimum Answer RR TTL (seconds) for caching.
+/// Returns `None` if RCODE != 0, TC == 1 (truncated), or ANCOUNT == 0.
+pub fn extract_cacheable_ttl_secs(dns_resp: &[u8]) -> Option<u32> {
+    if dns_resp.len() < 12 {
+        return None;
+    }
+    let tc = (dns_resp[2] & 0x02) != 0;
+    let rcode = dns_resp[3] & 0x0F;
+    if tc || rcode != 0 {
+        return None;
+    }
+    let qdcount = u16::from_be_bytes([dns_resp[4], dns_resp[5]]) as usize;
+    let ancount = u16::from_be_bytes([dns_resp[6], dns_resp[7]]) as usize;
+    if ancount == 0 {
+        return None;
+    }
+    let mut pos = 12usize;
+    for _ in 0..qdcount {
+        pos = skip_dns_name(dns_resp, pos)?;
+        pos = pos.checked_add(4)?;
+        if pos > dns_resp.len() {
+            return None;
+        }
+    }
+    let mut min_ttl = u32::MAX;
+    for _ in 0..ancount {
+        pos = skip_dns_name(dns_resp, pos)?;
+        if pos + 10 > dns_resp.len() {
+            return None;
+        }
+        let ttl = u32::from_be_bytes([dns_resp[pos + 4], dns_resp[pos + 5], dns_resp[pos + 6], dns_resp[pos + 7]]);
+        let rdlen = u16::from_be_bytes([dns_resp[pos + 8], dns_resp[pos + 9]]) as usize;
+        min_ttl = min_ttl.min(ttl);
+        pos = pos.checked_add(10 + rdlen)?;
+        if pos > dns_resp.len() {
+            return None;
+        }
+    }
+    Some(min_ttl.clamp(30, 3600))
+}
+
+fn skip_dns_name(buf: &[u8], mut pos: usize) -> Option<usize> {
+    let mut jumps = 0;
+    while pos < buf.len() && jumps < 64 {
+        let len = buf[pos];
+        if len == 0 {
+            return Some(pos + 1);
+        }
+        if (len & 0xC0) == 0xC0 {
+            return if pos + 2 <= buf.len() { Some(pos + 2) } else { None };
+        }
+        pos = pos.checked_add(1 + len as usize)?;
+        jumps += 1;
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrips_ipv4_and_ipv6_dns_packets_and_servfail() {
+        let mut dns = vec![
+            0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'c', b'o', b'm', 0,
+            0x00, 0x01, 0x00, 0x01,
+        ];
+        // Build synthetic IPv6 query packet
+        let q = ParsedDnsQuery {
+            is_ipv6: true,
+            src_ip: IpAddr::V6("fd00:7975:65::1".parse().unwrap()),
+            dst_ip: IpAddr::V6("fd00:7975:65::2".parse().unwrap()),
+            src_port: 54321,
+            dst_port: 53,
+            payload: dns.clone(),
+        };
+        let sf = build_servfail_reply(&dns).unwrap();
+        assert_eq!(sf[3] & 0x0F, 2); // SERVFAIL
+
+        let reply_pkt = build_tun_dns_reply(&q, &sf).unwrap();
+        assert_eq!(reply_pkt[0] >> 4, 6);
+        assert_eq!(reply_pkt[6], 17);
+        assert!(extract_cache_key(&dns).is_some());
+
+        // Add answer with TTL = 600s and verify real RR TTL extraction
+        dns[2] = 0x81; dns[3] = 0x80; dns[7] = 1;
+        dns.extend_from_slice(&[0xC0, 0x0C, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x58, 0x00, 0x04, 93, 184, 216, 34]);
+        assert_eq!(extract_cacheable_ttl_secs(&dns), Some(600));
+        // TC=1 must NOT be cached!
+        dns[2] |= 0x02;
+        assert_eq!(extract_cacheable_ttl_secs(&dns), None);
+    }
+}

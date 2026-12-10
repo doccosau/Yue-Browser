@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle Celestial Browser Orbital Ring -->
+    <path
+        android:pathData="M54,26 A28,28 0 1,0 82,54 A28,28 0 1,0 54,26"
+        android:strokeColor="#487CDEE8"
+        android:strokeWidth="1.25" />
+
+    <!-- Soft Lunar Shadow -->
+    <path
+        android:fillColor="#38040C18"
+        android:pathData="M57.5,33.5 A21.5,21.5 0 1,0 74.5,69.5 A17.4,17.4 0 1,1 57.5,33.5 Z" />
+
+    <!-- Sculpted Pearl-to-Celadon Crescent Moon ("Yue") -->
+    <path android:pathData="M56.5,31.5 A21.5,21.5 0 1,0 73.5,67.5 A17.4,17.4 0 1,1 56.5,31.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="34"
+                android:startY="32"
+                android:endX="72"
+                android:endY="74"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFFFF" />
+                <item android:offset="0.58" android:color="#FFEBF9FB" />
+                <item android:offset="1.0" android:color="#FFA6E3EC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Secondary Celadon Mist Ribbon (tapered filled silhouette) -->
+    <path android:pathData="M41.5,73.5 C53.5,70.5 65.0,66.2 74.8,57.5 C66.2,68.2 55.2,73.8 41.5,73.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="42"
+                android:startY="74"
+                android:endX="75"
+                android:endY="57"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#AA6CD6E0" />
+                <item android:offset="0.55" android:color="#E8B8F2F7" />
+                <item android:offset="1.0" android:color="#CC96E8F0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Primary Aerodynamic Silk Wind Swoosh (tapered calligraphy-meets-velocity curve) -->
+    <path android:pathData="M31.0,69.2 C47.0,63.8 62.5,58.0 78.2,45.8 C65.8,61.8 50.8,69.2 31.0,69.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="31"
+                android:startY="69"
+                android:endX="78"
+                android:endY="46"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#DDF0FAFC" />
+                <item android:offset="0.45" android:color="#FFFFFFFF" />
+                <item android:offset="1.0" android:color="#FFE4F8FA" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Guiding 4-Point Celestial Star Spark -->
+    <path
+        android:fillColor="#FFFFFCF0"
+        android:pathData="M65.2,35.8 Q65.5,41.6 71.2,42.0 Q65.5,42.4 65.2,48.2 Q64.9,42.4 59.2,42.0 Q64.9,41.6 65.2,35.8 Z" />
+</vector>

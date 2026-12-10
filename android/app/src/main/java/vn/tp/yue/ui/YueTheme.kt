@@ -1,0 +1,307 @@
+package vn.tp.yue.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.os.Build
+import android.util.TypedValue
+import android.view.View
+import android.view.WindowInsetsController
+import android.widget.TextView
+import vn.tp.yue.data.YuePrefsClient
+
+/**
+ * Unified Tịch Phong × MagicOS 11 × Modern Browser Design System for Yue (Nguyệt):
+ * - Crisp figure-ground hierarchy (MagicOS 11 recessed atmospheric canvas + pure elevated cards)
+ * - Authentic browser-standard Light, Dark, and AMOLED palettes paired with Nguyệt Bạch & Mặc Lam
+ * - Refined Cổ Phong accent palettes (Thiên Thanh, Nguyệt Lam, Chu Sa, Phỉ Thúy, Tử Đằng)
+ * - Zero external dependencies, zero bitmap bloat (100% hardware-accelerated vectors & gradients)
+ */
+object YueTheme {
+    const val MODE_SYSTEM = 0
+    const val MODE_LIGHT = 1
+    const val MODE_DARK = 2
+    const val MODE_AMOLED = 3
+    const val MODE_TP_MIST = 4
+    const val MODE_TP_INK = 5
+
+    const val ACCENT_TP_TEAL = 0
+    const val ACCENT_BLUE = 1
+    const val ACCENT_CRIMSON = 2
+    const val ACCENT_JADE = 3
+    const val ACCENT_VIOLET = 4
+
+    private val sansRegular = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val sansMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+
+    data class Palette(
+        val isDark: Boolean,
+        val bg: Int,
+        val toolbarBg: Int,
+        val surface: Int,
+        val pillBg: Int,
+        val divider: Int,
+        val textPrimary: Int,
+        val textSecondary: Int,
+        val accent: Int,
+        val accentSoft: Int,
+        val danger: Int
+    )
+
+    fun resolve(ctx: Context, incognito: Boolean): Palette {
+        if (incognito) {
+            // Standard Chrome/Brave Incognito surface tokens with subtle Moonlit Celadon accent
+            return Palette(
+                isDark = true,
+                bg = 0xFF17191C.toInt(),
+                toolbarBg = 0xFF202226.toInt(),
+                surface = 0xFF23262B.toInt(),
+                pillBg = 0xFF2B2E34.toInt(),
+                divider = 0xFF343840.toInt(),
+                textPrimary = 0xFFECEFF4.toInt(),
+                textSecondary = 0xFF9AA3AE.toInt(),
+                accent = 0xFF7BD1D8.toInt(),
+                accentSoft = 0xFF1A3A40.toInt(),
+                danger = 0xFFF28B82.toInt()
+            )
+        }
+        val mode = YuePrefsClient.getInt(ctx, YuePrefsClient.KEY_THEME_MODE, MODE_SYSTEM)
+        val accentId = YuePrefsClient.getInt(ctx, YuePrefsClient.KEY_ACCENT_PALETTE, ACCENT_TP_TEAL)
+        val systemDark = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val dark = when (mode) {
+            MODE_LIGHT, MODE_TP_MIST -> false
+            MODE_DARK, MODE_AMOLED, MODE_TP_INK -> true
+            else -> systemDark
+        }
+        val (accent, accentSoft) = when (accentId) {
+            ACCENT_BLUE -> // Nguyệt Lam (MagicOS 11 / Browser Blue)
+                if (dark) 0xFF82B4FF.toInt() to 0xFF1B3459.toInt() else 0xFF1E6CE5.toInt() to 0xFFE5EFFD.toInt()
+            ACCENT_CRIMSON -> // Chu Sa (Cinnabar Vermilion / Brave Warmth)
+                if (dark) 0xFFF28B82.toInt() to 0xFF4A2022.toInt() else 0xFFC23B3B.toInt() to 0xFFFDEBEB.toInt()
+            ACCENT_JADE -> // Phỉ Thúy (Jade Emerald)
+                if (dark) 0xFF6FD0A5.toInt() to 0xFF143B2B.toInt() else 0xFF1C7C59.toInt() to 0xFFE3F5EE.toInt()
+            ACCENT_VIOLET -> // Tử Đằng (Wisteria Dusk)
+                if (dark) 0xFFC4B5F4.toInt() to 0xFF2D254A.toInt() else 0xFF63559B.toInt() to 0xFFEEEAF9.toInt()
+            else -> // Thiên Thanh (Celadon Moon — signature Tịch Phong)
+                if (dark) 0xFF7BD1D8.toInt() to 0xFF173A3F.toInt() else 0xFF1A6E7A.toInt() to 0xFFE2F2F4.toInt()
+        }
+
+        return when {
+            mode == MODE_AMOLED -> Palette(
+                isDark = true,
+                bg = Color.BLACK,
+                toolbarBg = 0xFF0A0B0D.toInt(),
+                surface = 0xFF141619.toInt(),
+                pillBg = 0xFF1C1F24.toInt(),
+                divider = 0xFF282C33.toInt(),
+                textPrimary = 0xFFEDF0F5.toInt(),
+                textSecondary = 0xFF969FA9.toInt(),
+                accent = accent,
+                accentSoft = accentSoft,
+                danger = 0xFFF28B82.toInt()
+            )
+            mode == MODE_TP_INK -> Palette(
+                // Mặc Lam (Moonlit Ink Indigo — deep classical night sky, crisp luminance)
+                isDark = true,
+                bg = 0xFF0F1723.toInt(),
+                toolbarBg = 0xFF141E2D.toInt(),
+                surface = 0xFF1A2638.toInt(),
+                pillBg = 0xFF213046.toInt(),
+                divider = 0xFF2B3D57.toInt(),
+                textPrimary = 0xFFEBF1F8.toInt(),
+                textSecondary = 0xFF93A6BD.toInt(),
+                accent = accent,
+                accentSoft = accentSoft,
+                danger = 0xFFF28B82.toInt()
+            )
+            mode == MODE_TP_MIST -> Palette(
+                // Nguyệt Bạch (Porcelain Moon Mist — luminous silk-jade paper + pure white cards)
+                isDark = false,
+                bg = 0xFFF3F5F1.toInt(),
+                toolbarBg = 0xFFF9FAF8.toInt(),
+                surface = 0xFFFFFFFF.toInt(),
+                pillBg = 0xFFEAEEE8.toInt(),
+                divider = 0xFFDCE2DA.toInt(),
+                textPrimary = 0xFF1B2428.toInt(),
+                textSecondary = 0xFF5D6D70.toInt(),
+                accent = accent,
+                accentSoft = accentSoft,
+                danger = 0xFFC53929.toInt()
+            )
+            dark -> Palette(
+                // MagicOS 11 / Modern Browser Dark (deep charcoal canvas + elevated slate cards)
+                isDark = true,
+                bg = 0xFF141619.toInt(),
+                toolbarBg = 0xFF1B1E22.toInt(),
+                surface = 0xFF20242A.toInt(),
+                pillBg = 0xFF292E36.toInt(),
+                divider = 0xFF333942.toInt(),
+                textPrimary = 0xFFEDF0F4.toInt(),
+                textSecondary = 0xFF9AA3AE.toInt(),
+                accent = accent,
+                accentSoft = accentSoft,
+                danger = 0xFFF28B82.toInt()
+            )
+            else -> Palette(
+                // MagicOS 11 / Modern Browser Light (soft frosted canvas + pure white elevated cards)
+                isDark = false,
+                bg = 0xFFF4F6F8.toInt(),
+                toolbarBg = 0xFFFFFFFF.toInt(),
+                surface = 0xFFFFFFFF.toInt(),
+                pillBg = 0xFFECEFF2.toInt(),
+                divider = 0xFFE2E6EB.toInt(),
+                textPrimary = 0xFF1A1D21.toInt(),
+                textSecondary = 0xFF636B75.toInt(),
+                accent = accent,
+                accentSoft = accentSoft,
+                danger = 0xFFD93025.toInt()
+            )
+        }
+    }
+
+    /** Recessed MagicOS 11 grouped-settings canvas color. */
+    fun settingsCanvas(palette: Palette): Int = palette.bg
+
+    /** Elevated MagicOS 11 rounded card surface color. */
+    fun settingsCard(palette: Palette): Int = palette.surface
+
+    /** Subtle soft alpha blend of any color (0..255). */
+    fun withAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
+
+    /**
+     * Feather-soft Lunar Mist backdrop for Yue NTP (0 KB PNG, hardware-accelerated):
+     * Paints the base canvas + gentle radial moonlight glow behind the brand crest + delicate lunar orbit arc.
+     */
+    fun lunarSkyBackground(ctx: Context, palette: Palette): Drawable {
+        val accent = palette.accent
+        val glowAlpha = if (palette.isDark) 34 else 24
+        val ringAlpha = if (palette.isDark) 26 else 20
+        val ringStroke = dpF(ctx, 0.85f)
+        return object : Drawable() {
+            private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.bg }
+            private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = withAlpha(accent, ringAlpha)
+                style = Paint.Style.STROKE
+                strokeWidth = ringStroke
+            }
+            private var lastW = -1
+            private var lastH = -1
+
+            override fun draw(canvas: Canvas) {
+                val b = bounds
+                val w = b.width()
+                val h = b.height()
+                if (w <= 0 || h <= 0) return
+                canvas.drawRect(b, bgPaint)
+
+                val cx = b.left + w * 0.5f
+                val cy = b.top + dpF(ctx, 98f)
+                val radius = (w * 0.62f).coerceAtLeast(dpF(ctx, 180f))
+                if (w != lastW || h != lastH) {
+                    lastW = w
+                    lastH = h
+                    glowPaint.shader = RadialGradient(
+                        cx, cy, radius,
+                        intArrayOf(withAlpha(accent, glowAlpha), withAlpha(accent, glowAlpha / 3), Color.TRANSPARENT),
+                        floatArrayOf(0f, 0.45f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawCircle(cx, cy, radius, glowPaint)
+                // Whisper-thin concentric lunar halo rings behind the crescent crest
+                canvas.drawCircle(cx, cy, dpF(ctx, 56f), arcPaint)
+                canvas.drawCircle(cx, cy, dpF(ctx, 92f), arcPaint)
+            }
+
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(cf: ColorFilter?) {}
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.OPAQUE
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun applySystemBars(activity: Activity, palette: Palette) {
+        val window = activity.window ?: return
+        // Ensure DecorView is created before touching insetsController (required on Android 14/15/MagicOS 11!)
+        val decor = window.decorView
+        if (Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = palette.bg
+            window.navigationBarColor = palette.toolbarBg
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            decor.post {
+                val ctrl = decor.windowInsetsController ?: window.insetsController ?: return@post
+                val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                ctrl.setSystemBarsAppearance(if (palette.isDark) 0 else mask, mask)
+            }
+        } else {
+            var flags = decor.systemUiVisibility
+            flags = if (palette.isDark) flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            else flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            if (Build.VERSION.SDK_INT >= 26) {
+                flags = if (palette.isDark) flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                else flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+            decor.systemUiVisibility = flags
+        }
+    }
+
+    fun dp(ctx: Context, value: Float): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, ctx.resources.displayMetrics).toInt()
+
+    fun dpF(ctx: Context, value: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, ctx.resources.displayMetrics)
+
+    fun rounded(fill: Int, radiusDp: Float, ctx: Context, strokeColor: Int = 0, strokeDp: Float = 0f): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fill)
+            cornerRadius = dpF(ctx, radiusDp)
+            if (strokeColor != 0 && strokeDp > 0f) {
+                setStroke(dp(ctx, strokeDp).coerceAtLeast(1), strokeColor)
+            }
+        }
+    }
+
+    fun topRounded(fill: Int, radiusDp: Float, ctx: Context): GradientDrawable {
+        val r = dpF(ctx, radiusDp)
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(fill)
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+    }
+
+    fun ripple(ctx: Context, fill: Int, radiusDp: Float, dark: Boolean, strokeColor: Int = 0, strokeDp: Float = 0f): Drawable {
+        val rippleCol = if (dark) 0x26FFFFFF else 0x16000000
+        val content = if (fill != Color.TRANSPARENT || strokeColor != 0) rounded(fill, radiusDp, ctx, strokeColor, strokeDp) else null
+        val mask = rounded(Color.WHITE, radiusDp, ctx)
+        return RippleDrawable(ColorStateList.valueOf(rippleCol), content, mask)
+    }
+
+    fun text(ctx: Context, label: CharSequence, sp: Float, color: Int, medium: Boolean = false): TextView {
+        return TextView(ctx).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+            setTextColor(color)
+            typeface = if (medium) sansMedium else sansRegular
+        }
+    }
+}
