@@ -502,7 +502,7 @@
     <string name="about_report_issue">Báo lỗi &amp; Đề xuất tính năng</string>
     <string name="about_report_issue_desc">Gửi phản hồi trực tiếp trên GitHub Issues</string>
     <string name="about_copyright_title">Bản quyền &amp; Định hướng phát triển</string>
-    <string name="about_copyright_body">Phát triển bởi Đỗ Chí Danh (Tịch Phong Thiên Sơn). Phát hành hoàn toàn miễn phí cho cộng đồng với tiêu chí siêu nhẹ, minh bạch, không quảng cáo và không thu thập dữ liệu.</string>
+    <string name="about_copyright_body">Phát triển bởi DCS (Tịch Phong Thiên Sơn). Phát hành hoàn toàn miễn phí cho cộng đồng với tiêu chí siêu nhẹ, minh bạch, không quảng cáo và không thu thập dữ liệu.</string>
     <string name="dns_private_conflict_title">Máy đang bật DNS riêng tư (%1$s)</string>
     <string name="dns_private_conflict_desc">Khi điện thoại đang đặt tên miền DNS riêng tư hệ thống, Android sẽ ưu tiên DNS của máy hoặc báo lỗi kết nối DNS riêng tư. Hãy chuyển DNS riêng tư của máy sang Tự động hoặc Tắt để dùng DNS trong Yue.</string>
     <string name="dns_open_system_settings">Mở Cài đặt DNS riêng tư</string>

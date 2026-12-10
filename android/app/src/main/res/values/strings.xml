@@ -500,7 +500,7 @@
     <string name="about_report_issue">Feedback &amp; Issue Tracker</string>
     <string name="about_report_issue_desc">Report bugs or suggest features on GitHub</string>
     <string name="about_copyright_title">Copyright &amp; Philosophy</string>
-    <string name="about_copyright_body">Developed by Do Chi Danh (Tich Phong Thien Son). Released completely free for the community with zero telemetry, zero ads, and transparent open architecture.</string>
+    <string name="about_copyright_body">Developed by DCS (Tich Phong Thien Son). Released completely free for the community with zero telemetry, zero ads, and transparent open architecture.</string>
     <string name="dns_private_conflict_title">System Private DNS detected (%1$s)</string>
     <string name="dns_private_conflict_desc">Android overrides app DNS or reports a Private DNS error when a custom system hostname is active. Set Phone Private DNS to Automatic or Off to use Yue DNS.</string>
     <string name="dns_open_system_settings">Open Network / Private DNS Settings</string>
