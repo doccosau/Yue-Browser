@@ -13,12 +13,12 @@
     } catch (_) {}
   </script>
   <title>Yue Browser (Nguyệt Sắc) — Trình duyệt Android siêu nhẹ by Tịch Phong</title>
-  <meta name="description" content="Trình duyệt Android siêu nhẹ (~5.84 MB), nhân Rust tốc độ cao, Khiên chặn quảng cáo tích hợp, DNS bảo mật DoH/DoT, phát video nền &amp; PiP mượt mà, chế độ Tablet &amp; Máy gập.">
+  <meta name="description" content="Trình duyệt Android siêu nhẹ 5.84 MB, nhân Rust gốc, Khiên chặn quảng cáo tích hợp, DNS bảo mật DoH/DoT, phát nền &amp; PiP mượt mà, chế độ Tablet &amp; Máy gập.">
   <meta name="theme-color" content="#1A6E7A">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Yue Browser (Nguyệt Sắc) — Trình duyệt Android siêu nhẹ">
-  <meta property="og:description" content="Siêu nhẹ ~5.8 MB, nhân Rust gốc, Khiên chặn quảng cáo, DNS bảo mật DoH/DoT, phát nền &amp; PiP mượt mà, chế độ Tablet &amp; Máy gập.">
+  <meta property="og:description" content="Siêu nhẹ 5.84 MB, nhân Rust gốc, Khiên chặn quảng cáo, DNS bảo mật DoH/DoT, phát nền &amp; PiP mượt mà, chế độ Tablet &amp; Máy gập.">
   <style>
     :root {
       color-scheme: light dark;
@@ -39,16 +39,12 @@
 
       --radius-card: 22px;
       --radius-pill: 999px;
-      --shadow-card: light-dark(0 10px 30px rgba(27, 36, 40, 0.06), 0 12px 32px rgba(4, 10, 20, 0.42));
+      --shadow-card: light-dark(0 10px 28px rgba(27, 36, 40, 0.055), 0 12px 32px rgba(4, 10, 20, 0.42));
       --shadow-device: light-dark(0 28px 60px rgba(26, 110, 122, 0.16), 0 28px 64px rgba(0, 0, 0, 0.55));
     }
 
-    :root:has(> head > meta[name="color-scheme"][content="dark"]) {
-      color-scheme: dark;
-    }
-    :root:has(> head > meta[name="color-scheme"][content="light"]) {
-      color-scheme: light;
-    }
+    :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+    :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
 
     /* 5 Cổ Phong Accent Palettes from YueTheme.kt */
     :root[data-accent="blue"] {
@@ -88,25 +84,26 @@
       margin: 0;
       min-height: 100dvh;
       background:
-        radial-gradient(900px 460px at 85% -6%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%),
-        radial-gradient(700px 420px at 10% 18%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
+        radial-gradient(920px 460px at 85% -6%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%),
+        radial-gradient(700px 420px at 8% 16%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%),
         var(--bg);
       overflow-x: hidden;
     }
 
     a { color: inherit; text-decoration: none; }
     button { font: inherit; color: inherit; cursor: pointer; }
+    svg { display: block; flex-shrink: 0; }
     :focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 3px;
     }
 
     .container {
-      width: min(1160px, 100% - 2rem);
+      width: min(1180px, 100% - 2rem);
       margin-inline: auto;
     }
 
-    /* Header & Semantic Navigation */
+    /* Header & Single Semantic Navigation */
     .site-header {
       position: sticky;
       top: 0;
@@ -140,7 +137,6 @@
       place-items: center;
       background: linear-gradient(145deg, #0D2D3E, #1A6E7A);
       border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-      flex-shrink: 0;
     }
     .brand-sub {
       font-size: 0.72rem;
@@ -148,13 +144,12 @@
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--text-sec);
-      margin-left: 0.15rem;
     }
 
     .site-nav {
       display: flex;
       align-items: center;
-      gap: 0.35rem;
+      gap: 0.4rem;
     }
     .nav-links {
       display: none;
@@ -176,7 +171,7 @@
       background: var(--pill);
       color: var(--text);
     }
-    @media (min-width: 820px) {
+    @media (min-width: 860px) {
       .nav-links { display: flex; }
       .menu-toggle { display: none; }
     }
@@ -205,7 +200,6 @@
       border-color: color-mix(in srgb, var(--accent) 45%, var(--divider));
     }
 
-    /* Mobile Popover Menu */
     .mobile-menu[popover] {
       inset: auto;
       top: 70px;
@@ -247,7 +241,7 @@
     .btn-primary {
       background: var(--accent);
       color: var(--accent-on);
-      box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 28%, transparent);
+      box-shadow: 0 8px 20px color-mix(in srgb, var(--accent) 26%, transparent);
     }
     .btn-primary:hover {
       background: color-mix(in srgb, var(--accent) 88%, #000);
@@ -257,13 +251,11 @@
       color: var(--text);
       border-color: var(--divider);
     }
-    .btn-secondary:hover {
-      background: var(--pill);
-    }
+    .btn-secondary:hover { background: var(--pill); }
 
-    /* Hero Section */
+    /* Hero */
     .hero {
-      padding: clamp(2.5rem, 5vw, 4.5rem) 0 clamp(2.5rem, 5vw, 4rem);
+      padding: clamp(2.25rem, 5vw, 4.25rem) 0 clamp(2.25rem, 5vw, 3.75rem);
     }
     .hero-grid {
       display: grid;
@@ -271,9 +263,9 @@
       gap: 2.5rem;
       align-items: center;
     }
-    @media (min-width: 920px) {
+    @media (min-width: 960px) {
       .hero-grid {
-        grid-template-columns: 1.08fr 0.92fr;
+        grid-template-columns: 1.02fr 0.98fr;
         gap: 3rem;
       }
     }
@@ -287,96 +279,100 @@
       color: var(--accent);
       font-size: 0.82rem;
       font-weight: 600;
-      margin-bottom: 1.15rem;
+      margin-bottom: 1.1rem;
     }
     .hero-title {
       margin: 0 0 0.85rem;
-      font-size: clamp(2rem, 1.3rem + 3vw, 3.35rem);
+      font-size: clamp(2rem, 1.3rem + 3vw, 3.3rem);
       line-height: 1.12;
       letter-spacing: -0.025em;
       font-weight: 750;
     }
-    .hero-title .accent-text {
-      color: var(--accent);
-    }
+    .hero-title .accent-text { color: var(--accent); }
     .hero-desc {
-      margin: 0 0 1.6rem;
-      font-size: clamp(1rem, 0.94rem + 0.35vw, 1.14rem);
+      margin: 0 0 1.55rem;
+      font-size: clamp(1rem, 0.94rem + 0.35vw, 1.12rem);
       color: var(--text-sec);
-      max-width: 56ch;
+      max-width: 55ch;
     }
     .hero-cta {
       display: flex;
       flex-wrap: wrap;
       gap: 0.75rem;
-      margin-bottom: 1.5rem;
+      margin-bottom: 1.35rem;
     }
-    .hero-meta {
+    .trust-strip {
       display: flex;
       flex-wrap: wrap;
-      gap: 1.25rem;
-      font-size: 0.86rem;
+      gap: 0.65rem 1.15rem;
+      font-size: 0.85rem;
       color: var(--text-sec);
     }
-    .hero-meta span {
+    .trust-item {
       display: inline-flex;
       align-items: center;
-      gap: 0.4rem;
+      gap: 0.38rem;
     }
+    .trust-item svg { color: var(--accent); }
 
-    /* Interactive Yue Device Showcase (100% modeled on YueNtpView + YueToolbarHost) */
-    .showcase-wrap {
+    /* Interactive Device Lab */
+    .lab-wrap {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 1rem;
+      gap: 0.85rem;
     }
-    .showcase-controls {
+    .lab-toolbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: center;
-      gap: 0.6rem;
-      padding: 0.4rem 0.65rem;
+      gap: 0.45rem;
+      padding: 0.38rem 0.6rem;
       border-radius: var(--radius-pill);
       background: var(--surface);
       border: 1px solid var(--divider);
       box-shadow: var(--shadow-card);
     }
     .seg-btn {
-      padding: 0.34rem 0.78rem;
+      padding: 0.32rem 0.72rem;
       border-radius: var(--radius-pill);
       border: 0;
       background: transparent;
       color: var(--text-sec);
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       font-weight: 600;
+      transition: background-color 0.16s ease, color 0.16s ease;
     }
     .seg-btn[aria-pressed="true"] {
       background: var(--accent-soft);
       color: var(--accent);
     }
+    .lab-sep {
+      width: 1px;
+      height: 18px;
+      background: var(--divider);
+    }
     .swatch-row {
       display: inline-flex;
       align-items: center;
-      gap: 0.4rem;
-      padding-left: 0.45rem;
-      border-left: 1px solid var(--divider);
+      gap: 0.38rem;
     }
     .swatch {
-      width: 20px;
-      height: 20px;
+      width: 18px;
+      height: 18px;
       border-radius: 50%;
       border: 2px solid transparent;
       padding: 0;
+      transition: transform 0.15s ease;
     }
     .swatch[aria-pressed="true"] {
       border-color: var(--text);
-      transform: scale(1.12);
+      transform: scale(1.14);
     }
 
     .device-frame {
-      width: min(340px, 100%);
+      width: min(344px, 100%);
       border-radius: 34px;
       padding: 10px;
       background: linear-gradient(155deg, color-mix(in srgb, var(--text) 14%, var(--surface)), var(--surface));
@@ -385,7 +381,7 @@
       transition: width 0.28s ease, border-radius 0.28s ease;
     }
     .device-frame[data-mode="tablet"] {
-      width: min(500px, 100%);
+      width: min(510px, 100%);
       border-radius: 26px;
     }
     .device-screen {
@@ -394,33 +390,35 @@
       background: var(--bg);
       border: 1px solid var(--divider);
       overflow: hidden;
-      min-height: 455px;
+      height: 468px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
     .device-frame[data-mode="tablet"] .device-screen {
       border-radius: 18px;
-      min-height: 410px;
+      height: 416px;
     }
 
-    /* Tablet Top Tab Strip + Top Bar */
-    .mock-tablet-chrome {
-      display: none;
+    /* Dynamic Mockup Toolbar Slots (driven by data-preset + data-mode) */
+    .mock-top-chrome {
       background: var(--toolbar);
       border-bottom: 1px solid var(--divider);
+      display: none;
     }
-    .device-frame[data-mode="tablet"] .mock-tablet-chrome {
-      display: block;
+    .mock-bottom-chrome {
+      background: var(--toolbar);
+      border-top: 1px solid var(--divider);
+      display: none;
     }
     .mock-tabstrip {
-      display: flex;
+      display: none;
       align-items: center;
       gap: 6px;
       padding: 8px 10px 4px;
       font-size: 0.72rem;
     }
-    .mock-tab {
+    .mock-tab-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
@@ -430,20 +428,20 @@
       color: var(--text-sec);
       font-weight: 500;
     }
-    .mock-tab.active {
+    .mock-tab-pill.active {
       background: var(--accent-soft);
       color: var(--accent);
       font-weight: 600;
     }
-    .mock-topbar {
+    .mock-bar-row {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 10px 8px;
+      padding: 7px 10px;
     }
-    .mock-omnibox-top {
+    .mock-omnibox {
       flex: 1;
-      height: 28px;
+      height: 30px;
       border-radius: 999px;
       background: var(--pill);
       display: flex;
@@ -451,149 +449,15 @@
       padding: 0 10px;
       font-size: 0.72rem;
       color: var(--text-sec);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
     }
-
-    /* NTP Orbital Halo + Logo + Search + Shortcuts + Telemetry */
-    .mock-ntp {
-      position: relative;
-      padding: 20px 14px 12px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      flex: 1;
-    }
-    .mock-halo {
-      position: absolute;
-      top: -34px;
-      width: 150px;
-      height: 150px;
-      border-radius: 50%;
-      border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
-      box-shadow: 0 0 0 24px color-mix(in srgb, var(--accent) 5%, transparent);
-      pointer-events: none;
-    }
-    .mock-emblem {
-      position: relative;
-      width: 46px;
-      height: 46px;
-      border-radius: 14px;
-      background: var(--surface);
-      border: 1px solid var(--divider);
-      display: grid;
-      place-items: center;
-      box-shadow: var(--shadow-card);
-    }
-    .mock-wordmark {
-      text-align: center;
-    }
-    .mock-wordmark strong {
-      display: block;
-      font-size: 1.25rem;
-      line-height: 1.1;
-    }
-    .mock-wordmark span {
-      font-size: 0.62rem;
-      letter-spacing: 0.16em;
-      color: var(--text-sec);
-      font-weight: 600;
-    }
-    .mock-search-pill {
-      width: 100%;
-      height: 40px;
-      border-radius: 20px;
-      background: var(--surface);
-      border: 1px solid var(--divider);
+    .mock-action-strip {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      padding: 0 12px;
-      font-size: 0.76rem;
-      color: var(--text-sec);
-      box-shadow: var(--shadow-card);
-    }
-    .mock-shortcuts {
-      width: 100%;
-      background: var(--surface);
-      border: 1px solid var(--divider);
-      border-radius: 18px;
-      padding: 12px 10px;
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px 6px;
-    }
-    .device-frame[data-mode="tablet"] .mock-shortcuts {
-      grid-template-columns: repeat(5, 1fr);
-    }
-    .mock-sc {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 4px;
-      font-size: 0.63rem;
-      color: var(--text-sec);
-    }
-    .mock-sc-ico {
-      width: 34px;
-      height: 34px;
-      border-radius: 11px;
-      display: grid;
-      place-items: center;
-      font-weight: 700;
-      font-size: 0.8rem;
-      background: var(--accent-soft);
-      color: var(--accent);
-    }
-    .mock-telemetry {
-      width: 100%;
-      background: var(--surface);
-      border: 1px solid var(--divider);
-      border-radius: 16px;
-      padding: 9px 12px;
-      display: grid;
-      grid-template-columns: 1fr 1px 1fr;
-      align-items: center;
-      gap: 10px;
-      font-size: 0.68rem;
-    }
-    .mock-telemetry .sep {
-      height: 22px;
-      background: var(--divider);
-    }
-    .mock-tel-item b {
-      display: block;
-      font-size: 0.76rem;
-      color: var(--text);
-    }
-    .mock-tel-item span {
-      color: var(--text-sec);
-    }
-
-    /* Phone Floating Bottom Pill */
-    .mock-bottom-dock {
-      margin: 4px 12px 10px;
-      height: 42px;
-      border-radius: 22px;
-      background: color-mix(in srgb, var(--toolbar) 94%, transparent);
-      border: 1px solid var(--divider);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 0 10px;
-      box-shadow: var(--shadow-card);
-    }
-    .device-frame[data-mode="tablet"] .mock-bottom-dock {
-      display: none;
-    }
-    .mock-dock-pill {
-      flex: 1;
-      height: 28px;
-      border-radius: 999px;
-      background: var(--pill);
-      display: flex;
-      align-items: center;
-      padding: 0 10px;
-      font-size: 0.72rem;
+      justify-content: space-around;
+      padding: 5px 10px 7px;
       color: var(--text-sec);
     }
     .mock-tab-count {
@@ -605,12 +469,315 @@
       font-weight: 700;
       display: grid;
       place-items: center;
+      flex-shrink: 0;
+    }
+    .mock-floating-dock {
+      display: none;
+      margin: 4px 12px 10px;
+      height: 44px;
+      border-radius: 22px;
+      background: color-mix(in srgb, var(--toolbar) 94%, transparent);
+      border: 1px solid var(--divider);
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px;
+      box-shadow: var(--shadow-card);
+    }
+
+    /* Preset visibility rules on Phone */
+    .device-frame[data-mode="phone"][data-preset="0"] .mock-floating-dock { display: flex; }
+    .device-frame[data-mode="phone"][data-preset="1"] .mock-bottom-chrome { display: block; }
+    .device-frame[data-mode="phone"][data-preset="1"] .mock-action-strip { display: none; }
+    .device-frame[data-mode="phone"][data-preset="2"] .mock-top-chrome { display: block; }
+    .device-frame[data-mode="phone"][data-preset="3"] .mock-top-chrome { display: block; }
+    .device-frame[data-mode="phone"][data-preset="3"] .mock-bottom-chrome { display: block; }
+    .device-frame[data-mode="phone"][data-preset="3"] .mock-bottom-chrome .mock-bar-row { display: none; }
+    .device-frame[data-mode="phone"][data-preset="4"] .mock-bottom-chrome { display: block; }
+    .device-frame[data-mode="phone"][data-preset="5"] .mock-top-chrome { display: block; }
+    .device-frame[data-mode="phone"][data-preset="5"] .mock-tabstrip { display: flex; }
+    /* Tablet always upgrades to Tab Strip unless user explicitly tests a layout */
+    .device-frame[data-mode="tablet"] .mock-top-chrome { display: block; }
+    .device-frame[data-mode="tablet"] .mock-tabstrip { display: flex; }
+    .device-frame[data-mode="tablet"] .mock-bottom-chrome,
+    .device-frame[data-mode="tablet"] .mock-floating-dock { display: none; }
+
+    /* Hide chrome when viewing Tab Switcher or Settings screen */
+    .device-frame[data-screen="tabs"] .mock-top-chrome,
+    .device-frame[data-screen="tabs"] .mock-bottom-chrome,
+    .device-frame[data-screen="tabs"] .mock-floating-dock,
+    .device-frame[data-screen="settings"] .mock-top-chrome,
+    .device-frame[data-screen="settings"] .mock-bottom-chrome,
+    .device-frame[data-screen="settings"] .mock-floating-dock {
+      display: none !important;
+    }
+
+    /* Screen 1: NTP */
+    .mock-view { display: none; flex: 1; overflow: hidden; }
+    .device-frame[data-screen="ntp"] .mock-view-ntp { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 14px 10px; position: relative; }
+    .device-frame[data-screen="tabs"] .mock-view-tabs { display: flex; flex-direction: column; padding: 12px; gap: 10px; }
+    .device-frame[data-screen="settings"] .mock-view-settings { display: flex; flex-direction: column; }
+
+    .mock-halo {
+      position: absolute;
+      top: -36px;
+      width: 148px;
+      height: 148px;
+      border-radius: 50%;
+      border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+      box-shadow: 0 0 0 22px color-mix(in srgb, var(--accent) 5%, transparent);
+      pointer-events: none;
+    }
+    .mock-emblem {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      display: grid;
+      place-items: center;
+      box-shadow: var(--shadow-card);
+    }
+    .mock-wordmark { text-align: center; }
+    .mock-wordmark strong { display: block; font-size: 1.2rem; line-height: 1.1; }
+    .mock-wordmark span { font-size: 0.6rem; letter-spacing: 0.16em; color: var(--text-sec); font-weight: 600; }
+    .mock-search-pill {
+      width: 100%;
+      height: 38px;
+      border-radius: 19px;
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      font-size: 0.74rem;
+      color: var(--text-sec);
+      box-shadow: var(--shadow-card);
+    }
+    .mock-shortcuts {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: 18px;
+      padding: 10px 8px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px 4px;
+    }
+    .device-frame[data-mode="tablet"] .mock-shortcuts {
+      grid-template-columns: repeat(5, 1fr);
+    }
+    .mock-sc {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-size: 0.62rem;
+      color: var(--text-sec);
+    }
+    .mock-sc-ico {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 0.78rem;
+    }
+    .sc-g { background: light-dark(#E8F0FE, #1B2E4B); color: light-dark(#1A73E8, #8AB4F8); }
+    .sc-y { background: light-dark(#FCE8E6, #461E1D); color: light-dark(#D93025, #F28B82); }
+    .sc-v { background: light-dark(#FCE4EC, #451B2B); color: light-dark(#C2185B, #F48FB1); }
+    .sc-d { background: light-dark(#E6F4EA, #163824); color: light-dark(#1E8E3E, #81C995); }
+    .sc-t { background: var(--accent-soft); color: var(--accent); }
+    .sc-w { background: var(--pill); color: var(--text); }
+
+    .mock-telemetry {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: 16px;
+      padding: 8px 12px;
+      display: grid;
+      grid-template-columns: 1fr 1px 1fr;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.68rem;
+    }
+    .mock-telemetry .sep { height: 22px; background: var(--divider); }
+    .mock-tel-item b { display: block; font-size: 0.76rem; color: var(--text); }
+    .mock-tel-item span { color: var(--text-sec); }
+
+    /* Screen 2: Tab Switcher (2-column vertical cards with Yue color overlay + moon motif) */
+    .ts-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.75rem;
+    }
+    .ts-seg {
+      display: inline-flex;
+      background: var(--pill);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .ts-seg span {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+      color: var(--text-sec);
+    }
+    .ts-seg span.active {
+      background: var(--surface);
+      color: var(--accent);
+    }
+    .ts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      flex: 1;
+    }
+    .ts-card {
+      position: relative;
+      border-radius: 16px;
+      border: 2px solid var(--accent);
+      background: linear-gradient(155deg, var(--accent-soft), var(--surface));
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 8px;
+    }
+    .ts-card.inactive {
+      border-color: var(--divider);
+      background: linear-gradient(155deg, var(--pill), var(--surface));
+    }
+    .ts-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.68rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .ts-card-body {
+      flex: 1;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      position: relative;
+      overflow: hidden;
+    }
+    .ts-moon-bg {
+      position: absolute;
+      right: -12px;
+      bottom: -12px;
+      opacity: 0.14;
+      color: var(--accent);
+    }
+    .ts-line { height: 6px; border-radius: 4px; background: var(--pill); }
+    .ts-line.short { width: 62%; }
+    .ts-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .ts-new-btn {
+      padding: 7px 22px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--accent-on);
+      font-size: 0.74rem;
+      font-weight: 600;
+    }
+
+    /* Screen 3: Settings (1-col on Phone, 2-col Master-Detail on Tablet) */
+    .ms-topbar {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--divider);
+      background: var(--toolbar);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .ms-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr;
+      overflow: hidden;
+    }
+    .device-frame[data-mode="tablet"] .ms-body {
+      grid-template-columns: 145px 1fr;
+    }
+    .ms-rail {
+      display: none;
+      border-right: 1px solid var(--divider);
+      padding: 8px;
+      gap: 4px;
+      flex-direction: column;
+      font-size: 0.68rem;
+    }
+    .device-frame[data-mode="tablet"] .ms-rail { display: flex; }
+    .ms-rail-item {
+      padding: 6px 8px;
+      border-radius: 9px;
+      color: var(--text-sec);
+      font-weight: 500;
+    }
+    .ms-rail-item.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .ms-detail {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ms-card {
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: 14px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.7rem;
+    }
+    .ms-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .ms-toggle {
+      width: 28px;
+      height: 16px;
+      border-radius: 999px;
+      background: var(--accent);
+      position: relative;
+      flex-shrink: 0;
+    }
+    .ms-toggle::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fff;
     }
 
     /* Metrics Bar */
-    .metrics {
-      padding: 1rem 0 2.5rem;
-    }
+    .metrics { padding: 0.5rem 0 2.5rem; }
     .metrics-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -632,20 +799,11 @@
       color: var(--accent);
       letter-spacing: -0.02em;
     }
-    .metric-label {
-      font-size: 0.85rem;
-      color: var(--text-sec);
-      margin-top: 0.2rem;
-    }
+    .metric-label { font-size: 0.85rem; color: var(--text-sec); margin-top: 0.2rem; }
 
     /* Sections */
-    .section {
-      padding: clamp(2.5rem, 5vw, 4.25rem) 0;
-    }
-    .section-head {
-      max-width: 64ch;
-      margin-bottom: 2rem;
-    }
+    .section { padding: clamp(2.5rem, 5vw, 4.25rem) 0; }
+    .section-head { max-width: 64ch; margin-bottom: 2rem; }
     .section-eyebrow {
       font-size: 0.78rem;
       font-weight: 700;
@@ -660,11 +818,7 @@
       line-height: 1.2;
       letter-spacing: -0.02em;
     }
-    .section-sub {
-      margin: 0;
-      color: var(--text-sec);
-      font-size: 1rem;
-    }
+    .section-sub { margin: 0; color: var(--text-sec); font-size: 1rem; }
 
     /* Feature Bento Grid */
     .bento-grid {
@@ -672,12 +826,8 @@
       grid-template-columns: 1fr;
       gap: 1rem;
     }
-    @media (min-width: 680px) {
-      .bento-grid { grid-template-columns: repeat(2, 1fr); }
-    }
-    @media (min-width: 1020px) {
-      .bento-grid { grid-template-columns: repeat(3, 1fr); }
-    }
+    @media (min-width: 680px) { .bento-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 1020px) { .bento-grid { grid-template-columns: repeat(3, 1fr); } }
     .feature-card {
       background: var(--surface);
       border: 1px solid var(--divider);
@@ -695,6 +845,12 @@
         border-color: color-mix(in srgb, var(--accent) 42%, var(--divider));
       }
     }
+    .feature-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
     .feature-icon {
       width: 44px;
       height: 44px;
@@ -704,29 +860,25 @@
       display: grid;
       place-items: center;
     }
-    .feature-card h3 {
-      margin: 0;
-      font-size: 1.08rem;
-      font-weight: 700;
-    }
-    .feature-card p {
-      margin: 0;
-      font-size: 0.92rem;
+    .feature-tag {
+      padding: 0.22rem 0.6rem;
+      border-radius: 999px;
+      background: var(--pill);
       color: var(--text-sec);
+      font-size: 0.72rem;
+      font-weight: 600;
     }
+    .feature-card h3 { margin: 0; font-size: 1.06rem; font-weight: 700; }
+    .feature-card p { margin: 0; font-size: 0.92rem; color: var(--text-sec); }
 
-    /* 6 Layout Presets Wireframes (matching YueSettingsActivity.kt) */
+    /* Interactive 6 Layout Presets */
     .layout-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 0.9rem;
     }
-    @media (min-width: 760px) {
-      .layout-grid { grid-template-columns: repeat(3, 1fr); }
-    }
-    @media (min-width: 1080px) {
-      .layout-grid { grid-template-columns: repeat(6, 1fr); }
-    }
+    @media (min-width: 760px) { .layout-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (min-width: 1080px) { .layout-grid { grid-template-columns: repeat(6, 1fr); } }
     .wire-card {
       background: var(--surface);
       border: 1px solid var(--divider);
@@ -734,8 +886,10 @@
       padding: 1rem 0.85rem;
       text-align: center;
       box-shadow: var(--shadow-card);
+      transition: border-color 0.18s ease, transform 0.18s ease;
     }
-    .wire-card.featured {
+    .wire-card:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--divider)); }
+    .wire-card[aria-pressed="true"] {
       border-color: var(--accent);
       box-shadow: 0 0 0 1px var(--accent), var(--shadow-card);
     }
@@ -751,38 +905,112 @@
       flex-direction: column;
       justify-content: space-between;
     }
-    .wire-bar {
-      height: 9px;
+    .wire-bar { height: 9px; border-radius: 999px; background: var(--accent); }
+    .wire-bar.muted { height: 6px; background: var(--divider); }
+    .wire-lines { display: flex; flex-direction: column; gap: 4px; padding: 4px 2px; }
+    .wire-lines span { height: 4px; border-radius: 4px; background: var(--divider); }
+    .wire-lines span:last-child { width: 68%; }
+    .wire-card strong { display: block; font-size: 0.88rem; margin-bottom: 0.15rem; }
+    .wire-card small { color: var(--text-sec); font-size: 0.76rem; }
+
+    /* Real Device Screenshots Gallery */
+    .shots-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.1rem;
+    }
+    @media (min-width: 640px) { .shots-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 1020px) { .shots-grid { grid-template-columns: repeat(4, 1fr); } }
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: 22px;
+      padding: 0.75rem;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      margin: 0;
+    }
+    .shot-img {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 900 / 1124;
+      border-radius: 15px;
+      border: 1px solid var(--divider);
+      display: block;
+      object-fit: cover;
+      background: var(--pill);
+    }
+    .shot-cap {
+      padding: 0 0.25rem 0.2rem;
+    }
+    .shot-cap strong { display: block; font-size: 0.92rem; margin-bottom: 0.15rem; }
+    .shot-cap span { font-size: 0.82rem; color: var(--text-sec); }
+
+    /* FOSS Trust & Architecture Audit */
+    .trust-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    @media (min-width: 860px) {
+      .trust-grid { grid-template-columns: 1.1fr 0.9fr; }
+    }
+    .audit-card {
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      border-radius: var(--radius-card);
+      padding: 1.45rem;
+      box-shadow: var(--shadow-card);
+    }
+    .audit-list {
+      list-style: none;
+      margin: 0.9rem 0 0;
+      padding: 0;
+      display: grid;
+      gap: 0.75rem;
+    }
+    .audit-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.65rem;
+      font-size: 0.92rem;
+      color: var(--text-sec);
+    }
+    .audit-list li strong { color: var(--text); }
+    .audit-list svg { color: var(--accent); margin-top: 2px; }
+
+    .size-bars {
+      display: grid;
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .size-row-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.86rem;
+      margin-bottom: 0.35rem;
+    }
+    .size-track {
+      height: 12px;
+      border-radius: 999px;
+      background: var(--pill);
+      overflow: hidden;
+    }
+    .size-fill {
+      height: 100%;
       border-radius: 999px;
       background: var(--accent);
     }
-    .wire-bar.muted {
-      height: 6px;
-      background: var(--divider);
+    .size-fill.heavy {
+      width: 92%;
+      background: color-mix(in srgb, var(--text-sec) 45%, transparent);
     }
-    .wire-lines {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      padding: 4px 2px;
-    }
-    .wire-lines span {
-      height: 4px;
-      border-radius: 4px;
-      background: var(--divider);
-    }
-    .wire-lines span:last-child { width: 68%; }
-    .wire-card strong {
-      display: block;
-      font-size: 0.88rem;
-      margin-bottom: 0.15rem;
-    }
-    .wire-card small {
-      color: var(--text-sec);
-      font-size: 0.76rem;
-    }
+    .size-fill.yue { width: 6%; min-width: 18px; }
 
-    /* Download / Release Box */
+    /* Download & Layered SHA-256 */
     .release-box {
       background: var(--surface);
       border: 1px solid var(--divider);
@@ -792,40 +1020,70 @@
       display: grid;
       grid-template-columns: 1fr;
       gap: 1.5rem;
+      align-items: start;
+    }
+    @media (min-width: 860px) {
+      .release-box { grid-template-columns: 1.22fr 0.78fr; }
+    }
+    .verify-toggle {
+      display: inline-flex;
       align-items: center;
+      gap: 0.45rem;
+      padding: 0.4rem 0.8rem;
+      border-radius: 999px;
+      border: 1px solid var(--divider);
+      background: var(--bg);
+      color: var(--text-sec);
+      font-size: 0.8rem;
+      font-weight: 600;
     }
-    @media (min-width: 840px) {
-      .release-box { grid-template-columns: 1.2fr 0.8fr; }
+    .verify-panel {
+      margin-top: 0.85rem;
+      padding: 0.9rem;
+      border-radius: 16px;
+      background: var(--bg);
+      border: 1px solid var(--divider);
+      display: grid;
+      gap: 0.65rem;
     }
+    .verify-panel[hidden] { display: none; }
     .sha-box {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 0.6rem;
-      padding: 0.65rem 0.9rem;
-      border-radius: 14px;
-      background: var(--pill);
+      padding: 0.55rem 0.8rem;
+      border-radius: 12px;
+      background: var(--surface);
       border: 1px solid var(--divider);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       color: var(--text-sec);
       overflow: hidden;
     }
-    .sha-text {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    .sha-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .copy-btn {
       flex-shrink: 0;
-      padding: 0.3rem 0.7rem;
+      padding: 0.28rem 0.68rem;
       border-radius: 999px;
       border: 1px solid var(--divider);
-      background: var(--surface);
+      background: var(--pill);
       font-family: system-ui, sans-serif;
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 600;
     }
+    .cmd-pre {
+      margin: 0;
+      padding: 0.65rem 0.8rem;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--divider);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
+      color: var(--text-sec);
+      overflow-x: auto;
+    }
+
     .release-specs {
       background: var(--bg);
       border: 1px solid var(--divider);
@@ -846,7 +1104,7 @@
     .spec-row span:first-child { color: var(--text-sec); }
     .spec-row strong { color: var(--text); }
 
-    /* FAQ Accordion (button + aria-expanded, styled like Yue Settings Card) */
+    /* FAQ */
     .faq-list {
       background: var(--surface);
       border: 1px solid var(--divider);
@@ -854,9 +1112,7 @@
       overflow: hidden;
       box-shadow: var(--shadow-card);
     }
-    .faq-item + .faq-item {
-      border-top: 1px solid var(--divider);
-    }
+    .faq-item + .faq-item { border-top: 1px solid var(--divider); }
     .faq-btn {
       width: 100%;
       background: transparent;
@@ -874,13 +1130,9 @@
     .faq-btn:hover { background: color-mix(in srgb, var(--pill) 65%, transparent); }
     .faq-chev {
       color: var(--accent);
-      font-size: 1.05rem;
       transition: transform 0.18s ease;
-      flex-shrink: 0;
     }
-    .faq-btn[aria-expanded="true"] .faq-chev {
-      transform: rotate(45deg);
-    }
+    .faq-btn[aria-expanded="true"] .faq-chev { transform: rotate(45deg); }
     .faq-panel {
       padding: 0 1.35rem 1.15rem;
       color: var(--text-sec);
@@ -902,18 +1154,11 @@
       justify-content: space-between;
       gap: 1rem;
     }
-    .footer-links {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1.1rem;
-    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 1.1rem; }
     .footer-links a:hover { color: var(--accent); }
 
-    /* Subtle Scroll Reveal (progressive, never hides if JS/motion disabled) */
     @media (prefers-reduced-motion: no-preference) {
-      .reveal {
-        animation: fadeUp 0.5s ease both;
-      }
+      .reveal { animation: fadeUp 0.5s ease both; }
       @keyframes fadeUp {
         from { opacity: 0; transform: translateY(12px); }
         to { opacity: 1; transform: translateY(0); }
@@ -947,11 +1192,16 @@
         <div class="header-actions">
           <button type="button" class="icon-pill" id="langBtn" aria-label="Đổi ngôn ngữ">VI / EN</button>
           <button type="button" class="icon-pill" id="themeBtn" aria-label="Chuyển chế độ sáng tối">
-            <span id="themeIcon" aria-hidden="true">◐</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/>
+            </svg>
             <span id="themeLabel" data-i18n="theme_auto">Tự động</span>
           </button>
           <button type="button" class="icon-pill menu-toggle" popovertarget="mobileNav" aria-controls="mobileNav" aria-label="Mở menu">
-            <span aria-hidden="true">☰</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16"/>
+            </svg>
           </button>
         </div>
 
@@ -966,13 +1216,15 @@
   </header>
 
   <main id="top">
-    <!-- Hero Section -->
+    <!-- Hero -->
     <section class="hero">
       <div class="container hero-grid">
         <div class="reveal">
           <div class="hero-kicker">
-            <span aria-hidden="true">☾</span>
-            <span id="heroKicker" data-i18n="hero_kicker">v1.0.5 · 5.84 MB · Android 7.0+ (arm64-v8a)</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+            </svg>
+            <span id="heroKicker">v1.0.5 · 5.84 MB · Android 7.0+ (arm64-v8a)</span>
           </div>
           <h1 class="hero-title">
             <span data-i18n="hero_title_1">Trình duyệt Yue</span>
@@ -982,26 +1234,46 @@
             Trình duyệt Android siêu nhẹ kết hợp nhân Rust tốc độ cao và mỹ cảm Cổ Phong. Tích hợp Khiên chặn quảng cáo, DNS bảo mật DoH/DoT, phát video nền &amp; PiP mượt mà cùng chế độ Tablet &amp; Máy gập chuẩn hiện đại.
           </p>
           <div class="hero-cta">
-            <a class="btn btn-primary" id="heroDownloadLink" href="https://github.com/doccosau/Yue-Browser/releases/latest">
-              <span aria-hidden="true">↓</span>
+            <a class="btn btn-primary" id="heroDownloadLink" href="https://github.com/doccosau/Yue-Browser/releases/download/v1.0.5/Yue-1.0.5-arm64-v8a.apk">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/>
+              </svg>
               <span id="heroDownloadText" data-i18n="cta_download">Tải APK v1.0.5 (5.84 MB)</span>
             </a>
             <a class="btn btn-secondary" href="https://github.com/doccosau/Yue-Browser" target="_blank" rel="noopener">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/>
+              </svg>
               <span data-i18n="cta_github">Mã nguồn GitHub</span>
+              <span id="ghStarsBadge" style="font-size:0.78rem;color:var(--text-sec)"></span>
             </a>
           </div>
-          <div class="hero-meta">
-            <span>✓ <span data-i18n="meta_no_track">0 Telemetry theo dõi</span></span>
-            <span>✓ <span data-i18n="meta_rust">Nhân Rust 16 KB aligned</span></span>
-            <span>✓ <span data-i18n="meta_license">Giấy phép TP-NCCL-1.0</span></span>
+          <div class="trust-strip">
+            <span class="trust-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+              <span data-i18n="meta_no_track">0 Telemetry theo dõi</span>
+            </span>
+            <span class="trust-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+              <span data-i18n="meta_rust">10 cổng kiểm định tự động</span>
+            </span>
+            <span class="trust-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>
+              <span data-i18n="meta_license">Giấy phép TP-NCCL-1.0</span>
+            </span>
           </div>
         </div>
 
-        <!-- Live Interactive Yue Device Preview -->
-        <div class="showcase-wrap reveal">
-          <div class="showcase-controls" role="group" aria-label="Xem thử giao diện Yue">
+        <!-- Interactive Multi-Screen Device Lab -->
+        <div class="lab-wrap reveal">
+          <div class="lab-toolbar" role="group" aria-label="Điều khiển mô phỏng Yue">
+            <button type="button" class="seg-btn screen-btn" data-screen="ntp" aria-pressed="true" data-i18n="scr_ntp">Tab mới</button>
+            <button type="button" class="seg-btn screen-btn" data-screen="tabs" aria-pressed="false" data-i18n="scr_tabs">Thẻ Tab</button>
+            <button type="button" class="seg-btn screen-btn" data-screen="settings" aria-pressed="false" data-i18n="scr_settings">Cài đặt</button>
+            <span class="lab-sep" aria-hidden="true"></span>
             <button type="button" class="seg-btn" id="modePhoneBtn" aria-pressed="true" data-i18n="preview_phone">Điện thoại</button>
-            <button type="button" class="seg-btn" id="modeTabletBtn" aria-pressed="false" data-i18n="preview_tablet">Tablet / Máy gập</button>
+            <button type="button" class="seg-btn" id="modeTabletBtn" aria-pressed="false" data-i18n="preview_tablet">Tablet</button>
+            <span class="lab-sep" aria-hidden="true"></span>
             <div class="swatch-row" role="group" aria-label="Màu nhấn Cổ Phong">
               <button type="button" class="swatch" data-acc="teal" style="background:#1A6E7A" aria-pressed="true" title="Thiên Thanh"></button>
               <button type="button" class="swatch" data-acc="blue" style="background:#1E6CE5" aria-pressed="false" title="Nguyệt Lam"></button>
@@ -1011,25 +1283,26 @@
             </div>
           </div>
 
-          <div class="device-frame" id="deviceFrame" data-mode="phone">
+          <div class="device-frame" id="deviceFrame" data-mode="phone" data-screen="ntp" data-preset="0">
             <div class="device-screen">
-              <!-- Tablet Top Tab Strip + Top Bar -->
-              <div class="mock-tablet-chrome">
+              <!-- Top Chrome Slot -->
+              <div class="mock-top-chrome">
                 <div class="mock-tabstrip">
-                  <span class="mock-tab active"><span data-i18n="mock_new_tab">Tab mới</span> ×</span>
-                  <span class="mock-tab">GitHub ×</span>
+                  <span class="mock-tab-pill active"><span data-i18n="mock_new_tab">Tab mới</span> ×</span>
+                  <span class="mock-tab-pill">GitHub ×</span>
                   <span style="margin-left:auto;color:var(--text-sec);font-weight:700">+</span>
                 </div>
-                <div class="mock-topbar">
-                  <span style="color:var(--text-sec)">‹ › ⌂</span>
-                  <div class="mock-omnibox-top" data-i18n="mock_omnibox">Tìm kiếm hoặc nhập địa chỉ web</div>
+                <div class="mock-bar-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+                  <div class="mock-omnibox" data-i18n="mock_omnibox">Tìm kiếm hoặc nhập địa chỉ web</div>
                   <span class="mock-tab-count">2</span>
-                  <span style="color:var(--text-sec)">⋮</span>
                 </div>
               </div>
 
-              <!-- Yue New Tab Page -->
-              <div class="mock-ntp">
+              <!-- View 1: Yue New Tab Page -->
+              <div class="mock-view mock-view-ntp">
                 <div class="mock-halo" aria-hidden="true"></div>
                 <div class="mock-emblem" aria-hidden="true">
                   <svg width="24" height="24" viewBox="0 0 108 108" fill="none">
@@ -1044,16 +1317,19 @@
                 </div>
                 <div class="mock-search-pill">
                   <span data-i18n="mock_omnibox">Tìm kiếm hoặc nhập địa chỉ web</span>
-                  <span aria-hidden="true">⊞ &nbsp; 🎙</span>
+                  <span style="display:inline-flex;gap:8px;align-items:center" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zm4 4h3v3h-3z"/></svg>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                  </span>
                 </div>
                 <div class="mock-shortcuts">
-                  <div class="mock-sc"><span class="mock-sc-ico">G</span><span>Google</span></div>
-                  <div class="mock-sc"><span class="mock-sc-ico">Y</span><span>YouTube</span></div>
-                  <div class="mock-sc"><span class="mock-sc-ico">V</span><span>VnExpress</span></div>
-                  <div class="mock-sc"><span class="mock-sc-ico">T</span><span>Tinh Tế</span></div>
-                  <div class="mock-sc"><span class="mock-sc-ico">W</span><span>Wikipedia</span></div>
-                  <div class="mock-sc"><span class="mock-sc-ico">G</span><span>GitHub</span></div>
-                  <div class="mock-sc"><span class="mock-sc-ico">+</span><span data-i18n="mock_add">Thêm</span></div>
+                  <div class="mock-sc"><span class="mock-sc-ico sc-g">G</span><span>Google</span></div>
+                  <div class="mock-sc"><span class="mock-sc-ico sc-y">Y</span><span>YouTube</span></div>
+                  <div class="mock-sc"><span class="mock-sc-ico sc-v">V</span><span>VnExpress</span></div>
+                  <div class="mock-sc"><span class="mock-sc-ico sc-d">D</span><span>Dân Trí</span></div>
+                  <div class="mock-sc"><span class="mock-sc-ico sc-t">T</span><span>Tinh Tế</span></div>
+                  <div class="mock-sc"><span class="mock-sc-ico sc-w">W</span><span>Wikipedia</span></div>
+                  <div class="mock-sc"><span class="mock-sc-ico sc-w">+</span><span data-i18n="mock_add">Thêm</span></div>
                 </div>
                 <div class="mock-telemetry">
                   <div class="mock-tel-item">
@@ -1068,13 +1344,95 @@
                 </div>
               </div>
 
-              <!-- Phone Floating Pill Dock -->
-              <div class="mock-bottom-dock">
-                <span style="color:var(--text-sec)">‹</span>
-                <span style="color:var(--text-sec)">⌂</span>
-                <div class="mock-dock-pill" data-i18n="mock_omnibox">Tìm kiếm hoặc nhập địa chỉ web</div>
+              <!-- View 2: Tab Switcher (2-column vertical cards + Moon motif) -->
+              <div class="mock-view mock-view-tabs">
+                <div class="ts-header">
+                  <div class="ts-seg">
+                    <span class="active" data-i18n="ts_normal">Thường (2)</span>
+                    <span data-i18n="ts_incog">Ẩn danh</span>
+                  </div>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2m-1 0v14H9V6"/></svg>
+                </div>
+                <div class="ts-grid">
+                  <div class="ts-card">
+                    <div class="ts-card-head"><span>GitHub · Yue</span><span>×</span></div>
+                    <div class="ts-card-body">
+                      <div class="ts-line"></div>
+                      <div class="ts-line short"></div>
+                      <div class="ts-line"></div>
+                      <svg class="ts-moon-bg" width="54" height="54" viewBox="0 0 108 108" fill="none">
+                        <path d="M56.5,31.5 A21.5,21.5 0 1,0 73.5,67.5 A17.4,17.4 0 1,1 56.5,31.5 Z" fill="currentColor"/>
+                      </svg>
+                    </div>
+                  </div>
+                  <div class="ts-card inactive">
+                    <div class="ts-card-head"><span>Wikipedia</span><span>×</span></div>
+                    <div class="ts-card-body">
+                      <div class="ts-line"></div>
+                      <div class="ts-line short"></div>
+                      <div class="ts-line"></div>
+                      <svg class="ts-moon-bg" width="54" height="54" viewBox="0 0 108 108" fill="none">
+                        <path d="M56.5,31.5 A21.5,21.5 0 1,0 73.5,67.5 A17.4,17.4 0 1,1 56.5,31.5 Z" fill="currentColor"/>
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+                <div class="ts-bottom">
+                  <span class="ts-new-btn" data-i18n="ts_new">+ Tab mới</span>
+                </div>
+              </div>
+
+              <!-- View 3: Settings (Responsive 1-col / 2-col Master-Detail) -->
+              <div class="mock-view mock-view-settings">
+                <div class="ms-topbar">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+                  <span data-i18n="ms_title">Giao diện &amp; Bố cục</span>
+                </div>
+                <div class="ms-body">
+                  <div class="ms-rail">
+                    <div class="ms-rail-item active" data-i18n="ms_r1">Giao diện</div>
+                    <div class="ms-rail-item" data-i18n="ms_r2">Duyệt web</div>
+                    <div class="ms-rail-item" data-i18n="ms_r3">Tiện ích</div>
+                    <div class="ms-rail-item" data-i18n="ms_r4">Khiên chặn</div>
+                    <div class="ms-rail-item" data-i18n="ms_r5">DNS bảo mật</div>
+                    <div class="ms-rail-item" data-i18n="ms_r6">Phát nền &amp; PiP</div>
+                  </div>
+                  <div class="ms-detail">
+                    <div class="ms-card">
+                      <div class="ms-row"><strong data-i18n="ms_s1">Giao diện Tablet (&gt;= 600dp)</strong><span class="ms-toggle"></span></div>
+                      <div class="ms-row"><span data-i18n="ms_s2">Tự dùng bản máy tính</span><span class="ms-toggle"></span></div>
+                    </div>
+                    <div class="ms-card">
+                      <div class="ms-row"><span data-i18n="ms_s3">Chặn quảng cáo &amp; theo dõi</span><span class="ms-toggle"></span></div>
+                      <div class="ms-row"><span data-i18n="ms_s4">Phát video trong nền</span><span class="ms-toggle"></span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bottom Chrome Slot (for Compact Bottom / Split / Dual Bottom) -->
+              <div class="mock-bottom-chrome">
+                <div class="mock-bar-row">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+                  <div class="mock-omnibox" data-i18n="mock_omnibox">Tìm kiếm hoặc nhập địa chỉ web</div>
+                  <span class="mock-tab-count">1</span>
+                </div>
+                <div class="mock-action-strip" aria-hidden="true">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18l6-6-6-6"/></svg>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+                  <span class="mock-tab-count">1</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                </div>
+              </div>
+
+              <!-- Default Floating Yue UI Pill Dock -->
+              <div class="mock-floating-dock">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+                <div class="mock-omnibox" data-i18n="mock_omnibox">Tìm kiếm hoặc nhập địa chỉ web</div>
                 <span class="mock-tab-count">1</span>
-                <span style="color:var(--text-sec)">≡</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
               </div>
             </div>
           </div>
@@ -1086,7 +1444,7 @@
     <section class="metrics" aria-label="Thông số nổi bật">
       <div class="container metrics-grid">
         <div class="metric-card">
-          <div class="metric-val">5.84 MB</div>
+          <div class="metric-val" id="metricSize">5.84 MB</div>
           <div class="metric-label" data-i18n="stat_size">Gói APK phát hành arm64-v8a</div>
         </div>
         <div class="metric-card">
@@ -1115,37 +1473,67 @@
 
         <div class="bento-grid">
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">🛡</div>
+            <div class="feature-top">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/><path d="M9.5 12l2 2 3.5-4"/></svg>
+              </div>
+              <span class="feature-tag">Rust Engine</span>
+            </div>
             <h3 data-i18n="f1_t">Khiên chặn Quảng cáo &amp; Theo dõi</h3>
             <p data-i18n="f1_d">Nhân Rust tích hợp sẵn bộ lọc shields.dat, chặn pop-up, xóa tham số theo dõi URL và chặn phần tử rác ngay từ lúc tải trang.</p>
           </article>
 
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">🔒</div>
+            <div class="feature-top">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              </div>
+              <span class="feature-tag">DoH / DoT</span>
+            </div>
             <h3 data-i18n="f2_t">DNS Bảo mật &amp; Ẩn danh cô lập</h3>
             <p data-i18n="f2_d">Mã hóa truy vấn qua DoH/DoT (Cloudflare, Quad9, AdGuard hoặc tùy chỉnh). Tab Ẩn danh chạy tiến trình :incognito riêng biệt và tự xóa sạch khi đóng.</p>
           </article>
 
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">🎧</div>
+            <div class="feature-top">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v-1a8 8 0 0 1 16 0v1"/><rect x="3" y="13" width="4" height="7" rx="1.5"/><rect x="17" y="13" width="4" height="7" rx="1.5"/></svg>
+              </div>
+              <span class="feature-tag">PiP &amp; HLS</span>
+            </div>
             <h3 data-i18n="f3_t">Phát nền, PiP &amp; Bắt Media HLS</h3>
             <p data-i18n="f3_d">Phát video/nhạc YouTube khi tắt màn hình, thu nhỏ Picture-in-Picture mượt mà và tự động nhận diện luồng video/HLS để tải về.</p>
           </article>
 
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">⬇</div>
+            <div class="feature-top">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>
+              </div>
+              <span class="feature-tag" data-i18n="tag_dl">4–8 Luồng</span>
+            </div>
             <h3 data-i18n="f4_t">Tải xuống đa luồng 4–8 luồng</h3>
             <p data-i18n="f4_d">Chia nhỏ luồng tải song song trong nền, hỗ trợ tạm dừng/tiếp tục, lọc theo định dạng tệp và hiển thị tiến trình đầy đủ trên thanh thông báo.</p>
           </article>
 
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">🧩</div>
+            <div class="feature-top">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8l-4 4 4 4m8-8l4 4-4 4M14 5l-4 14"/></svg>
+              </div>
+              <span class="feature-tag">AES-256-GCM</span>
+            </div>
             <h3 data-i18n="f5_t">Tiện ích mở rộng &amp; Kho Mật khẩu</h3>
             <p data-i18n="f5_d">Cài đặt tiện ích từ Kho di động chuẩn GM_*/@require, chạy sớm document-start. Kho mật khẩu mã hóa phần cứng AndroidKeyStore AES-256-GCM.</p>
           </article>
 
           <article class="feature-card">
-            <div class="feature-icon" aria-hidden="true">📱</div>
+            <div class="feature-top">
+              <div class="feature-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+              </div>
+              <span class="feature-tag">&gt;= 600dp</span>
+            </div>
             <h3 data-i18n="f6_t">Tablet, Máy gập &amp; Ghim Trang web</h3>
             <p data-i18n="f6_d">Tự động bật Thanh Tab ngang, web bản Máy tính và Cài đặt 2 cột trên màn hình lớn (&gt;= 600dp). Ghim nhanh trang web ra màn hình chính Android.</p>
           </article>
@@ -1153,41 +1541,41 @@
       </div>
     </section>
 
-    <!-- 6 Layout Presets -->
+    <!-- Interactive 6 Layout Presets -->
     <section class="section" id="layouts">
       <div class="container">
         <div class="section-head">
           <div class="section-eyebrow" data-i18n="lay_eyebrow">Tùy biến giao diện</div>
           <h2 class="section-title" data-i18n="lay_title">6 bố cục thanh công cụ vừa mọi thói quen cầm máy</h2>
-          <p class="section-sub" data-i18n="lay_sub">Từ cụm thanh nổi Yue UI đặc trưng đến thanh Tab ngang chuẩn desktop khi mở rộng trên máy tính bảng hoặc máy gập.</p>
+          <p class="section-sub" data-i18n="lay_sub">Bấm vào từng thẻ bên dưới để xem thử ngay bố cục đó trên mô phỏng điện thoại phía trên.</p>
         </div>
 
-        <div class="layout-grid">
-          <div class="wire-card featured">
+        <div class="layout-grid" role="group" aria-label="Chọn bố cục xem thử">
+          <button type="button" class="wire-card" data-preset-btn="0" aria-pressed="true">
             <div class="wire-phone">
               <div class="wire-lines"><span></span><span></span><span></span></div>
               <div class="wire-bar"></div>
             </div>
             <strong data-i18n="l1_t">Yue UI</strong>
             <small data-i18n="l1_d">Thanh nổi đáy</small>
-          </div>
-          <div class="wire-card">
+          </button>
+          <button type="button" class="wire-card" data-preset-btn="1" aria-pressed="false">
             <div class="wire-phone">
               <div class="wire-lines"><span></span><span></span><span></span></div>
               <div class="wire-bar muted" style="background:var(--accent)"></div>
             </div>
             <strong data-i18n="l2_t">Thanh đáy gọn</strong>
             <small data-i18n="l2_d">1 tầng đơn giản</small>
-          </div>
-          <div class="wire-card">
+          </button>
+          <button type="button" class="wire-card" data-preset-btn="2" aria-pressed="false">
             <div class="wire-phone">
               <div class="wire-bar"></div>
               <div class="wire-lines"><span></span><span></span><span></span></div>
             </div>
             <strong data-i18n="l3_t">Thanh trên chuẩn</strong>
             <small data-i18n="l3_d">Kiểu cổ điển</small>
-          </div>
-          <div class="wire-card">
+          </button>
+          <button type="button" class="wire-card" data-preset-btn="3" aria-pressed="false">
             <div class="wire-phone">
               <div class="wire-bar"></div>
               <div class="wire-lines"><span></span><span></span></div>
@@ -1195,8 +1583,8 @@
             </div>
             <strong data-i18n="l4_t">Hai tầng đối xứng</strong>
             <small data-i18n="l4_d">Trên + Dưới</small>
-          </div>
-          <div class="wire-card">
+          </button>
+          <button type="button" class="wire-card" data-preset-btn="4" aria-pressed="false">
             <div class="wire-phone">
               <div class="wire-lines"><span></span><span></span></div>
               <div style="display:grid;gap:4px">
@@ -1206,8 +1594,8 @@
             </div>
             <strong data-i18n="l5_t">Cụm kép dưới đáy</strong>
             <small data-i18n="l5_d">2 tầng tiện tay</small>
-          </div>
-          <div class="wire-card">
+          </button>
+          <button type="button" class="wire-card" data-preset-btn="5" aria-pressed="false">
             <div class="wire-phone">
               <div style="display:grid;gap:4px">
                 <div class="wire-bar muted" style="width:65%;background:var(--accent)"></div>
@@ -1217,12 +1605,53 @@
             </div>
             <strong data-i18n="l6_t">Thanh Tab ngang</strong>
             <small data-i18n="l6_d">Chuẩn Tablet</small>
-          </div>
+          </button>
         </div>
       </div>
     </section>
 
-    <!-- Privacy & Architecture -->
+    <!-- Real Device Screenshots -->
+    <section class="section" id="screenshots" style="padding-top:0">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-eyebrow" data-i18n="shot_eyebrow">Ảnh chụp thực tế</div>
+          <h2 class="section-title" data-i18n="shot_title">Trải nghiệm thực tế trên thiết bị Android</h2>
+          <p class="section-sub" data-i18n="shot_sub">Ảnh chụp trực tiếp từ bản phát hành chính thức của Yue Browser trên màn hình lớn 1768×2208.</p>
+        </div>
+        <div class="shots-grid">
+          <figure class="shot-card">
+            <img class="shot-img" src="assets/screen-ntp.webp" width="900" height="1124" loading="lazy" decoding="async" alt="Trang Tab mới Yue với thanh Tab ngang trên đỉnh">
+            <figcaption class="shot-cap">
+              <strong data-i18n="sh1_t">Tab mới &amp; Thanh Tab ngang</strong>
+              <span data-i18n="sh1_d">Lưới lối tắt gọn gàng cùng thanh điều hướng trên đỉnh.</span>
+            </figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img class="shot-img" src="assets/screen-desktop.webp" width="900" height="1124" loading="lazy" decoding="async" alt="Yue tự động hiển thị trang web bản Máy tính trên màn hình lớn">
+            <figcaption class="shot-cap">
+              <strong data-i18n="sh2_t">Tự động bản Máy tính</strong>
+              <span data-i18n="sh2_d">Hiển thị trang web đầy đủ bố cục desktop trên màn hình lớn.</span>
+            </figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img class="shot-img" src="assets/screen-menu.webp" width="900" height="1124" loading="lazy" decoding="async" alt="Bảng công cụ 20 nút tinh gọn của Yue Browser">
+            <figcaption class="shot-cap">
+              <strong data-i18n="sh3_t">Menu công cụ 20 nút</strong>
+              <span data-i18n="sh3_d">Khiên chặn, Phát nền, Dịch trang, User-Agent và Tiện ích.</span>
+            </figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img class="shot-img" src="assets/screen-settings.webp" width="900" height="1124" loading="lazy" decoding="async" alt="Màn hình Cài đặt 2 cột Master-Detail của Yue Browser">
+            <figcaption class="shot-cap">
+              <strong data-i18n="sh4_t">Cài đặt 2 cột trực quan</strong>
+              <span data-i18n="sh4_d">Danh mục bên trái và bảng tùy chỉnh chi tiết bên phải.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOSS Trust & Architecture Audit + Download -->
     <section class="section" id="privacy">
       <div class="container">
         <div class="section-head">
@@ -1231,10 +1660,50 @@
           <p class="section-sub" data-i18n="sec_sub">Mọi bản phát hành đều đi qua 10 cổng kiểm định tự động: 0 addJavascriptInterface, 0 SDK theo dõi, chữ ký APK cố định và xác thực SHA-256.</p>
         </div>
 
+        <div class="trust-grid">
+          <div class="audit-card">
+            <h3 style="margin:0;font-size:1.1rem" data-i18n="aud_t">Minh bạch Quyền &amp; Cam kết 4 KHÔNG</h3>
+            <ul class="audit-list">
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg>
+                <span><strong data-i18n="aud1_b">0 Telemetry &amp; 0 SDK bên thứ ba:</strong> <span data-i18n="aud1_d">Không gửi thống kê sử dụng, không gắn SDK quảng cáo hay theo dõi hành vi.</span></span>
+              </li>
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg>
+                <span><strong data-i18n="aud2_b">Không xin quyền dư thừa:</strong> <span data-i18n="aud2_d">Không đọc danh bạ, không đọc tin nhắn/cuộc gọi, chỉ dùng camera khi bạn tự mở Quét QR.</span></span>
+              </li>
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg>
+                <span><strong data-i18n="aud3_b">0 addJavascriptInterface:</strong> <span data-i18n="aud3_d">Mọi kênh giao tiếp WebView dùng WebMessageListener kiểm tra nguồn gốc, tránh lộ bề mặt tấn công JS.</span></span>
+              </li>
+              <li>
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg>
+                <span><strong data-i18n="aud4_b">Tiến trình :incognito cô lập:</strong> <span data-i18n="aud4_d">Tab Ẩn danh tách riêng tiến trình OS và xóa sạch bộ nhớ/dữ liệu khi đóng tab cuối.</span></span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="audit-card">
+            <h3 style="margin:0;font-size:1.1rem" data-i18n="cmp_t">So sánh Dung lượng Cài đặt</h3>
+            <p style="margin:0.4rem 0 0;color:var(--text-sec);font-size:0.88rem" data-i18n="cmp_sub">Gọn nhẹ hơn ~20 lần so với trình duyệt đóng gói nhân đầy đủ, cài nhanh và ít tốn RAM hơn.</p>
+            <div class="size-bars">
+              <div>
+                <div class="size-row-head"><strong>Yue Browser (Kotlin + Rust)</strong><strong style="color:var(--accent)" id="cmpYueSize">5.84 MB</strong></div>
+                <div class="size-track"><div class="size-fill yue"></div></div>
+              </div>
+              <div>
+                <div class="size-row-head"><span data-i18n="cmp_other">Trình duyệt nhân Chromium/Gecko thông thường</span><span>120 – 180 MB</span></div>
+                <div class="size-track"><div class="size-fill heavy"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Download & Layered SHA-256 -->
         <div class="release-box" id="download">
           <div>
             <div class="hero-kicker" style="margin-bottom:0.8rem">
-              <span id="dlBadge" data-i18n="dl_badge">Phiên bản mới nhất · v1.0.5</span>
+              <span id="dlBadge">Phiên bản mới nhất · v1.0.5</span>
             </div>
             <h3 style="margin:0 0 0.5rem;font-size:1.4rem" data-i18n="dl_title">Tải Yue Browser cho Android</h3>
             <p style="margin:0 0 1.15rem;color:var(--text-sec);font-size:0.95rem" data-i18n="dl_desc">
@@ -1242,16 +1711,27 @@
             </p>
             <div class="hero-cta" style="margin-bottom:1rem">
               <a class="btn btn-primary" id="directApkLink" href="https://github.com/doccosau/Yue-Browser/releases/download/v1.0.5/Yue-1.0.5-arm64-v8a.apk">
-                <span aria-hidden="true">↓</span>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/>
+                </svg>
                 <span id="directApkName">Yue-1.0.5-arm64-v8a.apk</span>
               </a>
               <a class="btn btn-secondary" id="releaseNotesLink" href="https://github.com/doccosau/Yue-Browser/releases/tag/v1.0.5" target="_blank" rel="noopener">
                 <span data-i18n="dl_notes">Xem Release Notes</span>
               </a>
             </div>
-            <div class="sha-box">
-              <span class="sha-text" id="shaValue">SHA-256: ee55cc5c9e16e2f77b1fbe694c3c6e6d52c13ad6b5e4d7f0e9642a8768387cf1</span>
-              <button type="button" class="copy-btn" id="copyShaBtn" data-i18n="copy_sha">Sao chép</button>
+
+            <button type="button" class="verify-toggle" id="verifyToggleBtn" aria-expanded="false" aria-controls="verifyPanel">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l7 3v6c0 5-3.5 8-7 9-3.5-1-7-4-7-9V6l7-3z"/></svg>
+              <span data-i18n="verify_btn">Nâng cao: Kiểm tra toàn vẹn APK (SHA-256)</span>
+            </button>
+
+            <div id="verifyPanel" class="verify-panel" hidden>
+              <div class="sha-box">
+                <span class="sha-text" id="shaValue">SHA-256: ee55cc5c9e16e2f77b1fbe694c3c6e6d52c13ad6b5e4d7f0e9642a8768387cf1</span>
+                <button type="button" class="copy-btn" id="copyShaBtn" data-i18n="copy_sha">Sao chép</button>
+              </div>
+              <pre class="cmd-pre" id="verifyCmd">sha256sum Yue-1.0.5-arm64-v8a.apk</pre>
             </div>
           </div>
 
@@ -1278,7 +1758,7 @@
           <div class="faq-item">
             <button type="button" class="faq-btn" aria-expanded="true" aria-controls="faq1">
               <span data-i18n="q1_t">Tại sao Yue chỉ nặng ~5.8 MB mà vẫn có đầy đủ tính năng?</span>
-              <span class="faq-chev" aria-hidden="true">+</span>
+              <svg class="faq-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             </button>
             <div id="faq1" class="faq-panel" data-i18n="q1_d">
               Yue tận dụng nhân WebView tối ưu có sẵn trên Android kết hợp thư viện Rust gốc siêu gọn cho Adblock, giải mã QR và DoH/DoT, không đóng gói các SDK theo dõi hay thư viện thừa.
@@ -1287,7 +1767,7 @@
           <div class="faq-item">
             <button type="button" class="faq-btn" aria-expanded="false" aria-controls="faq2">
               <span data-i18n="q2_t">Cập nhật phiên bản mới như thế nào?</span>
-              <span class="faq-chev" aria-hidden="true">+</span>
+              <svg class="faq-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             </button>
             <div id="faq2" class="faq-panel" hidden data-i18n="q2_d">
               Bạn có thể kiểm tra và tải cập nhật OTA trực tiếp trong Cài đặt → Giới thiệu Yue. Mọi bản phát hành đều giữ nguyên một khóa ký duy nhất và đối chiếu SHA-256 từ GitHub Releases.
@@ -1296,7 +1776,7 @@
           <div class="faq-item">
             <button type="button" class="faq-btn" aria-expanded="false" aria-controls="faq3">
               <span data-i18n="q3_t">Yue có hỗ trợ Tablet và điện thoại màn hình gập không?</span>
-              <span class="faq-chev" aria-hidden="true">+</span>
+              <svg class="faq-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             </button>
             <div id="faq3" class="faq-panel" hidden data-i18n="q3_d">
               Có. Khi chiều rộng màn hình đạt từ 600dp trở lên, Yue tự động bật Thanh Tab ngang trên đỉnh, ưu tiên web bản Máy tính và hiển thị Cài đặt 2 cột song song; khi gập lại máy tự quay về giao diện điện thoại.
@@ -1305,7 +1785,7 @@
           <div class="faq-item">
             <button type="button" class="faq-btn" aria-expanded="false" aria-controls="faq4">
               <span data-i18n="q4_t">Mã nguồn và giấy phép sử dụng ra sao?</span>
-              <span class="faq-chev" aria-hidden="true">+</span>
+              <svg class="faq-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             </button>
             <div id="faq4" class="faq-panel" hidden data-i18n="q4_d">
               Yue Browser miễn phí 100% và công khai mã nguồn dưới giấy phép TP-NCCL-1.0 (Tịch Phong Non-Commercial Copyleft License): cho phép học tập, kiểm chứng và tùy biến phi thương mại kèm mở nguồn đầy đủ.
@@ -1341,23 +1821,39 @@
           theme_auto: 'Auto',
           theme_light: 'Light',
           theme_dark: 'Dark',
-          hero_kicker: 'v1.0.5 · 5.84 MB · Android 7.0+ (arm64-v8a)',
           hero_title_1: 'Yue Browser',
           hero_title_2: '(Moonlit)',
           hero_desc: 'Ultra-lightweight Android browser powered by a Rust core and Cổ Phong aesthetics. Built-in Adblock Shields, Secure DoH/DoT DNS, smooth background playback & PiP, and native Tablet & Foldable mode.',
           cta_download: 'Download APK v1.0.5 (5.84 MB)',
           cta_github: 'GitHub Source',
           meta_no_track: 'Zero Telemetry',
-          meta_rust: 'Rust Core 16 KB aligned',
+          meta_rust: '10 Automated Gates',
           meta_license: 'TP-NCCL-1.0 License',
+          scr_ntp: 'New Tab',
+          scr_tabs: 'Tabs',
+          scr_settings: 'Settings',
           preview_phone: 'Phone',
-          preview_tablet: 'Tablet / Foldable',
+          preview_tablet: 'Tablet',
           mock_new_tab: 'New tab',
           mock_omnibox: 'Search or enter web address',
           mock_add: 'Add',
           mock_shields: 'Adblock Shields',
           mock_blocked: '1,240 blocked',
           mock_dns: 'Secure DNS',
+          ts_normal: 'Tabs (2)',
+          ts_incog: 'Incognito',
+          ts_new: '+ New tab',
+          ms_title: 'Appearance & Layout',
+          ms_r1: 'Appearance',
+          ms_r2: 'Browsing',
+          ms_r3: 'Extensions',
+          ms_r4: 'Adblock Shields',
+          ms_r5: 'Secure DNS',
+          ms_r6: 'Media & PiP',
+          ms_s1: 'Tablet layout (>= 600dp)',
+          ms_s2: 'Auto Desktop site',
+          ms_s3: 'Block ads & trackers',
+          ms_s4: 'Background playback',
           stat_size: 'Release APK size (arm64-v8a)',
           stat_core: 'Native adblock & DNS engine',
           stat_themes: '6 layouts & 5 Cổ Phong accents',
@@ -1371,6 +1867,7 @@
           f2_d: 'Encrypted DoH/DoT queries via Cloudflare, Quad9, AdGuard, or custom resolvers. Incognito runs in a separate :incognito process.',
           f3_t: 'Background Play, PiP & Media Sniffer',
           f3_d: 'Keep YouTube playing with the screen off, enjoy stutter-free Picture-in-Picture, and detect HLS/video streams for quick saving.',
+          tag_dl: '4–8 Threads',
           f4_t: '4–8 Thread Background Downloader',
           f4_d: 'Accelerate downloads with multi-threaded background transfers, pause/resume support, file filters, and live notification progress.',
           f5_t: 'Extensions & Password Vault',
@@ -1379,20 +1876,43 @@
           f6_d: 'Automatically switches to top tab strip, Desktop site mode, and 2-pane Settings on screens >= 600dp. Pin sites to your Home screen.',
           lay_eyebrow: 'Visual customization',
           lay_title: '6 toolbar layouts tailored to every hand',
-          lay_sub: 'From Yue\'s signature floating dock to a desktop-class top tab strip when unfolded on tablets and foldables.',
+          lay_sub: 'Click any layout card below to preview it live on the phone mockup above.',
           l1_t: 'Yue UI', l1_d: 'Floating dock',
           l2_t: 'Compact Bottom', l2_d: 'Clean 1-row',
           l3_t: 'Top Address', l3_d: 'Classic bar',
           l4_t: 'Split Dual Bar', l4_d: 'Top + Bottom',
           l5_t: 'Dual Bottom', l5_d: '2-row reach',
           l6_t: 'Tab Strip', l6_d: 'Tablet ready',
+          shot_eyebrow: 'Real Screenshots',
+          shot_title: 'Actual captures from Yue Browser',
+          shot_sub: 'Captured directly from the official release build on a 1768×2208 foldable display.',
+          sh1_t: 'New Tab & Top Tab Strip',
+          sh1_d: 'Clean shortcut grid paired with the top navigation bar.',
+          sh2_t: 'Auto Desktop Mode',
+          sh2_d: 'Renders full desktop websites automatically on wide screens.',
+          sh3_t: '20-Tool Action Sheet',
+          sh3_d: 'Quick access to Shields, Bg Play, Translate, User-Agent & Extensions.',
+          sh4_t: '2-Pane Settings',
+          sh4_d: 'Master-Detail navigation rail with visual layout wireframes.',
           sec_eyebrow: 'Verified & Transparent',
           sec_title: 'Hardened architecture and verified OTA updates',
           sec_sub: 'Every release passes 10 automated verification gates: zero addJavascriptInterface, zero telemetry, pinned OTA signing, and SHA-256 checks.',
-          dl_badge: 'Latest Release · v1.0.5',
+          aud_t: 'Permissions Transparency & 4-NO Guarantee',
+          aud1_b: '0 Telemetry & 0 3rd-Party SDKs:',
+          aud1_d: 'No usage analytics, no ad SDKs, and no behavioral tracking.',
+          aud2_b: 'No unnecessary permissions:',
+          aud2_d: 'Never accesses contacts or SMS/calls; camera is only used when you open QR Scanner.',
+          aud3_b: '0 addJavascriptInterface:',
+          aud3_d: 'All WebView bridges use origin-checked WebMessageListener to minimize JS attack surface.',
+          aud4_b: 'Isolated :incognito process:',
+          aud4_d: 'Incognito runs in a dedicated OS process and wipes all memory/data when closed.',
+          cmp_t: 'Install Footprint Comparison',
+          cmp_sub: '~20x lighter than full-engine browsers—faster installs and lower memory overhead.',
+          cmp_other: 'Typical bundled-engine browser',
           dl_title: 'Download Yue Browser for Android',
           dl_desc: 'Supports Android 7.0 – 15 (arm64-v8a). Install the signed APK directly from GitHub Releases or update via in-app OTA.',
           dl_notes: 'Release Notes',
+          verify_btn: 'Advanced: Verify APK Integrity (SHA-256)',
           copy_sha: 'Copy',
           copied_sha: 'Copied',
           sp_pkg: 'Package ID',
@@ -1421,6 +1941,10 @@
       });
 
       var currentLang = 'vi';
+      var latestTag = 'v1.0.5';
+      var latestSizeMb = '5.84';
+      var latestSha = 'ee55cc5c9e16e2f77b1fbe694c3c6e6d52c13ad6b5e4d7f0e9642a8768387cf1';
+
       var langBtn = document.getElementById('langBtn');
       function applyLang(lang) {
         currentLang = lang;
@@ -1429,6 +1953,7 @@
           var k = el.getAttribute('data-i18n');
           el.textContent = (lang === 'en' && dict.en[k]) ? dict.en[k] : (viOrig[k] || el.textContent);
         });
+        syncReleaseLabels();
         updateThemeLabel();
       }
       langBtn.addEventListener('click', function () {
@@ -1438,7 +1963,6 @@
       // Theme toggle using <meta name="color-scheme">
       var metaScheme = document.querySelector('meta[name="color-scheme"]');
       var themeBtn = document.getElementById('themeBtn');
-      var themeIcon = document.getElementById('themeIcon');
       var themeLabel = document.getElementById('themeLabel');
 
       function systemPref() {
@@ -1449,7 +1973,6 @@
         var key = c === 'dark' ? 'theme_dark' : (c === 'light' ? 'theme_light' : 'theme_auto');
         themeLabel.setAttribute('data-i18n', key);
         themeLabel.textContent = (currentLang === 'en' && dict.en[key]) ? dict.en[key] : (viOrig[key] || key);
-        themeIcon.textContent = c === 'dark' ? '☾' : (c === 'light' ? '☀' : '◐');
       }
       themeBtn.addEventListener('click', function () {
         var cur = metaScheme.content === 'light' || metaScheme.content === 'dark' ? metaScheme.content : systemPref();
@@ -1465,20 +1988,45 @@
       });
       updateThemeLabel();
 
-      // Interactive Device Preview & Cổ Phong Accent Switcher
+      // Interactive Device Lab: Screen + Phone/Tablet + Preset + 5 Cổ Phong Accents
       var frame = document.getElementById('deviceFrame');
       var phoneBtn = document.getElementById('modePhoneBtn');
       var tabletBtn = document.getElementById('modeTabletBtn');
-      phoneBtn.addEventListener('click', function () {
-        frame.setAttribute('data-mode', 'phone');
-        phoneBtn.setAttribute('aria-pressed', 'true');
-        tabletBtn.setAttribute('aria-pressed', 'false');
+
+      function setDeviceMode(mode) {
+        frame.setAttribute('data-mode', mode);
+        phoneBtn.setAttribute('aria-pressed', mode === 'phone' ? 'true' : 'false');
+        tabletBtn.setAttribute('aria-pressed', mode === 'tablet' ? 'true' : 'false');
+      }
+      phoneBtn.addEventListener('click', function () { setDeviceMode('phone'); });
+      tabletBtn.addEventListener('click', function () { setDeviceMode('tablet'); });
+
+      document.querySelectorAll('.screen-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var scr = btn.getAttribute('data-screen');
+          frame.setAttribute('data-screen', scr);
+          document.querySelectorAll('.screen-btn').forEach(function (b) {
+            b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+          });
+        });
       });
-      tabletBtn.addEventListener('click', function () {
-        frame.setAttribute('data-mode', 'tablet');
-        tabletBtn.setAttribute('aria-pressed', 'true');
-        phoneBtn.setAttribute('aria-pressed', 'false');
+
+      document.querySelectorAll('[data-preset-btn]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var p = btn.getAttribute('data-preset-btn');
+          frame.setAttribute('data-screen', 'ntp');
+          document.querySelectorAll('.screen-btn').forEach(function (b) {
+            b.setAttribute('aria-pressed', b.getAttribute('data-screen') === 'ntp' ? 'true' : 'false');
+          });
+          setDeviceMode(p === '5' ? 'tablet' : 'phone');
+          frame.setAttribute('data-preset', p);
+          document.querySelectorAll('[data-preset-btn]').forEach(function (b) {
+            b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+          });
+          frame.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
       });
+
       document.querySelectorAll('.swatch').forEach(function (sw) {
         sw.addEventListener('click', function () {
           var acc = sw.getAttribute('data-acc');
@@ -1490,12 +2038,19 @@
         });
       });
 
-      // Copy SHA-256
+      // Verify panel & Copy SHA-256
+      var verifyBtn = document.getElementById('verifyToggleBtn');
+      var verifyPanel = document.getElementById('verifyPanel');
+      verifyBtn.addEventListener('click', function () {
+        var expanded = verifyBtn.getAttribute('aria-expanded') === 'true';
+        verifyBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+        verifyPanel.hidden = expanded;
+      });
+
       var copyBtn = document.getElementById('copyShaBtn');
       copyBtn.addEventListener('click', function () {
-        var hash = 'ee55cc5c9e16e2f77b1fbe694c3c6e6d52c13ad6b5e4d7f0e9642a8768387cf1';
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(hash).then(function () {
+          navigator.clipboard.writeText(latestSha).then(function () {
             copyBtn.textContent = currentLang === 'en' ? dict.en.copied_sha : 'Đã chép';
             setTimeout(function () {
               copyBtn.textContent = currentLang === 'en' ? dict.en.copy_sha : 'Sao chép';
@@ -1504,19 +2059,10 @@
         }
       });
 
-      // Close mobile popover when clicking an anchor link
-      var mobileNav = document.getElementById('mobileNav');
-      mobileNav.querySelectorAll('a').forEach(function (a) {
-        a.addEventListener('click', function () {
-          if (typeof mobileNav.hidePopover === 'function') mobileNav.hidePopover();
-        });
-      });
-
-      // FAQ disclosure toggles
+      // FAQ toggles
       document.querySelectorAll('.faq-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
-          var id = btn.getAttribute('aria-controls');
-          var panel = document.getElementById(id);
+          var panel = document.getElementById(btn.getAttribute('aria-controls'));
           if (!panel) return;
           var expanded = btn.getAttribute('aria-expanded') === 'true';
           btn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
@@ -1524,59 +2070,96 @@
         });
       });
 
-      // Live sync with GitHub Releases (fallback to static v1.0.5 if offline/rate-limited)
-      function applyReleaseData(tag, apkUrl, apkName, sizeMb, releaseUrl) {
-        if (!tag) return;
-        document.getElementById('heroKicker').textContent = tag + ' · ' + sizeMb + ' MB · Android 7.0+ (arm64-v8a)';
+      // Close mobile popover on anchor navigation
+      var mobileNav = document.getElementById('mobileNav');
+      mobileNav.querySelectorAll('a').forEach(function (a) {
+        a.addEventListener('click', function () {
+          if (typeof mobileNav.hidePopover === 'function') mobileNav.hidePopover();
+        });
+      });
+
+      // Live GitHub Repo Stars + Latest Release + SHA256SUMS sync
+      function syncReleaseLabels() {
+        document.getElementById('heroKicker').textContent = latestTag + ' · ' + latestSizeMb + ' MB · Android 7.0+ (arm64-v8a)';
         document.getElementById('heroDownloadText').textContent =
-          (currentLang === 'en' ? 'Download APK ' : 'Tải APK ') + tag + ' (' + sizeMb + ' MB)';
+          (currentLang === 'en' ? 'Download APK ' : 'Tải APK ') + latestTag + ' (' + latestSizeMb + ' MB)';
         document.getElementById('dlBadge').textContent =
-          (currentLang === 'en' ? 'Latest Release · ' : 'Phiên bản mới nhất · ') + tag;
-        document.getElementById('specVersion').textContent = tag;
-        document.getElementById('specSize').textContent = sizeMb + ' MB';
-        if (apkUrl) document.getElementById('directApkLink').href = apkUrl;
-        if (apkName) document.getElementById('directApkName').textContent = apkName;
-        if (releaseUrl) {
-          document.getElementById('heroDownloadLink').href = releaseUrl;
-          document.getElementById('releaseNotesLink').href = releaseUrl;
+          (currentLang === 'en' ? 'Latest Release · ' : 'Phiên bản mới nhất · ') + latestTag;
+        document.getElementById('specVersion').textContent = latestTag;
+        document.getElementById('specSize').textContent = latestSizeMb + ' MB';
+        document.getElementById('metricSize').textContent = latestSizeMb + ' MB';
+        document.getElementById('cmpYueSize').textContent = latestSizeMb + ' MB';
+        document.getElementById('shaValue').textContent = 'SHA-256: ' + latestSha;
+      }
+
+      function applyReleasePayload(p) {
+        if (!p || !p.tag) return;
+        latestTag = p.tag;
+        latestSizeMb = p.sizeMb || latestSizeMb;
+        if (p.sha) latestSha = p.sha;
+        if (p.apkUrl) {
+          document.getElementById('heroDownloadLink').href = p.apkUrl;
+          document.getElementById('directApkLink').href = p.apkUrl;
         }
+        if (p.apkName) {
+          document.getElementById('directApkName').textContent = p.apkName;
+          document.getElementById('verifyCmd').textContent = 'sha256sum ' + p.apkName;
+        }
+        if (p.releaseUrl) document.getElementById('releaseNotesLink').href = p.releaseUrl;
+        if (p.stars) document.getElementById('ghStarsBadge').textContent = '· ★ ' + p.stars;
+        syncReleaseLabels();
       }
 
       try {
-        var cacheKey = 'yue_latest_release_v1';
+        var cacheKey = 'yue_release_overhaul_v1';
         var cachedRaw = sessionStorage.getItem(cacheKey);
         var cached = cachedRaw ? JSON.parse(cachedRaw) : null;
         if (cached && (Date.now() - cached.ts) < 600000) {
-          applyReleaseData(cached.tag, cached.apkUrl, cached.apkName, cached.sizeMb, cached.releaseUrl);
+          applyReleasePayload(cached);
         } else if (window.fetch) {
-          fetch('https://api.github.com/repos/doccosau/Yue-Browser/releases/latest', {
-            headers: { Accept: 'application/vnd.github+json' }
-          })
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (data) {
-              if (!data || !data.tag_name) return;
-              var assets = data.assets || [];
-              var apk = null;
-              for (var i = 0; i < assets.length; i++) {
-                if (assets[i].name && assets[i].name.endsWith('.apk')) {
-                  apk = assets[i];
-                  break;
-                }
-              }
-              if (!apk) return;
-              var sizeMb = (apk.size / (1024 * 1024)).toFixed(2);
-              var payload = {
-                ts: Date.now(),
-                tag: data.tag_name,
-                apkUrl: apk.browser_download_url,
-                apkName: apk.name,
-                sizeMb: sizeMb,
-                releaseUrl: data.html_url
-              };
+          Promise.all([
+            fetch('https://api.github.com/repos/doccosau/Yue-Browser/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })
+              .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }),
+            fetch('https://api.github.com/repos/doccosau/Yue-Browser', { headers: { Accept: 'application/vnd.github+json' } })
+              .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+          ]).then(function (pair) {
+            var rel = pair[0];
+            var repo = pair[1];
+            if (!rel || !rel.tag_name) return;
+            var assets = rel.assets || [];
+            var apk = null;
+            var shaAsset = null;
+            for (var i = 0; i < assets.length; i++) {
+              var nm = assets[i].name || '';
+              if (!apk && nm.endsWith('.apk')) apk = assets[i];
+              if (!shaAsset && nm === 'SHA256SUMS.txt') shaAsset = assets[i];
+            }
+            if (!apk) return;
+            var payload = {
+              ts: Date.now(),
+              tag: rel.tag_name,
+              apkUrl: apk.browser_download_url,
+              apkName: apk.name,
+              sizeMb: (apk.size / (1024 * 1024)).toFixed(2),
+              releaseUrl: rel.html_url,
+              stars: repo && typeof repo.stargazers_count === 'number' ? repo.stargazers_count : null,
+              sha: null
+            };
+            if (shaAsset && shaAsset.browser_download_url) {
+              fetch(shaAsset.browser_download_url).then(function (r) { return r.ok ? r.text() : ''; }).then(function (txt) {
+                var m = txt && txt.match(/([a-f0-9]{64})/i);
+                if (m) payload.sha = m[1].toLowerCase();
+                try { sessionStorage.setItem(cacheKey, JSON.stringify(payload)); } catch (_) {}
+                applyReleasePayload(payload);
+              }).catch(function () {
+                try { sessionStorage.setItem(cacheKey, JSON.stringify(payload)); } catch (_) {}
+                applyReleasePayload(payload);
+              });
+            } else {
               try { sessionStorage.setItem(cacheKey, JSON.stringify(payload)); } catch (_) {}
-              applyReleaseData(payload.tag, payload.apkUrl, payload.apkName, payload.sizeMb, payload.releaseUrl);
-            })
-            .catch(function () {});
+              applyReleasePayload(payload);
+            }
+          });
         }
       } catch (_) {}
     })();
