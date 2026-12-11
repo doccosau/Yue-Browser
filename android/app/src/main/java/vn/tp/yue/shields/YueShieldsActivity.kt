@@ -58,44 +58,39 @@ class YueShieldsActivity : Activity() {
         }
         WindowInsetsControllerCompat.applySystemInsets(root, applyTop = true, applyBottom = true)
 
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(canvasBg)
-            setPadding(YueTheme.dp(this@YueShieldsActivity, 8f), YueTheme.dp(this@YueShieldsActivity, 8f),
-                YueTheme.dp(this@YueShieldsActivity, 14f), YueTheme.dp(this@YueShieldsActivity, 8f))
-        }
-        val backBtn = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(this@YueShieldsActivity, YueIcons.BACK, palette.textPrimary, 20f))
-            background = YueTheme.ripple(this@YueShieldsActivity, 0, 22f, palette.isDark)
-            layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueShieldsActivity, 44f), YueTheme.dp(this@YueShieldsActivity, 44f))
-            setOnClickListener { finish() }
-        }
-        topBar.addView(backBtn)
-        topBar.addView(YueTheme.text(this, getString(R.string.shields), 18f, palette.textPrimary, medium = true).apply {
-            setPadding(YueTheme.dp(this@YueShieldsActivity, 8f), 0, 0, 0)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        topBar.addView(YueTheme.text(this, getString(R.string.shields_update_now), 12.5f, palette.accent, medium = true).apply {
+        val syncPill = YueTheme.text(this, getString(R.string.shields_update_now), 12.5f, palette.accent, medium = true).apply {
             background = YueTheme.ripple(this@YueShieldsActivity, palette.accentSoft, 16f, palette.isDark)
-            setPadding(YueTheme.dp(this@YueShieldsActivity, 12f), YueTheme.dp(this@YueShieldsActivity, 7f),
-                YueTheme.dp(this@YueShieldsActivity, 12f), YueTheme.dp(this@YueShieldsActivity, 7f))
+            setPadding(YueTheme.dp(this@YueShieldsActivity, 12f), YueTheme.dp(this@YueShieldsActivity, 8f),
+                YueTheme.dp(this@YueShieldsActivity, 12f), YueTheme.dp(this@YueShieldsActivity, 8f))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             setOnClickListener { triggerSyncNow() }
-        })
-        root.addView(topBar)
-        root.addView(View(this).apply {
-            setBackgroundColor(palette.divider)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        })
+        }
+        root.addView(YueTheme.buildPageHeader(this, palette, getString(R.string.shields), { finish() }, listOf(syncPill)))
 
         bodyCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val p = YueTheme.dp(this@YueShieldsActivity, 16f)
-            setPadding(p, p, p, p)
+            val hPad = YueTheme.dp(this@YueShieldsActivity, 16f)
+            setPadding(hPad, YueTheme.dp(this@YueShieldsActivity, 4f), hPad, YueTheme.dp(this@YueShieldsActivity, 24f))
         }
-        root.addView(ScrollView(this).apply { addView(bodyCol) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(YueTheme.createScrollView(this, bodyCol), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         renderBody()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val live = YueTheme.resolve(this, false)
+        if (live != palette) {
+            recreate()
+            return
+        }
+        YueTheme.applySystemBars(this, palette)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val live = YueTheme.resolve(this, false, newConfig.uiMode)
+        if (live != palette) recreate()
     }
 
     private fun renderBody() {
@@ -142,12 +137,14 @@ class YueShieldsActivity : Activity() {
         val togglesCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = YueTheme.rounded(YueTheme.settingsCard(palette), 20f, this@YueShieldsActivity)
+            clipToOutline = true
             setPadding(YueTheme.dp(this@YueShieldsActivity, 16f), YueTheme.dp(this@YueShieldsActivity, 4f),
                 YueTheme.dp(this@YueShieldsActivity, 16f), YueTheme.dp(this@YueShieldsActivity, 4f))
         }
         addToggleTo(togglesCard, getString(R.string.shields), YuePrefsClient.getBool(this, YuePrefsClient.KEY_SHIELDS_ENABLED, true)) {
             YuePrefsClient.putBool(this, YuePrefsClient.KEY_SHIELDS_ENABLED, it)
             ShieldsManager.invalidateCaches(this)
+            YuePrefsClient.bumpShieldsGeneration(this)
         }
         addToggleTo(togglesCard, getString(R.string.shields_aggressive), YuePrefsClient.getBool(this, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, false)) { checked ->
             YuePrefsClient.putBool(this, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, checked)
@@ -198,9 +195,10 @@ class YueShieldsActivity : Activity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = YueTheme.rounded(YueTheme.settingsCard(palette), 16f, this@YueShieldsActivity)
-                setPadding(YueTheme.dp(this@YueShieldsActivity, 12f), YueTheme.dp(this@YueShieldsActivity, 10f),
-                    YueTheme.dp(this@YueShieldsActivity, 10f), YueTheme.dp(this@YueShieldsActivity, 10f))
+                background = YueTheme.rounded(YueTheme.settingsCard(palette), 20f, this@YueShieldsActivity)
+                clipToOutline = true
+                setPadding(YueTheme.dp(this@YueShieldsActivity, 14f), YueTheme.dp(this@YueShieldsActivity, 11f),
+                    YueTheme.dp(this@YueShieldsActivity, 12f), YueTheme.dp(this@YueShieldsActivity, 11f))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = YueTheme.dp(this@YueShieldsActivity, 8f)
                 }
@@ -218,18 +216,24 @@ class YueShieldsActivity : Activity() {
             if (!sub.builtin) {
                 row.addView(ImageView(this).apply {
                     scaleType = ImageView.ScaleType.CENTER
+                    contentDescription = getString(R.string.delete)
                     setImageDrawable(YueIcons.stroke(this@YueShieldsActivity, YueIcons.TRASH, palette.danger, 18f))
-                    layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueShieldsActivity, 36f), YueTheme.dp(this@YueShieldsActivity, 36f))
+                    background = YueTheme.ripple(this@YueShieldsActivity, android.graphics.Color.TRANSPARENT, 22f, palette.isDark)
+                    layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueShieldsActivity, 44f), YueTheme.dp(this@YueShieldsActivity, 44f))
                     setOnClickListener {
                         YuePrefsClient.deleteSubscription(this@YueShieldsActivity, sub.id)
+                        ShieldsManager.deleteSubscriptionFile(this@YueShieldsActivity, sub.id)
+                        scope.launch(Dispatchers.IO) { ShieldsManager.rebuildFromAllSourcesSync(this@YueShieldsActivity) }
                         renderBody()
                     }
                 })
             }
             row.addView(Switch(this).apply {
                 isChecked = sub.enabled
+                YueTheme.tintSwitch(this, palette)
                 setOnCheckedChangeListener { _, checked ->
                     YuePrefsClient.toggleSubscription(this@YueShieldsActivity, sub.id, checked)
+                    scope.launch(Dispatchers.IO) { ShieldsManager.rebuildFromAllSourcesSync(this@YueShieldsActivity) }
                 }
             })
             bodyCol.addView(row)
@@ -248,14 +252,15 @@ class YueShieldsActivity : Activity() {
         rulesHeader.addView(smallChip(getString(R.string.shields_export_txt)) { exportTxtViaSaf() })
         bodyCol.addView(rulesHeader)
 
-        val rulesEt = EditText(this).apply {
-            setText(ShieldsManager.readCustomRules(this@YueShieldsActivity))
-            hint = "||ads.example.com^\nexample.com##.popup-banner"
-            setTextColor(palette.textPrimary)
-            setHintTextColor(palette.textSecondary)
-            background = YueTheme.rounded(palette.surface, 12f, this@YueShieldsActivity, palette.divider, 1f)
-            setPadding(YueTheme.dp(this@YueShieldsActivity, 12f), YueTheme.dp(this@YueShieldsActivity, 10f),
-                YueTheme.dp(this@YueShieldsActivity, 12f), YueTheme.dp(this@YueShieldsActivity, 10f))
+        val rulesEt = YueDialogs.styledEditText(
+            ctx = this,
+            palette = palette,
+            hint = "||ads.example.com^\nexample.com##.popup-banner",
+            initialValue = ShieldsManager.readCustomRules(this),
+            singleLine = false,
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        ).apply {
+            background = YueTheme.rounded(YueTheme.settingsCard(palette), 14f, this@YueShieldsActivity, palette.divider, 1f)
             minLines = 5
             gravity = Gravity.TOP or Gravity.START
             textSize = 12.5f
@@ -296,16 +301,21 @@ class YueShieldsActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
             })
         }
+        lateinit var sw: Switch
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = YueTheme.ripple(this@YueShieldsActivity, android.graphics.Color.TRANSPARENT, 14f, palette.isDark)
             setPadding(0, YueTheme.dp(this@YueShieldsActivity, 10f), 0, YueTheme.dp(this@YueShieldsActivity, 10f))
             addView(YueTheme.text(this@YueShieldsActivity, title, 14.5f, palette.textPrimary, medium = true),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Switch(this@YueShieldsActivity).apply {
+            sw = Switch(this@YueShieldsActivity).apply {
                 isChecked = checked
+                YueTheme.tintSwitch(this, palette)
                 setOnCheckedChangeListener { _, isChecked -> onChanged(isChecked) }
-            })
+            }
+            addView(sw)
+            setOnClickListener { sw.toggle() }
         }
         card.addView(row)
     }
@@ -328,6 +338,8 @@ class YueShieldsActivity : Activity() {
                 YuePrefsClient.upsertSubscription(this, n.ifBlank { YueNative.nativeExtractHost(u) }, u, true)
                 renderBody()
                 triggerSyncNow()
+            } else {
+                Toast.makeText(this, getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
             }
         }
     }

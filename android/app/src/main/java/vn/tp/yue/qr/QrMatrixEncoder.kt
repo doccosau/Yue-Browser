@@ -13,7 +13,6 @@ import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import vn.tp.yue.R
 import vn.tp.yue.ui.YueTheme
 import java.io.File
@@ -115,7 +114,12 @@ object QrMatrixEncoder {
         var payload = text.toByteArray(Charsets.UTF_8)
         val maxCap = VERSIONS.last().maxBytePayload
         if (payload.size > maxCap) {
-            payload = payload.copyOf(maxCap)
+            var end = maxCap
+            // Step back across UTF-8 continuation bytes (10xxxxxx) so multi-byte characters stay valid
+            while (end > 0 && (payload[end].toInt() and 0xC0) == 0x80) {
+                end--
+            }
+            payload = payload.copyOf(end)
         }
         val spec = VERSIONS.first { payload.size <= it.maxBytePayload }
         val bitBuf = ArrayList<Int>(spec.totalDataCodewords * 8)
@@ -403,7 +407,7 @@ object QrMatrixEncoder {
     fun renderBitmap(text: String, sizePx: Int = 720, darkColor: Int = Color.BLACK, lightColor: Int = Color.WHITE): Bitmap {
         val grid = encode(text)
         val n = grid.size
-        val quiet = 3
+        val quiet = 4
         val totalModules = n + quiet * 2
         val scale = maxOf(2, sizePx / totalModules)
         val imgSize = totalModules * scale
@@ -462,45 +466,71 @@ object QrMatrixEncoder {
     }
 
     private fun saveQrPng(ctx: Context, bmp: Bitmap) {
-        val filename = "yue_qr_${System.currentTimeMillis()}.png"
-        val ok = runCatching {
-            if (Build.VERSION.SDK_INT >= 29) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Yue")
+        val appCtx = ctx.applicationContext
+        val copy = bmp.copy(Bitmap.Config.ARGB_8888, false)
+        Thread {
+            val filename = "yue_qr_${System.currentTimeMillis()}.png"
+            val ok = runCatching {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Yue")
+                    }
+                    val uri = appCtx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                        ?: return@runCatching false
+                    val out = appCtx.contentResolver.openOutputStream(uri) ?: run {
+                        runCatching { appCtx.contentResolver.delete(uri, null, null) }
+                        return@runCatching false
+                    }
+                    out.use { copy.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    true
+                } else {
+                    @Suppress("DEPRECATION")
+                    val pubDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Yue")
+                    val targetDir = if (pubDir.exists() || pubDir.mkdirs()) pubDir else File(appCtx.filesDir, "downloads").apply { mkdirs() }
+                    val f = File(targetDir, filename)
+                    FileOutputStream(f).use { copy.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    true
                 }
-                val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@runCatching false
-                ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-                true
-            } else {
-                val dir = File(ctx.filesDir, "downloads").apply { mkdirs() }
-                val f = File(dir, filename)
-                FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
-                true
+            }.getOrDefault(false)
+            copy.recycle()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                Toast.makeText(
+                    appCtx,
+                    appCtx.getString(if (ok) R.string.saved_image_ok else R.string.export_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
-        }.getOrDefault(false)
-        Toast.makeText(
-            ctx,
-            ctx.getString(if (ok) R.string.saved_image_ok else R.string.export_failed),
-            Toast.LENGTH_SHORT
-        ).show()
+        }.start()
     }
 
     private fun shareQrPng(ctx: Context, bmp: Bitmap, title: String) {
-        val dir = File(ctx.filesDir, "downloads").apply { mkdirs() }
-        val f = File(dir, "yue_qr_share.png")
-        FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
-        val uri: Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.downloadsprovider", f)
-        val share = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            if (title.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, title)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        ctx.startActivity(Intent.createChooser(share, ctx.getString(R.string.share_link)))
+        val appCtx = ctx.applicationContext
+        val copy = bmp.copy(Bitmap.Config.ARGB_8888, false)
+        Thread {
+            val uri = runCatching {
+                val dir = File(appCtx.filesDir, "downloads").apply { mkdirs() }
+                val f = File(dir, "yue_qr_share.png")
+                FileOutputStream(f).use { copy.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                vn.tp.yue.downloads.YueDownloadsFileProvider.uriForFile(appCtx, f)
+            }.getOrNull()
+            copy.recycle()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (uri == null) {
+                    Toast.makeText(appCtx, appCtx.getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    if (title.isNotEmpty()) putExtra(Intent.EXTRA_SUBJECT, title)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching {
+                    ctx.startActivity(Intent.createChooser(share, ctx.getString(R.string.share_link)))
+                }
+            }
+        }.start()
     }
 }

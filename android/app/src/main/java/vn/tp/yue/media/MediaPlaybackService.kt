@@ -28,6 +28,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 import vn.tp.yue.R
 import vn.tp.yue.core.YueBrowserActivity
+import vn.tp.yue.core.YueIncognitoActivity
 import vn.tp.yue.ui.YueIcons
 
 /**
@@ -54,14 +55,33 @@ class MediaPlaybackService : Service() {
     private var cachedArtworkUrl: String = ""
     private var cachedArtworkBitmap: Bitmap? = null
     private var isPlaying: Boolean = false
+    private var currentIsIncognito: Boolean = false
     private var durationMs: Long = 0L
     private var positionMs: Long = 0L
+    private var stoppingNow: Boolean = false
 
     private val noisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY == intent?.action) {
-                commandListener?.invoke("PAUSE", 0)
+                dispatchMediaCommand("PAUSE", 0)
             }
+        }
+    }
+
+    private fun dispatchMediaCommand(cmd: String, arg: Int) {
+        if (!currentIsIncognito) {
+            commandListener?.invoke(cmd, arg)
+        }
+        try {
+            sendBroadcast(
+                Intent(ACTION_REMOTE_MEDIA_CMD).apply {
+                    setPackage(packageName)
+                    putExtra(EXTRA_CMD, cmd)
+                    putExtra(EXTRA_ARG, arg)
+                    putExtra(EXTRA_TARGET_INCOGNITO, currentIsIncognito)
+                }
+            )
+        } catch (_: RuntimeException) {
         }
     }
 
@@ -77,15 +97,19 @@ class MediaPlaybackService : Service() {
                 MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
         )
         session.setCallback(object : MediaSession.Callback() {
-            override fun onPlay() { commandListener?.invoke("PLAY", 0) }
-            override fun onPause() { commandListener?.invoke("PAUSE", 0) }
-            override fun onSkipToNext() { commandListener?.invoke("NEXT", 0) }
-            override fun onSkipToPrevious() { commandListener?.invoke("PREV", 0) }
-            override fun onFastForward() { commandListener?.invoke("SEEK_BY", 10) }
-            override fun onRewind() { commandListener?.invoke("SEEK_BY", -10) }
-            override fun onSeekTo(pos: Long) { commandListener?.invoke("SEEK_TO", (pos / 1000L).toInt()) }
+            override fun onPlay() { dispatchMediaCommand("PLAY", 0) }
+            override fun onPause() { dispatchMediaCommand("PAUSE", 0) }
+            override fun onSkipToNext() { dispatchMediaCommand("NEXT", 0) }
+            override fun onSkipToPrevious() { dispatchMediaCommand("PREV", 0) }
+            override fun onFastForward() { dispatchMediaCommand("SEEK_BY", 10) }
+            override fun onRewind() { dispatchMediaCommand("SEEK_BY", -10) }
+            override fun onSeekTo(pos: Long) { dispatchMediaCommand("SEEK_TO", (pos / 1000L).toInt()) }
             override fun onStop() {
-                commandListener?.invoke("PAUSE", 0)
+                stoppingNow = true
+                isPlaying = false
+                unregisterNoisyReceiver()
+                releaseWakeLock()
+                dispatchMediaCommand("STOP_SESSION", 0)
                 stopForegroundCompat()
                 stopSelf()
             }
@@ -103,20 +127,38 @@ class MediaPlaybackService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_UPDATE -> {
-                currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
-                currentArtist = intent.getStringExtra(EXTRA_ARTIST) ?: ""
-                currentSiteHost = intent.getStringExtra(EXTRA_SITE_HOST) ?: ""
-                val newArtUrl = intent.getStringExtra(EXTRA_ARTWORK_URL) ?: ""
-                if (newArtUrl != currentArtworkUrl) {
-                    currentArtworkUrl = newArtUrl
-                    if (newArtUrl.isBlank()) {
-                        cachedArtworkUrl = ""
-                        cachedArtworkBitmap = null
-                    } else if (newArtUrl != cachedArtworkUrl) {
-                        fetchArtworkAsync(newArtUrl)
+                val incomingPlaying = intent.getBooleanExtra(EXTRA_PLAYING, true)
+                if (stoppingNow && !incomingPlaying) return START_NOT_STICKY
+                stoppingNow = false
+                val incog = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
+                val targetClsChanged = (incog != currentIsIncognito)
+                currentIsIncognito = incog
+                if (incog) {
+                    currentTitle = getString(R.string.media_incognito_title)
+                    currentArtist = getString(R.string.media_incognito_sub)
+                    currentSiteHost = ""
+                    currentArtworkUrl = ""
+                    cachedArtworkUrl = ""
+                    cachedArtworkBitmap = null
+                } else {
+                    currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
+                    currentArtist = intent.getStringExtra(EXTRA_ARTIST) ?: ""
+                    currentSiteHost = intent.getStringExtra(EXTRA_SITE_HOST) ?: ""
+                    val newArtUrl = intent.getStringExtra(EXTRA_ARTWORK_URL) ?: ""
+                    if (newArtUrl != currentArtworkUrl) {
+                        currentArtworkUrl = newArtUrl
+                        if (newArtUrl.isBlank()) {
+                            cachedArtworkUrl = ""
+                            cachedArtworkBitmap = null
+                        } else if (newArtUrl != cachedArtworkUrl) {
+                            fetchArtworkAsync(newArtUrl)
+                        }
                     }
                 }
-                isPlaying = intent.getBooleanExtra(EXTRA_PLAYING, true)
+                if (targetClsChanged) {
+                    mediaSession?.setSessionActivity(buildResumePendingIntent())
+                }
+                isPlaying = incomingPlaying
                 durationMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L)
                 positionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L)
 
@@ -125,18 +167,33 @@ class MediaPlaybackService : Service() {
                     registerNoisyReceiver()
                     acquireWakeLock()
                 } else {
+                    unregisterNoisyReceiver()
                     releaseWakeLock()
                     scheduleIdleStop()
                 }
                 mediaSession?.isActive = true
                 updateMediaSessionState()
-                promoteForeground(buildNotification())
+                val notif = buildNotification()
+                if (isPlaying) {
+                    promoteForeground(notif)
+                } else {
+                    stopForegroundCompat(removeNotification = false)
+                    try {
+                        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                        nm.notify(NOTIF_ID, notif)
+                    } catch (_: RuntimeException) {
+                    }
+                }
             }
-            ACTION_CMD_PLAY_PAUSE -> commandListener?.invoke("TOGGLE", 0)
-            ACTION_CMD_PREV -> commandListener?.invoke("SEEK_BY", -10)
-            ACTION_CMD_NEXT -> commandListener?.invoke("SEEK_BY", 10)
+            ACTION_CMD_PLAY_PAUSE -> dispatchMediaCommand("TOGGLE", 0)
+            ACTION_CMD_PREV -> dispatchMediaCommand("SEEK_BY", -10)
+            ACTION_CMD_NEXT -> dispatchMediaCommand("SEEK_BY", 10)
             ACTION_CMD_STOP -> {
-                commandListener?.invoke("PAUSE", 0)
+                stoppingNow = true
+                isPlaying = false
+                unregisterNoisyReceiver()
+                releaseWakeLock()
+                dispatchMediaCommand("STOP_SESSION", 0)
                 stopForegroundCompat()
                 stopSelf()
             }
@@ -161,12 +218,12 @@ class MediaPlaybackService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun stopForegroundCompat() {
+    private fun stopForegroundCompat(removeNotification: Boolean = true) {
         try {
             if (Build.VERSION.SDK_INT >= 24) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
             } else {
-                stopForeground(true)
+                stopForeground(removeNotification)
             }
         } catch (_: RuntimeException) {
         }
@@ -271,7 +328,8 @@ class MediaPlaybackService : Service() {
     }
 
     private fun buildResumePendingIntent(): PendingIntent {
-        val openIntent = Intent(this, YueBrowserActivity::class.java).apply {
+        val targetCls = if (currentIsIncognito) YueIncognitoActivity::class.java else YueBrowserActivity::class.java
+        val openIntent = Intent(this, targetCls).apply {
             action = ACTION_RESUME_FROM_MEDIA
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -279,7 +337,7 @@ class MediaPlaybackService : Service() {
         }
         return PendingIntent.getActivity(
             this,
-            100,
+            if (currentIsIncognito) 101 else 100,
             openIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -321,13 +379,13 @@ class MediaPlaybackService : Service() {
             .setContentIntent(contentPi)
             .setOngoing(isPlaying)
             .setOnlyAlertOnce(true)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(if (currentIsIncognito) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
             .setStyle(style)
             .addAction(Notification.Action.Builder(rewIcon, "-10s", svcPi(ACTION_CMD_PREV, 101)).build())
-            .addAction(Notification.Action.Builder(toggleIcon, if (isPlaying) "Pause" else "Play", svcPi(ACTION_CMD_PLAY_PAUSE, 102)).build())
+            .addAction(Notification.Action.Builder(toggleIcon, getString(if (isPlaying) R.string.media_action_pause else R.string.media_action_play), svcPi(ACTION_CMD_PLAY_PAUSE, 102)).build())
             .addAction(Notification.Action.Builder(fwdIcon, "+10s", svcPi(ACTION_CMD_NEXT, 103)).build())
-            .addAction(Notification.Action.Builder(closeIcon, "Stop", svcPi(ACTION_CMD_STOP, 104)).build())
-        if (currentSiteHost.isNotBlank()) {
+            .addAction(Notification.Action.Builder(closeIcon, getString(R.string.media_action_stop), svcPi(ACTION_CMD_STOP, 104)).build())
+        if (!currentIsIncognito && currentSiteHost.isNotBlank()) {
             builderBuilt.setSubText(currentSiteHost)
         }
         if (largeArt != null) {
@@ -401,6 +459,8 @@ class MediaPlaybackService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        localSessionActive = false
+        lastPushKey = ""
         cancelIdleStop()
         artworkExecutor.shutdownNow()
         cachedArtworkBitmap = null
@@ -424,6 +484,7 @@ class MediaPlaybackService : Service() {
         const val ACTION_CMD_NEXT = "vn.tp.yue.media.NEXT"
         const val ACTION_CMD_STOP = "vn.tp.yue.media.STOP"
         const val ACTION_RESUME_FROM_MEDIA = "vn.tp.yue.media.RESUME_FROM_NOTIFICATION"
+        const val ACTION_REMOTE_MEDIA_CMD = "vn.tp.yue.media.REMOTE_CMD"
 
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
@@ -432,10 +493,20 @@ class MediaPlaybackService : Service() {
         const val EXTRA_PLAYING = "playing"
         const val EXTRA_DURATION_MS = "duration_ms"
         const val EXTRA_POSITION_MS = "position_ms"
+        const val EXTRA_IS_INCOGNITO = "is_incognito"
+        const val EXTRA_CMD = "cmd"
+        const val EXTRA_ARG = "arg"
+        const val EXTRA_TARGET_INCOGNITO = "target_incognito"
 
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        @Volatile
+        var localSessionActive: Boolean = false
+            private set
+
+        fun isSessionActiveInProcess(): Boolean = isRunning || localSessionActive
 
         @Volatile
         private var lastPushKey: String = ""
@@ -453,16 +524,21 @@ class MediaPlaybackService : Service() {
             artworkUrl: String,
             playing: Boolean,
             durationMs: Long,
-            positionMs: Long
+            positionMs: Long,
+            isIncognito: Boolean = false,
+            forcePositionPush: Boolean = false
         ) {
+            val activeNow = isSessionActiveInProcess()
             // Never launch a brand-new ForegroundService just to announce "paused"!
-            if (!playing && !isRunning) return
+            if (!playing && !activeNow) return
             // Deduplicate rapid play+playing updates so Android NotificationService NEVER sheds notifications!
             val now = System.currentTimeMillis()
-            val key = "$title|$artist|$siteHost|$artworkUrl|$playing"
-            if (isRunning && key == lastPushKey && (now - lastPushMs) < 2_500L) return
+            val posBucket = if (durationMs > 0L) positionMs / 3_000L else 0L
+            val key = "$title|$artist|$siteHost|$artworkUrl|$playing|$isIncognito|$posBucket"
+            if (!forcePositionPush && activeNow && key == lastPushKey && (now - lastPushMs) < 2_500L) return
             lastPushKey = key
             lastPushMs = now
+            localSessionActive = true
             val appCtx = ctx.applicationContext
             val i = Intent(appCtx, MediaPlaybackService::class.java).apply {
                 action = ACTION_UPDATE
@@ -473,6 +549,7 @@ class MediaPlaybackService : Service() {
                 putExtra(EXTRA_PLAYING, playing)
                 putExtra(EXTRA_DURATION_MS, durationMs)
                 putExtra(EXTRA_POSITION_MS, positionMs)
+                putExtra(EXTRA_IS_INCOGNITO, isIncognito)
             }
             try {
                 if (isRunning) {
@@ -486,8 +563,15 @@ class MediaPlaybackService : Service() {
             }
         }
 
+        fun markLocalStopped() {
+            localSessionActive = false
+            lastPushKey = ""
+        }
+
         fun stopCleanly(ctx: Context) {
             isRunning = false
+            localSessionActive = false
+            lastPushKey = ""
             try {
                 ctx.applicationContext.stopService(Intent(ctx.applicationContext, MediaPlaybackService::class.java))
             } catch (_: RuntimeException) {

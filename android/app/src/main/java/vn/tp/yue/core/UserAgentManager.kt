@@ -24,6 +24,12 @@ object UserAgentManager {
     @Volatile
     private var cachedCleanMobileUa: String? = null
 
+    @Volatile
+    var incognitoPreset: String? = null
+
+    @Volatile
+    var incognitoCustomUa: String? = null
+
     fun cleanMobileUserAgent(ctx: Context): String {
         cachedCleanMobileUa?.let { return it }
         val raw = try {
@@ -64,9 +70,17 @@ object UserAgentManager {
                 return resolvePresetOrLiteral(ctx, siteUa)
             }
         }
-        val globalPreset = YuePrefsClient.getString(ctx, YuePrefsClient.KEY_UA_PRESET, PRESET_DEFAULT)
+        val globalPreset = if (vn.tp.yue.YueApp.isIncognitoProcess && !incognitoPreset.isNullOrEmpty()) {
+            incognitoPreset!!
+        } else {
+            YuePrefsClient.getString(ctx, YuePrefsClient.KEY_UA_PRESET, PRESET_DEFAULT)
+        }
         if (globalPreset == PRESET_CUSTOM) {
-            val custom = YuePrefsClient.getString(ctx, YuePrefsClient.KEY_UA_CUSTOM, "").trim()
+            val custom = if (vn.tp.yue.YueApp.isIncognitoProcess && !incognitoCustomUa.isNullOrEmpty()) {
+                incognitoCustomUa!!.trim()
+            } else {
+                YuePrefsClient.getString(ctx, YuePrefsClient.KEY_UA_CUSTOM, "").trim()
+            }
             if (custom.isNotEmpty()) return custom
         }
         return resolvePresetOrLiteral(ctx, globalPreset)

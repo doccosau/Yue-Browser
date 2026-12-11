@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -150,8 +152,10 @@
             android:process=":incognito"
             android:exported="false"
             android:launchMode="singleTask"
-            android:excludeFromRecents="true"
+            android:taskAffinity="vn.tp.yue.incognito"
+            android:alwaysRetainTaskState="true"
             android:supportsPictureInPicture="true"
+            android:theme="@style/YueIncognitoTheme"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
@@ -182,14 +186,14 @@
         <activity
             android:name=".ui.YueVoiceSearchActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/YueTranslucentTheme"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
 
         <activity
             android:name=".qr.YueQrScannerActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:theme="@style/YueFullscreenMediaTheme"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
 
         <activity
@@ -222,6 +226,18 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
 
         <activity
+            android:name=".userscripts.YueExtensionsStoreActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
+
+        <activity
+            android:name=".userscripts.YueExtensionDetailActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection|fontScale|density|mcc|mnc|navigation" />
+
+        <activity
             android:name=".ui.YuePasswordsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
@@ -232,13 +248,22 @@
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:supportsPictureInPicture="true"
-            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:theme="@style/YueFullscreenMediaTheme"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
 
         <service
             android:name=".media.MediaPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".downloads.YueDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".downloads.DownloadActionReceiver"
+            android:exported="false" />
 
         <service
             android:name=".dns.YueDnsVpnService"

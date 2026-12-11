@@ -1273,6 +1273,8 @@ dependencies = [
  "jni",
  "libc",
  "once_cell",
+ "psl",
+ "regex",
  "rqrr",
  "rustls",
  "socket2",

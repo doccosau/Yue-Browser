@@ -17,7 +17,6 @@ import android.provider.MediaStore
 import android.view.PixelCopy
 import android.webkit.WebView
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -45,42 +44,89 @@ object YuePageExporter {
         pm.print(jobName, adapter, PrintAttributes.Builder().build())
     }
 
-    fun saveOfflineMht(activity: Activity, webView: WebView, title: String) {
-        val safeName = sanitizeFilename(title.ifBlank { "Yue_Offline" }) + ".mht"
-        val tmpFile = File(activity.cacheDir, safeName)
+    fun saveOfflineMht(
+        activity: Activity,
+        webView: WebView,
+        title: String,
+        pageUrl: String = "",
+        incognito: Boolean = false,
+        scope: CoroutineScope? = null
+    ) {
+        val baseStem = sanitizeFilename(title.ifBlank { "Yue_Offline" })
+        val tmpName = "${baseStem}_${System.currentTimeMillis() % 100000}.mht"
+        val tmpFile = File(activity.cacheDir, tmpName)
         webView.saveWebArchive(tmpFile.absolutePath, false) { savedPath ->
             if (savedPath.isNullOrEmpty() || !File(savedPath).exists()) {
                 Toast.makeText(activity, activity.getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
                 return@saveWebArchive
             }
-            val ok = runCatching {
-                val src = File(savedPath)
-                if (Build.VERSION.SDK_INT >= 29) {
-                    val cv = ContentValues().apply {
-                        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                        put(MediaStore.Downloads.MIME_TYPE, "multipart/related")
-                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Yue")
-                    }
-                    val uri = activity.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
-                        ?: return@runCatching false
-                    activity.contentResolver.openOutputStream(uri)?.use { out ->
-                        FileInputStream(src).use { it.copyTo(out) }
-                    }
-                    src.delete()
-                    true
-                } else {
-                    val dir = File(activity.filesDir, "downloads").apply { mkdirs() }
-                    val dst = File(dir, safeName)
-                    src.copyTo(dst, overwrite = true)
-                    src.delete()
-                    true
+            val worker: suspend () -> Pair<android.net.Uri?, String>? = {
+                withContext(Dispatchers.IO) {
+                    val src = File(savedPath)
+                    val exported = runCatching {
+                        vn.tp.yue.downloads.DownloadCoordinator.exportCompletedPartFile(
+                            activity,
+                            src,
+                            "$baseStem.mht",
+                            "multipart/related"
+                        )
+                    }.getOrNull()
+                    runCatching { src.delete() }
+                    if (exported != null) {
+                        if (!incognito) {
+                            val id = vn.tp.yue.downloads.DownloadCoordinator.nextTaskId()
+                            vn.tp.yue.data.YuePrefsClient.upsertDownload(
+                                activity.applicationContext,
+                                vn.tp.yue.data.YuePrefsClient.DownloadRecord(
+                                    externalId = id,
+                                    filename = exported.third,
+                                    url = pageUrl.ifBlank { exported.third },
+                                    localUri = exported.first.toString(),
+                                    mimeType = "multipart/related",
+                                    totalBytes = exported.second,
+                                    downloadedBytes = exported.second,
+                                    status = vn.tp.yue.downloads.DownloadCoordinator.STATUS_COMPLETED,
+                                    isHls = false,
+                                    refererUrl = pageUrl,
+                                    partPath = ""
+                                )
+                            )
+                        }
+                        exported.first to exported.third
+                    } else null
                 }
-            }.getOrDefault(false)
-            Toast.makeText(
-                activity,
-                activity.getString(if (ok) R.string.saved_mht_ok else R.string.export_failed),
-                Toast.LENGTH_SHORT
-            ).show()
+            }
+            if (scope != null) {
+                scope.launch {
+                    val res = worker()
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(
+                            activity,
+                            activity.getString(if (res != null) R.string.saved_mht_ok else R.string.export_failed),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } else {
+                Thread {
+                    val src = File(savedPath)
+                    val ok = runCatching {
+                        vn.tp.yue.downloads.DownloadCoordinator.exportCompletedPartFile(
+                            activity.applicationContext, src, "$baseStem.mht", "multipart/related"
+                        ) != null
+                    }.getOrDefault(false)
+                    runCatching { src.delete() }
+                    activity.runOnUiThread {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            Toast.makeText(
+                                activity,
+                                activity.getString(if (ok) R.string.saved_mht_ok else R.string.export_failed),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }.start()
+            }
         }
     }
 
@@ -89,10 +135,17 @@ object YuePageExporter {
         webView: WebView,
         title: String,
         fullPage: Boolean,
-        scope: CoroutineScope
+        scope: CoroutineScope,
+        onToggleFloatingChrome: (hide: Boolean) -> Unit = {}
     ) {
         scope.launch {
-            val bmp = if (fullPage) captureLongBitmap(activity, webView) else captureViewport(activity, webView)
+            val bmp = try {
+                onToggleFloatingChrome(true)
+                delay(40L)
+                if (fullPage) captureLongBitmap(webView) else captureViewport(activity, webView)
+            } finally {
+                onToggleFloatingChrome(false)
+            }
             if (bmp == null) {
                 Toast.makeText(activity, activity.getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
                 return@launch
@@ -145,22 +198,24 @@ object YuePageExporter {
         }.getOrNull()
     }
 
-    private suspend fun captureLongBitmap(activity: Activity, webView: WebView): Bitmap? {
+    private suspend fun captureLongBitmap(webView: WebView): Bitmap? {
         val w = webView.width
         val h = webView.height
         if (w <= 0 || h <= 0) return null
         val origY = webView.scrollY
-        val totalHeight = (webView.contentHeight * activity.resources.displayMetrics.density).toInt()
+        @Suppress("DEPRECATION")
+        val scale = webView.scale.takeIf { it > 0.05f } ?: webView.resources.displayMetrics.density
+        val totalHeight = (webView.contentHeight * scale).toInt()
             .coerceIn(h, h * 6) // hard 6-screen OOM safety cap
         val stitched = runCatching { Bitmap.createBitmap(w, totalHeight, Bitmap.Config.ARGB_8888) }.getOrNull()
-            ?: return captureViewport(activity, webView)
+            ?: return captureViewport(webView.context as Activity, webView)
         val canvas = Canvas(stitched)
         var y = 0
         while (y < totalHeight) {
             val targetY = minOf(y, totalHeight - h)
             webView.scrollTo(webView.scrollX, targetY)
             delay(130L)
-            val frame = captureViewport(activity, webView) ?: break
+            val frame = captureViewport(webView.context as Activity, webView) ?: break
             val srcTop = (y - targetY).coerceIn(0, h)
             val copyH = minOf(h - srcTop, totalHeight - y)
             if (copyH > 0) {
@@ -198,7 +253,7 @@ object YuePageExporter {
                 val dir = File(ctx.filesDir, "downloads").apply { mkdirs() }
                 val f = File(dir, fileName)
                 FileOutputStream(f).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 95, out) }
-                FileProvider.getUriForFile(ctx, "${ctx.packageName}.downloadsprovider", f)
+                vn.tp.yue.downloads.YueDownloadsFileProvider.uriForFile(ctx, f)
             }
         }.getOrNull()
     }

@@ -19,13 +19,19 @@ static CUSTOM_ENGINE: Lazy<ArcSwap<Engine>> = Lazy::new(|| {
     ArcSwap::from_pointee(eng)
 });
 
+static SUB_ENGINE: Lazy<ArcSwap<Engine>> = Lazy::new(|| {
+    let mut eng = Engine::default();
+    scriptlets::install_all_resources(&mut eng);
+    ArcSwap::from_pointee(eng)
+});
+
 /// Compile ABP/uBO/Hosts filter text into a fresh adblock-rust Engine and swap atomically (lock-free).
 pub fn compile_and_load_rules(rules_text: &str) -> usize {
     compile_and_load_filter_sets(rules_text, "")
 }
 
 /// Compile separated trusted (official Brave / uAssets / bundled) and untrusted (3rd-party URL)
-/// filter lists into ONE Engine while enforcing `PermissionMask` isolation on `trusted-*` scriptlets.
+/// downloaded subscriptions into SUB_ENGINE while preserving bundled `ENGINE` (`shields.dat`) intact.
 pub fn compile_and_load_filter_sets(trusted_text: &str, untrusted_text: &str) -> usize {
     let valid_lines = count_valid_rules(trusted_text) + count_valid_rules(untrusted_text);
     let mut filter_set = FilterSet::new(false);
@@ -43,7 +49,7 @@ pub fn compile_and_load_filter_sets(trusted_text: &str, untrusted_text: &str) ->
     }
     let mut engine = Engine::new_with_filter_set(filter_set);
     scriptlets::install_all_resources(&mut engine);
-    ENGINE.store(Arc::new(engine));
+    SUB_ENGINE.store(Arc::new(engine));
     valid_lines
 }
 
@@ -96,9 +102,9 @@ pub fn count_valid_rules(rules_text: &str) -> usize {
         .count()
 }
 
-/// Check a network request against Brave's adblock-rust Engine (custom user rules + main filter lists).
+/// Check a network request against Brave's adblock-rust Engine (custom user rules -> subscriptions -> main snapshot).
 /// Returns:
-/// - `""` if allowed (or explicitly whitelisted by a custom `@@` exception rule)
+/// - `""` if allowed (or explicitly whitelisted by an `@@` exception rule)
 /// - `"BLOCK"` if blocked with empty response
 /// - `"REDIRECT\t<data_uri>"` if matched a `$redirect=` surrogate
 pub fn check_request(url: &str, source_url: &str, request_type: &str) -> String {
@@ -113,6 +119,18 @@ pub fn check_request(url: &str, source_url: &str, request_type: &str) -> String 
     }
     if custom_res.matched() {
         if let Some(redirect) = custom_res.redirect {
+            return format!("REDIRECT\t{redirect}");
+        }
+        return "BLOCK".to_string();
+    }
+
+    let sub_guard = SUB_ENGINE.load();
+    let sub_res = sub_guard.check_network_request(&req);
+    if sub_res.exception.is_some() {
+        return String::new();
+    }
+    if sub_res.matched() {
+        if let Some(redirect) = sub_res.redirect {
             return format!("REDIRECT\t{redirect}");
         }
         return "BLOCK".to_string();
@@ -149,27 +167,40 @@ fn is_safe_css_selector(sel: &str) -> bool {
         && !s.contains("</style")
 }
 
-/// Return domain-specific cosmetic CSS rules for the given page URL (main lists + user custom rules).
+/// Return domain-specific cosmetic CSS rules for the given page URL (main lists + subscriptions + custom rules),
+/// applying `#@#` cosmetic exceptions across engines.
 pub fn get_cosmetic_css(page_url: &str) -> String {
     let guard = ENGINE.load();
     let res = guard.url_cosmetic_resources(page_url);
+    let sub_guard = SUB_ENGINE.load();
+    let sub_res = sub_guard.url_cosmetic_resources(page_url);
     let custom_guard = CUSTOM_ENGINE.load();
     let custom_res = custom_guard.url_cosmetic_resources(page_url);
-    build_css_from_sets(&res.hide_selectors, &custom_res.hide_selectors)
+    build_css_from_resources(&res, &sub_res, &custom_res)
 }
 
-fn build_css_from_sets(
-    main_set: &std::collections::HashSet<String>,
-    custom_set: &std::collections::HashSet<String>,
+fn build_css_from_resources(
+    main_res: &adblock::cosmetic_filter_cache::UrlSpecificResources,
+    sub_res: &adblock::cosmetic_filter_cache::UrlSpecificResources,
+    custom_res: &adblock::cosmetic_filter_cache::UrlSpecificResources,
 ) -> String {
-    let total = main_set.len() + custom_set.len();
+    let total = main_res.hide_selectors.len() + sub_res.hide_selectors.len() + custom_res.hide_selectors.len();
     if total == 0 {
         return String::new();
     }
     let mut css = String::with_capacity(total * 32);
     let mut batch: Vec<&str> = Vec::with_capacity(32);
-    for sel in main_set.iter().chain(custom_set.iter()) {
-        if is_safe_css_selector(sel) {
+    for sel in main_res
+        .hide_selectors
+        .iter()
+        .chain(sub_res.hide_selectors.iter())
+        .chain(custom_res.hide_selectors.iter())
+    {
+        if !custom_res.exceptions.contains(sel)
+            && !sub_res.exceptions.contains(sel)
+            && !main_res.exceptions.contains(sel)
+            && is_safe_css_selector(sel)
+        {
             batch.push(sel.as_str());
             if batch.len() >= 32 {
                 css.push_str(&batch.join(","));
@@ -189,9 +220,11 @@ fn build_css_from_sets(
 pub fn get_cosmetic_scriptlets(page_url: &str) -> String {
     let guard = ENGINE.load();
     let res = guard.url_cosmetic_resources(page_url);
+    let sub_guard = SUB_ENGINE.load();
+    let sub_res = sub_guard.url_cosmetic_resources(page_url);
     let custom_guard = CUSTOM_ENGINE.load();
     let custom_res = custom_guard.url_cosmetic_resources(page_url);
-    merge_scriptlets(&res.injected_script, &custom_res.injected_script)
+    merge_scriptlets(&merge_scriptlets(&res.injected_script, &sub_res.injected_script), &custom_res.injected_script)
 }
 
 fn merge_scriptlets(main_js: &str, custom_js: &str) -> String {
@@ -228,16 +261,33 @@ fn push_json_str(out: &mut String, s: &str) {
 pub fn get_cosmetic_bundle_json(page_url: &str) -> String {
     let guard = ENGINE.load();
     let res = guard.url_cosmetic_resources(page_url);
+    let sub_guard = SUB_ENGINE.load();
+    let sub_res = sub_guard.url_cosmetic_resources(page_url);
     let custom_guard = CUSTOM_ENGINE.load();
     let custom_res = custom_guard.url_cosmetic_resources(page_url);
 
-    let css = build_css_from_sets(&res.hide_selectors, &custom_res.hide_selectors);
-    let js = merge_scriptlets(&res.injected_script, &custom_res.injected_script);
+    let css = build_css_from_resources(&res, &sub_res, &custom_res);
+    let js = merge_scriptlets(
+        &merge_scriptlets(&res.injected_script, &sub_res.injected_script),
+        &custom_res.injected_script,
+    );
+
+    let is_excepted = |item: &str| {
+        res.exceptions.iter()
+            .chain(sub_res.exceptions.iter())
+            .chain(custom_res.exceptions.iter())
+            .any(|ex| item.contains(&format!("\"{ex}\"")))
+    };
 
     let mut proc_items: Vec<&str> = Vec::new();
-    for p in res.procedural_actions.iter().chain(custom_res.procedural_actions.iter()) {
+    for p in res
+        .procedural_actions
+        .iter()
+        .chain(sub_res.procedural_actions.iter())
+        .chain(custom_res.procedural_actions.iter())
+    {
         let trimmed = p.trim();
-        if trimmed.starts_with('{') && trimmed.ends_with('}') {
+        if trimmed.starts_with('{') && trimmed.ends_with('}') && !is_excepted(trimmed) {
             proc_items.push(trimmed);
         }
     }
@@ -348,5 +398,25 @@ evil.example##+js(aopr, adsEnabled)
         let untrusted_js = get_cosmetic_scriptlets("https://evil.example/");
         assert!(!untrusted_js.contains("yueTrustedRpfr"), "security breach: untrusted list ran trusted-rpfr!");
         assert!(untrusted_js.contains("yueAopr"), "standard scriptlet should work");
+    }
+
+    #[test]
+    fn cross_engine_cosmetic_exceptions_suppress_css_and_procedural() {
+        let _lock = TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let main = "\
+example.org##.ad-box
+example.org##.sponsored:has-text(Ad)
+example.org##.promo:has-text(Sponsor)
+example.org#@#.promo:has-text(Sponsor)
+";
+        let sub = "\
+sub.example.org##.sub-banner
+";
+        compile_and_load_filter_sets(main, sub);
+        compile_and_load_custom_rules("example.org#@#.ad-box\nexample.org#@#.sponsored\n");
+        let bundle = get_cosmetic_bundle_json("https://example.org/post");
+        assert!(!bundle.contains(".ad-box"), "custom #@# must suppress main CSS: {bundle}");
+        assert!(!bundle.contains(".sponsored"), "custom selector #@# must suppress main procedural: {bundle}");
+        assert!(!bundle.contains(".promo"), "native procedural #@# must suppress procedural: {bundle}");
     }
 }

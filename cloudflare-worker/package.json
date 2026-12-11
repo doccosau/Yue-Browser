@@ -1,0 +1,11 @@
+{
+  "name": "yue-hub-worker",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Isolated Cloudflare Worker for Yue Browser (Auto-synced Userscript Catalog, OTA Proxy, Health)",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
+  }
+}

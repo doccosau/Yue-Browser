@@ -1,6 +1,6 @@
 # Yue Browser (`vn.tp.yue`) — by Tịch Phong
 
-> Trình duyệt Android siêu nhẹ (**~5.1 MB** `arm64-v8a`), tốc độ cao, phát video chạy nền & PiP mượt mà, tùy biến tinh gọn đa phong cách, kết hợp mỹ cảm cổ phong **Nguyệt (Trăng) × Hệ sinh thái Tịch Phong**.
+> Trình duyệt Android siêu nhẹ (**~5.8 MB** `arm64-v8a`), tốc độ cao, tải xuống đa luồng trong nền, phát video chạy nền & PiP mượt mà, tùy biến tinh gọn đa phong cách, kết hợp mỹ cảm cổ phong **Nguyệt (Trăng) × Hệ sinh thái Tịch Phong**.
 
 [![GitHub Releases](https://img.shields.io/github/v/release/doccosau/Yue-Browser?display_name=tag&style=flat-square)](https://github.com/doccosau/Yue-Browser/releases)
 [![Android MinSDK](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--35)-0F766E?style=flat-square)](https://github.com/doccosau/Yue-Browser)
@@ -11,9 +11,9 @@
 
 ## Tính năng nổi bật
 
-- **Siêu nhẹ & không phình to:** Dung lượng `arm64-v8a` chỉ **~5.1 MB** (giới hạn kiến trúc `<= 6.00 MB`), toàn bộ biểu tượng và minh họa vẽ bằng **SVG thuần** (0 emoji, 0 Compose/Material/Firebase/Play Services), hỗ trợ căn lề trang **16 KB ELF** chuẩn Android 15+.
+- **Siêu nhẹ & không phình to:** Dung lượng `arm64-v8a` chỉ **~5.8 MB** (giới hạn kiến trúc `<= 6.00 MB`), toàn bộ biểu tượng và minh họa vẽ bằng **SVG thuần** (0 emoji, 0 Compose/Material/Firebase/Play Services), hỗ trợ căn lề trang **16 KB ELF** chuẩn Android 15+.
 - **Giao diện Yue UI, Đồng bộ màu trang web & Trình chuyển Tab đa chế độ:**
-  - 6 bố cục (*Yue UI* mặc định thanh nổi tối giản, *Via Cổ điển*, *Chrome Hiện đại*, *Brave Gọn nhanh*, *Firefox Tinh gọn*, *Vivaldi Tab Strip*), 6 bảng màu (*Theo hệ thống Sáng/Tối chuẩn Android, Sáng, Tối, AMOLED, Nguyệt Bạch, Mặc Lam*) và 5 màu nhấn cổ phong (*Thiên Thanh, Thanh Lam, Chu Sa, Phỉ Thúy, Tử Đằng*).
+  - 6 bố cục (*Yue UI Thanh nổi*, *Thanh đáy gọn*, *Thanh trên chuẩn*, *Hai tầng đối xứng*, *Cụm kép dưới đáy*, *Thanh tab ngang*), 3 chế độ menu công cụ cân đối 20 nút, 6 bảng màu (*Theo hệ thống, Sáng, Tối, AMOLED, Nguyệt Bạch, Mặc Lam*) và 5 màu nhấn cổ phong (*Thiên Thanh, Thanh Lam, Chu Sa, Phỉ Thúy, Tử Đằng*).
   - **Đồng bộ màu giao diện theo từng tab trang web** (tự thích ứng thanh trạng thái, điều hướng và thanh công cụ theo `theme-color` / nền đầu trang).
   - **Trình chuyển Tab 4 chế độ** (*Lưới 2 cột, Thẻ xếp dọc, Thẻ xếp ngang* có thu phóng phối cảnh & vuốt lên đóng tab, *Danh sách thu gọn*) cùng **hộp thoại SVG thống nhất** thay thế hoàn toàn popup hệ thống cũ.
 - **Khiên chặn quảng cáo chuẩn Brave (`adblock-rust` + `ArcSwap`):**
@@ -25,7 +25,7 @@
   - Hỗ trợ **PiP** cả toàn màn hình lẫn video nhúng với nút **Nghe nhạc nền (Headphones)** ngay trong cửa sổ nổi PiP.
   - Hiển thị **ảnh bìa (Artwork)** trên màn hình khóa & thanh thông báo, giữ đúng địa chỉ nguồn trang (ví dụ **`nhacquan.io.vn`** dù phát qua nguồn YouTube nhúng), và chạm thông báo quay lại đúng tab đang phát mà không tải lại trang.
 - **DNS Bảo mật (DoH/DoT Dual-Stack IPv4 + IPv6):** Split-tunnel VPN nội bộ viết bằng Rust (`rustls`) hỗ trợ Cloudflare, Google, AdGuard DNS, Quad9, OpenDNS, CleanBrowsing hoặc máy chủ DoH tùy chỉnh; tự phản hồi `TCP RST|ACK` cổng DoT (853) tránh lỗi *DNS riêng tư không có kết nối mạng*, phát hiện xung đột Private DNS máy và ngắt/bật kết nối tức thì ngay trên công tắc ứng dụng.
-- **Bắt link đa phương tiện & Trình tải HLS AES-128:** Bắt video/HLS/DASH, âm thanh, ảnh theo từng tab; tải và giải mã HLS streaming sang `.mp4` ngay trong thư viện Rust.
+- **Trình tải xuống đa luồng trong nền & Bắt media:** Tải đa luồng tăng tốc (1 / 4 / 8 luồng), chạy nền kèm thông báo tiến trình, hỗ trợ tạm dừng/tiếp tục/lọc tệp; bắt video/HLS/DASH, âm thanh, ảnh theo từng tab và giải mã HLS AES-128 sang `.mp4` ngay trong thư viện Rust.
 - **Công cụ thiết thực cho người dùng Việt & Quốc tế:**
   - **Dịch trang tức thì** ngay trên giao diện trang (chuyển đổi 1 chạm giữa Bản dịch và Bản gốc cho 10 ngôn ngữ).
   - **Quét mã QR siêu nhẹ** (`Camera2` + Rust `rqrr`, hỗ trợ đèn pin, quét ảnh từ thư viện, ảnh cắt sát viền và mã QR nền tối).
@@ -34,7 +34,7 @@
   - **Quản lý Dấu trang & Lịch sử toàn màn hình**, **Tab Ẩn danh cô lập tiến trình riêng (`:incognito`)** với `FLAG_SECURE`, và **Song ngữ Việt / Anh**.
   - **Chế độ Đọc sách (Reader Mode)** trích xuất bài viết sạch sẽ với 3 nền (*Giấy sáng, Vàng dịu, Ban đêm*) và phóng to/thu nhỏ chữ tức thì.
   - **Xuất & Chia sẻ toàn diện:** Sao chép liên kết sạch 1 chạm (tại thanh địa chỉ, Site Info, Menu nhanh), **tạo & chia sẻ Mã QR ngoại tuyến**, in/lưu **PDF**, lưu trang **ngoại tuyến (.mht)**, chụp ảnh màn hình / **chụp cuộn toàn trang**, thu phóng cỡ chữ `50%–200%`.
-  - **Tiện ích mở rộng (`.user.js`):** Cài 1 chạm từ liên kết hoặc nhập tệp, trình soạn thảo & chạy ở `document-start`/`document-end` với nhân khớp URL trong Rust.
+  - **Tiện ích mở rộng & Kho tiện ích di động (`.user.js`):** Duyệt và cài đặt trực tiếp các tiện ích tối ưu cho di động qua Kho tiện ích tích hợp, xem trang Chi tiết kèm nút dịch theo yêu cầu, quản lý quyền/tệp phụ trợ (`@require`/`@resource`/`GM_*`) và thực thi `document-start` vượt CSP với nhân khớp URL trong Rust.
   - **Quyền từng trang web & Sửa Cookie:** Chặn kịch bản, chặn cửa sổ bật lên, ghi nhớ chế độ máy tính, quyền vị trí và xem/sửa/xóa Cookie trực tiếp, kèm **Bảng kiểm tra trang (Web Inspector)** và **Cử chỉ vuốt video toàn màn hình** (độ sáng, âm lượng, tua).
   - **Kho mật khẩu mã hóa phần cứng (`AndroidKeyStore AES-256-GCM`) & Sao lưu toàn bộ:** Bảo vệ bằng khóa màn hình trước khi xem/sao chép; xuất/khôi phục toàn bộ cài đặt, dấu trang và xuất/nhập dấu trang chuẩn `.html` tương thích Chrome/Firefox/Via.
 
@@ -74,7 +74,7 @@ yue-browser/
 │   └── url_engine.rs                # Chuẩn hóa URL WHATWG, dọn tham số theo dõi, kiểm tra SSRF
 └── android/app/src/main/java/vn/tp/yue/
     ├── core/                        # YueBrowserActivity, YuePageExporter, TabManager, ExternalAppLauncher
-    ├── data/                        # YueDbHelper (v3), YueDataProvider, YueBackupManager, YuePasswordVault
+    ├── data/                        # YueDbHelper (v6), YueDataProvider, YueBackupManager, YuePasswordVault
     ├── dns/                         # YueDnsVpnService, YueSecureDnsActivity
     ├── downloads/                   # DownloadCoordinator, YueDownloadsActivity, YueDownloadsFileProvider
     ├── ecosystem/                   # YueEcosystemPage, EcosystemOtaChecker, YueDonatePage, VietQrGenerator
@@ -82,7 +82,7 @@ yue-browser/
     ├── ota/                         # YueOtaUpdater (GitHub Releases OTA)
     ├── qr/                          # YueQrScannerActivity, QrMatrixEncoder
     ├── shields/                     # ShieldsManager, YueShieldsActivity, ElementBlocker
-    ├── userscripts/                 # YueUserscriptEngine, YueUserscriptsActivity
+    ├── userscripts/                 # YueUserscriptEngine, YueUserscriptsActivity, YueExtensionsStoreActivity, YueExtensionDetailActivity, UserscriptAssetStore
     └── ui/                          # YueTheme, YueDialogs, YueTabSwitcherView, YueAboutPage, YueReaderActivity, YueSettingsActivity
 ```
 
@@ -117,7 +117,7 @@ python3 -B scripts/verify_yue_apk.py
 
 ### Phát hành phiên bản mới (Build trực tiếp trên máy & Upload GitHub Release)
 
-1. Cập nhật số phiên bản trong tệp `VERSION` (ví dụ `1.0.1`) rồi build + kiểm định + đóng gói thư mục `dist/`:
+1. Cập nhật số phiên bản trong tệp `VERSION` (ví dụ `1.0.2`) rồi build + kiểm định + đóng gói thư mục `dist/`:
    ```bash
    cd android && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleRelease --no-daemon
    cd .. && python3 -B scripts/verify_yue_apk.py
@@ -126,11 +126,11 @@ python3 -B scripts/verify_yue_apk.py
    cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk "dist/Yue-${VER}-arm64-v8a.apk"
    (cd dist && sha256sum "Yue-${VER}-arm64-v8a.apk" > SHA256SUMS.txt)
    ```
-2. Commit thay đổi và đẩy tag `v1.0.1` lên GitHub:
+2. Commit thay đổi và đẩy tag `v1.0.2` lên GitHub:
    ```bash
    git add -A
-   git commit -m "Release v1.0.1"
-   git tag -a v1.0.1 -m "Release v1.0.1"
+   git commit -m "Release v1.0.2"
+   git tag -a v1.0.2 -m "Release v1.0.2"
    git push origin main --tags
    ```
 3. Mở trang **Releases** trên GitHub cho tag vừa tạo và đính kèm 2 tệp `dist/Yue-<VER>-arm64-v8a.apk` và `dist/SHA256SUMS.txt` để người dùng Yue nhận OTA trực tiếp trong ứng dụng.
@@ -139,6 +139,24 @@ python3 -B scripts/verify_yue_apk.py
 
 ---
 
+## Nhật ký thay đổi — `v1.0.2`
+
+- **Trình tải xuống đa luồng trong nền:** Tải song song 4–8 luồng, tạm dừng/tiếp tục/lọc tệp và hiển thị tiến trình đầy đủ trên thanh thông báo.
+- **Hệ sinh thái Tiện ích mở rộng hoàn chỉnh:** Bổ sung Kho tiện ích di động, trang Chi tiết tiện ích kèm nút dịch theo yêu cầu, hỗ trợ `GM_*`/`@require`/`@resource` và thực thi `document-start` xuyên CSP.
+- **Kho mật khẩu & Tự động điền:** Mã hóa phần cứng `AndroidKeyStore AES-256-GCM`, nhập từ Chrome/Edge/Firefox/Bitwarden/KeePass, hỗ trợ dịch vụ tự động điền bên thứ 3.
+- **Tinh chỉnh UI & Trải nghiệm duyệt web:** Cân đối lại 6 bố cục trình duyệt, 3 chế độ menu công cụ 20 nút, Trình chuyển Tab trực quan, tự ẩn thanh công cụ mượt hơn trên trang cuộn nội bộ và mở liên kết liền mạch.
+- **Chính sách mã nguồn mở:** Áp dụng giấy phép `TP-NCCL-1.0` kèm `THIRD_PARTY_NOTICES.md`.
+
+---
+
 ## Giấy phép & Phát triển
 
-Phát triển bởi **Tịch Phong** · Kho mã nguồn chính thức: [github.com/doccosau/Yue-Browser](https://github.com/doccosau/Yue-Browser)
+Yue Browser được phát hành miễn phí bởi **Tịch Phong (DCS)** dưới giấy phép **[Tịch Phong Non-Commercial Copyleft License 1.0 (TP-NCCL-1.0)](LICENSE)**:
+
+- **Được phép**: Sử dụng miễn phí bản chính thức, kiểm chứng/học tập mã nguồn, và sửa đổi cho mục đích **phi thương mại**.
+- **Bắt buộc mở nguồn (Copyleft)**: Mọi bản sửa đổi/fork khi công bố **phải mở toàn bộ mã nguồn** theo cùng giấy phép `TP-NCCL-1.0` và ghi công **Tịch Phong (DCS)**.
+- **Nghiêm cấm**: Bán lại, chèn quảng cáo/SDK kiếm tiền, đóng nguồn bản clone, hoặc dùng tên **Yue Browser / Tịch Phong / DCS**, logo, `vn.tp.yue` và worker backend riêng (`*.tichphong.workers.dev`) cho sản phẩm bên thứ ba.
+
+Chi tiết ghi công thư viện mã nguồn mở và bộ lọc cộng đồng xem tại [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Kho mã nguồn chính thức: [github.com/doccosau/Yue-Browser](https://github.com/doccosau/Yue-Browser)

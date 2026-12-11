@@ -8,12 +8,15 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Toast
 import vn.tp.yue.R
 import vn.tp.yue.core.WindowInsetsControllerCompat
 import vn.tp.yue.nativecore.YueNative
+import vn.tp.yue.ui.YueDialogs
 import vn.tp.yue.ui.YueIcons
 import vn.tp.yue.ui.YueIllustrations
 import vn.tp.yue.ui.YueTheme
@@ -40,61 +43,14 @@ object YueMediaSnifferSheet {
         callbacks: Callbacks
     ) {
         if (act.isFinishing || act.isDestroyed) return
-        val dialog = Dialog(act)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        val outer = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            val m = YueTheme.dp(act, 10f)
-            setPadding(m, 0, m, m)
-        }
-        val root = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL
-            background = YueTheme.rounded(
-                YueTheme.settingsCard(palette),
-                24f,
-                act,
-                if (palette.isDark) palette.divider else 0,
-                if (palette.isDark) 0.8f else 0f
-            )
-            elevation = YueTheme.dpF(act, 10f)
-            setPadding(0, YueTheme.dp(act, 10f), 0, YueTheme.dp(act, 14f))
-        }
-        root.addView(View(act).apply {
-            background = YueTheme.rounded(palette.divider, 3f, act)
-            layoutParams = LinearLayout.LayoutParams(YueTheme.dp(act, 36f), YueTheme.dp(act, 4f)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = YueTheme.dp(act, 10f)
-            }
-        })
-        outer.addView(root)
-        WindowInsetsControllerCompat.applySystemInsets(outer, applyTop = false, applyBottom = true)
-
-        // Header
-        val header = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(YueTheme.dp(act, 16f), 0, YueTheme.dp(act, 12f), YueTheme.dp(act, 8f))
-        }
-        header.addView(
-            YueTheme.text(act, act.getString(R.string.media_sniffer), 16f, palette.textPrimary, medium = true),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        header.addView(YueTheme.text(act, act.getString(R.string.media_clear), 12.5f, palette.danger, medium = true).apply {
-            setPadding(YueTheme.dp(act, 10f), YueTheme.dp(act, 6f), YueTheme.dp(act, 10f), YueTheme.dp(act, 6f))
-            setOnClickListener {
-                callbacks.onClearAll()
-                dialog.dismiss()
-            }
-        })
-        root.addView(header)
-
-        // Filter chips
+        val bodyCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         val tabRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(YueTheme.dp(act, 12f), 0, YueTheme.dp(act, 12f), YueTheme.dp(act, 10f))
+            setPadding(0, 0, 0, YueTheme.dp(act, 10f))
         }
         val listCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         var activeFilter = 0
+        var dialogRef: Dialog? = null
 
         val filters = listOf(
             0 to act.getString(R.string.media_tab_all),
@@ -130,35 +86,67 @@ object YueMediaSnifferSheet {
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(act, 92f)))
                 listCol.addView(YueTheme.text(act, act.getString(R.string.media_sniffer_empty), 13.5f, palette.textSecondary).apply {
                     gravity = Gravity.CENTER
-                    setPadding(YueTheme.dp(act, 20f), YueTheme.dp(act, 8f), YueTheme.dp(act, 20f), YueTheme.dp(act, 22f))
+                    setPadding(YueTheme.dp(act, 16f), YueTheme.dp(act, 8f), YueTheme.dp(act, 16f), YueTheme.dp(act, 14f))
                 })
             } else {
+                val d = dialogRef
                 for (item in items) {
-                    listCol.addView(buildItemRow(act, palette, item, dialog, callbacks))
+                    listCol.addView(buildItemRow(act, palette, item, d, callbacks))
                 }
             }
         }
 
-        root.addView(tabRow)
-        val maxH = (act.resources.displayMetrics.heightPixels * 0.56f).toInt()
-        root.addView(ScrollView(act).apply { addView(listCol) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxH))
-        renderContent()
+        bodyCol.addView(HorizontalScrollView(act).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(tabRow)
+        })
+        val scrollWrap = YueTheme.createScrollView(act, listCol)
+        bodyCol.addView(scrollWrap, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        dialog.setContentView(outer)
-        dialog.window?.apply {
-            decorView.setPadding(0, 0, 0, 0)
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setGravity(Gravity.BOTTOM)
-            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        dialogRef = YueDialogs.showStyledDialog(
+            ctx = act,
+            palette = palette,
+            title = act.getString(R.string.media_sniffer),
+            iconPath = YueIcons.VIDEO,
+            asBottomSheet = true,
+            body = bodyCol,
+            actions = listOf(
+                YueDialogs.DialogAction(act.getString(R.string.media_clear), YueDialogs.ActionRole.DANGER) {
+                    callbacks.onClearAll()
+                },
+                YueDialogs.DialogAction(act.getString(R.string.close), YueDialogs.ActionRole.SECONDARY)
+            )
+        )
+        val clampSnifferHeight = {
+            val maxH = (act.resources.displayMetrics.heightPixels * 0.44f).toInt().coerceAtLeast(YueTheme.dp(act, 180f))
+            val lp = scrollWrap.layoutParams as? LinearLayout.LayoutParams
+            if (lp != null && scrollWrap.height > maxH && lp.height != maxH) {
+                scrollWrap.layoutParams = lp.apply { height = maxH }
+            }
         }
-        dialog.show()
+        renderContent()
+        scrollWrap.post(clampSnifferHeight)
+        listCol.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clampSnifferHeight() }
+
+        val dlg = dialogRef ?: return
+        registry.onChangedListener = { changedTabId ->
+            if (changedTabId == tabId) {
+                act.runOnUiThread {
+                    if (dlg.isShowing && !act.isFinishing && !act.isDestroyed) {
+                        renderContent()
+                    }
+                }
+            }
+        }
+        dlg.setOnDismissListener { registry.onChangedListener = null }
     }
 
     private fun buildItemRow(
         act: Activity,
         palette: YueTheme.Palette,
         item: MediaSnifferRegistry.MediaItem,
-        dialog: Dialog,
+        dialog: Dialog?,
         callbacks: Callbacks
     ): LinearLayout {
         val card = LinearLayout(act).apply {
@@ -166,8 +154,7 @@ object YueMediaSnifferSheet {
             background = YueTheme.rounded(palette.bg, 14f, act, palette.divider, 1f)
             setPadding(YueTheme.dp(act, 12f), YueTheme.dp(act, 10f), YueTheme.dp(act, 12f), YueTheme.dp(act, 10f))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                val m = YueTheme.dp(act, 12f)
-                setMargins(m, 0, m, YueTheme.dp(act, 8f))
+                bottomMargin = YueTheme.dp(act, 8f)
             }
         }
         val top = LinearLayout(act).apply {
@@ -210,20 +197,41 @@ object YueMediaSnifferSheet {
                     setImageDrawable(YueIcons.stroke(act, icon, c, 14f))
                 }, LinearLayout.LayoutParams(YueTheme.dp(act, 16f), YueTheme.dp(act, 16f)))
                 addView(YueTheme.text(act, label, 11.5f, c, medium = primary).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
                     setPadding(YueTheme.dp(act, 4f), 0, 0, 0)
                 })
                 setOnClickListener {
-                    dialog.dismiss()
+                    dialog?.dismiss()
                     click()
                 }
             }
         }
         if (item.category == 1 || item.category == 2) {
-            btnRow.addView(smallBtn(YueIcons.PLAY, act.getString(R.string.media_play), false) { callbacks.onPlay(item) },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
+            btnRow.addView(smallBtn(YueIcons.PLAY, act.getString(R.string.media_play), false) {
+                if (item.badge == "DASH") {
+                    Toast.makeText(act, act.getString(R.string.media_dash_download_only), Toast.LENGTH_SHORT).show()
+                } else {
+                    callbacks.onPlay(item)
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
         }
-        btnRow.addView(smallBtn(YueIcons.DOWNLOAD, act.getString(R.string.media_download), true) { callbacks.onDownload(item) },
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
+        btnRow.addView(smallBtn(YueIcons.DOWNLOAD, act.getString(R.string.media_download), true) {
+            if (item.badge == "DASH") {
+                YueDialogs.showConfirm(
+                    ctx = act,
+                    title = item.filename,
+                    message = act.getString(R.string.media_dash_download_only),
+                    positiveText = act.getString(R.string.media_download),
+                    negativeText = act.getString(R.string.cancel),
+                    iconPath = YueIcons.WARN,
+                    palette = palette,
+                    onPositive = { callbacks.onDownload(item) }
+                )
+            } else {
+                callbacks.onDownload(item)
+            }
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
         btnRow.addView(smallBtn(YueIcons.COPY, act.getString(R.string.copy), false) { callbacks.onCopy(item) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
         btnRow.addView(smallBtn(YueIcons.EXTERNAL, act.getString(R.string.media_external), false) { callbacks.onOpenExternal(item) },

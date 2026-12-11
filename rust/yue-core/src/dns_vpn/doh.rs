@@ -30,46 +30,62 @@ pub struct DohEndpoint {
 }
 
 /// Exact hostname -> bootstrap IP table (fixes Velo1's substring misrouting of FamilyShield & AdGuard Family!).
-pub fn resolve_endpoint(provider: &str, custom_url: &str) -> DohEndpoint {
+pub fn resolve_endpoint_checked(provider: &str, custom_url: &str) -> Result<DohEndpoint, String> {
     match provider {
-        "google" => DohEndpoint {
+        "google" => Ok(DohEndpoint {
             host: "dns.google".into(),
             port: 443,
             path: "/dns-query".into(),
-            bootstrap_ips: vec!["8.8.8.8".parse().unwrap(), "8.8.4.4".parse().unwrap()],
+            bootstrap_ips: vec![
+                "8.8.8.8".parse().unwrap(),
+                "8.8.4.4".parse().unwrap(),
+                "2001:4860:4860::8888".parse().unwrap(),
+            ],
             allow_dot_853: true,
-        },
-        "adguard" => DohEndpoint {
+        }),
+        "adguard" => Ok(DohEndpoint {
             host: "dns.adguard-dns.com".into(),
             port: 443,
             path: "/dns-query".into(),
-            bootstrap_ips: vec!["94.140.14.14".parse().unwrap(), "94.140.15.15".parse().unwrap()],
+            bootstrap_ips: vec![
+                "94.140.14.14".parse().unwrap(),
+                "94.140.15.15".parse().unwrap(),
+                "2a10:50c0::ad1:ff".parse().unwrap(),
+            ],
             allow_dot_853: true,
-        },
-        "quad9" => DohEndpoint {
+        }),
+        "quad9" => Ok(DohEndpoint {
             host: "dns.quad9.net".into(),
             port: 443,
             path: "/dns-query".into(),
-            bootstrap_ips: vec!["9.9.9.9".parse().unwrap(), "149.112.112.112".parse().unwrap()],
+            bootstrap_ips: vec![
+                "9.9.9.9".parse().unwrap(),
+                "149.112.112.112".parse().unwrap(),
+                "2620:fe::fe".parse().unwrap(),
+            ],
             allow_dot_853: true,
-        },
-        "opendns" => DohEndpoint {
+        }),
+        "opendns" => Ok(DohEndpoint {
             host: "doh.opendns.com".into(),
             port: 443,
             path: "/dns-query".into(),
             bootstrap_ips: vec!["208.67.222.222".parse().unwrap(), "208.67.220.220".parse().unwrap()],
             allow_dot_853: false,
-        },
-        "cleanbrowsing" => DohEndpoint {
+        }),
+        "cleanbrowsing" => Ok(DohEndpoint {
             host: "doh.cleanbrowsing.org".into(),
             port: 443,
             path: "/doh/security-filter/".into(),
             bootstrap_ips: vec!["185.228.168.9".parse().unwrap(), "185.228.169.9".parse().unwrap()],
             allow_dot_853: false, // Path-keyed provider: never drop path to DoT 853!
-        },
-        "custom" => parse_custom_doh(custom_url).unwrap_or_else(default_cloudflare),
-        _ => default_cloudflare(),
+        }),
+        "custom" => parse_custom_doh(custom_url).ok_or_else(|| "Invalid custom HTTPS DoH URL".to_string()),
+        _ => Ok(default_cloudflare()),
     }
+}
+
+pub fn resolve_endpoint(provider: &str, custom_url: &str) -> DohEndpoint {
+    resolve_endpoint_checked(provider, custom_url).unwrap_or_else(|_| default_cloudflare())
 }
 
 fn default_cloudflare() -> DohEndpoint {
@@ -77,19 +93,40 @@ fn default_cloudflare() -> DohEndpoint {
         host: "cloudflare-dns.com".into(),
         port: 443,
         path: "/dns-query".into(),
-        bootstrap_ips: vec!["1.1.1.1".parse().unwrap(), "1.0.0.1".parse().unwrap()],
+        bootstrap_ips: vec![
+            "1.1.1.1".parse().unwrap(),
+            "1.0.0.1".parse().unwrap(),
+            "2606:4700:4700::1111".parse().unwrap(),
+        ],
         allow_dot_853: true,
     }
 }
 
 fn parse_custom_doh(raw: &str) -> Option<DohEndpoint> {
-    let parsed = url::Url::parse(raw.trim()).ok()?;
+    let trimmed = raw.trim();
+    if crate::url_engine::is_loopback_or_private(trimmed) {
+        return None;
+    }
+    let parsed = url::Url::parse(trimmed).ok()?;
     if parsed.scheme() != "https" {
         return None;
     }
     let host = parsed.host_str()?.to_ascii_lowercase();
+    if let Ok(ip) = host.trim_matches(|c| c == '[' || c == ']').parse::<IpAddr>() {
+        let disallowed = match ip {
+            IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified(),
+            IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_multicast(),
+        };
+        if disallowed {
+            return None;
+        }
+    }
     let port = parsed.port().unwrap_or(443);
-    let path = if parsed.path().is_empty() { "/dns-query" } else { parsed.path() }.to_string();
+    let base_path = if parsed.path().is_empty() { "/dns-query" } else { parsed.path() };
+    let path = match parsed.query() {
+        Some(q) if !q.is_empty() => format!("{base_path}?{q}"),
+        _ => base_path.to_string(),
+    };
     let ips = exact_bootstrap_ips(&host);
     // Only allow DoT 853 fallback if standard path `/dns-query` and port 443
     let allow_dot = port == 443 && path == "/dns-query";
@@ -175,15 +212,22 @@ impl DohResolver {
         let ips: Vec<IpAddr> = if !self.endpoint.bootstrap_ips.is_empty() {
             self.endpoint.bootstrap_ips.clone()
         } else {
-            // Bootstrap unknown custom host via Cloudflare DoH
+            // Bootstrap unknown custom host via Cloudflare DoH (queries both A and AAAA for IPv6-only support)
             let cf = default_cloudflare();
-            let a_query = build_a_query(&self.endpoint.host);
+            let a_query = build_dns_query(&self.endpoint.host, 1);
+            let aaaa_query = build_dns_query(&self.endpoint.host, 28);
             let mut found = Vec::new();
             for ip in &cf.bootstrap_ips {
                 let addr = SocketAddr::new(*ip, 443);
                 if let Some(resp) = self.query_doh_on_addr(&cf, addr, &a_query, protect_fd) {
                     if let Some(resolved_ip) = extract_first_ipv4(&resp) {
                         found.push(IpAddr::V4(resolved_ip));
+                        break;
+                    }
+                }
+                if let Some(resp) = self.query_doh_on_addr(&cf, addr, &aaaa_query, protect_fd) {
+                    if let Some(resolved_v6) = extract_first_ipv6(&resp) {
+                        found.push(IpAddr::V6(resolved_v6));
                         break;
                     }
                 }
@@ -420,7 +464,16 @@ fn read_http_dns_response<R: Read>(stream: &mut R) -> Option<(Vec<u8>, bool)> {
         stream.read_exact(&mut body).ok()?;
         Some((body, !conn_close))
     } else {
-        stream.take(4001).read_to_end(&mut body).ok()?;
+        let mut limited = stream.take(4001);
+        let mut tmp = [0u8; 512];
+        loop {
+            match limited.read(&mut tmp) {
+                Ok(0) => break,
+                Ok(n) => body.extend_from_slice(&tmp[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && body.len() >= 12 => break,
+                Err(_) => return None,
+            }
+        }
         if body.len() < 12 || body.len() > 4000 {
             return None;
         }
@@ -428,7 +481,7 @@ fn read_http_dns_response<R: Read>(stream: &mut R) -> Option<(Vec<u8>, bool)> {
     }
 }
 
-fn build_a_query(host: &str) -> Vec<u8> {
+fn build_dns_query(host: &str, qtype: u16) -> Vec<u8> {
     let mut out = vec![0xAB, 0xCD, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
     for label in host.split('.') {
         let b = label.as_bytes();
@@ -438,11 +491,24 @@ fn build_a_query(host: &str) -> Vec<u8> {
         }
     }
     out.push(0);
-    out.extend_from_slice(&[0x00, 0x01, 0x00, 0x01]);
+    out.extend_from_slice(&qtype.to_be_bytes());
+    out.extend_from_slice(&[0x00, 0x01]);
     out
 }
 
 fn extract_first_ipv4(dns: &[u8]) -> Option<std::net::Ipv4Addr> {
+    extract_first_ip_by_type(dns, 1, 4).map(|b| std::net::Ipv4Addr::new(b[0], b[1], b[2], b[3]))
+}
+
+fn extract_first_ipv6(dns: &[u8]) -> Option<std::net::Ipv6Addr> {
+    extract_first_ip_by_type(dns, 28, 16).map(|b| {
+        let mut arr = [0u8; 16];
+        arr.copy_from_slice(b);
+        std::net::Ipv6Addr::from(arr)
+    })
+}
+
+fn extract_first_ip_by_type<'a>(dns: &'a [u8], want_type: u16, want_len: usize) -> Option<&'a [u8]> {
     if dns.len() < 12 {
         return None;
     }
@@ -480,8 +546,8 @@ fn extract_first_ipv4(dns: &[u8]) -> Option<std::net::Ipv4Addr> {
         let rtype = u16::from_be_bytes([dns[pos], dns[pos + 1]]);
         let rdlen = u16::from_be_bytes([dns[pos + 8], dns[pos + 9]]) as usize;
         pos += 10;
-        if rtype == 1 && rdlen == 4 && pos + 4 <= dns.len() {
-            return Some(std::net::Ipv4Addr::new(dns[pos], dns[pos + 1], dns[pos + 2], dns[pos + 3]));
+        if rtype == want_type && rdlen == want_len && pos + want_len <= dns.len() {
+            return Some(&dns[pos..pos + want_len]);
         }
         pos += rdlen;
     }
@@ -518,5 +584,19 @@ mod tests {
         let mut rem = String::new();
         cursor.read_to_string(&mut rem).unwrap();
         assert_eq!(rem, "NEXT"); // Exact byte boundary preserved!
+    }
+
+    #[test]
+    fn custom_doh_rejects_invalid_and_preserves_query() {
+        assert!(resolve_endpoint_checked("custom", "").is_err());
+        assert!(resolve_endpoint_checked("custom", "http://1.1.1.1/dns-query").is_err());
+        assert!(resolve_endpoint_checked("custom", "https://127.0.0.1/dns-query").is_err());
+        assert!(resolve_endpoint_checked("custom", "https://192.168.1.1/dns-query").is_err());
+        assert!(resolve_endpoint_checked("custom", "https://[::1]/dns-query").is_err());
+
+        let ok = resolve_endpoint_checked("custom", "https://dns.example.org:8443/custom?profile=strict&v=2").unwrap();
+        assert_eq!(ok.host, "dns.example.org");
+        assert_eq!(ok.port, 8443);
+        assert_eq!(ok.path, "/custom?profile=strict&v=2");
     }
 }

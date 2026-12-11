@@ -1,3 +1,4 @@
+use psl::Psl;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use url::{Host, Url};
 
@@ -104,6 +105,24 @@ pub fn extract_origin(raw: &str) -> String {
         }
         _ => String::new(),
     }
+}
+
+/// Extract registrable eTLD+1 domain using Mozilla's Public Suffix List.
+/// Returns empty string for IPs, invalid hosts, or bare public suffixes (`co.uk`, `github.io`).
+pub fn extract_registrable_domain(raw: &str) -> String {
+    let host = extract_host(raw);
+    if host.is_empty() || host.starts_with('[') || host.parse::<IpAddr>().is_ok() {
+        return String::new();
+    }
+    let trimmed = host.trim_end_matches('.');
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    psl::List
+        .domain(trimmed.as_bytes())
+        .and_then(|d| std::str::from_utf8(d.as_bytes()).ok())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
 fn is_private_or_loopback_v4(ip: Ipv4Addr) -> bool {
@@ -503,5 +522,28 @@ mod tests {
             sanitize_qr_payload("WIFI:T:WPA;S:MyNet;P:1234;;"),
             "TEXT\nWIFI:T:WPA;S:MyNet;P:1234;;"
         );
+    }
+
+    #[test]
+    fn extracts_registrable_domain_respecting_psl() {
+        assert_eq!(
+            extract_registrable_domain("https://accounts.google.com/signin"),
+            "google.com"
+        );
+        assert_eq!(
+            extract_registrable_domain("mail.yahoo.co.uk"),
+            "yahoo.co.uk"
+        );
+        assert_eq!(extract_registrable_domain("co.uk"), "");
+        assert_eq!(extract_registrable_domain("github.io"), "");
+        assert_eq!(
+            extract_registrable_domain("alice.github.io"),
+            "alice.github.io"
+        );
+        assert_eq!(
+            extract_registrable_domain("app.alice.github.io"),
+            "alice.github.io"
+        );
+        assert_eq!(extract_registrable_domain("http://127.0.0.1:8080/"), "");
     }
 }

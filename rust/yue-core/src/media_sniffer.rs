@@ -113,6 +113,10 @@ pub fn classify_resource(
     let lower_url = trimmed.to_ascii_lowercase();
     let path_lower = parsed.path().to_ascii_lowercase();
 
+    if is_mse_or_segment_junk(&lower_url, &path_lower) {
+        return None;
+    }
+
     if confirmed_hls {
         return Some(SniffResult {
             category: CAT_VIDEO,
@@ -120,10 +124,6 @@ pub fn classify_resource(
             priority: 5,
             filename: suggest_filename(trimmed, "mp4"),
         });
-    }
-
-    if is_mse_or_segment_junk(&lower_url, &path_lower) {
-        return None;
     }
 
     let dest = sec_fetch_dest.trim().to_ascii_lowercase();

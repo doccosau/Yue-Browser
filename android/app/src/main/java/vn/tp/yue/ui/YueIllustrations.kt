@@ -32,7 +32,9 @@ object YueIllustrations {
         PASSWORDS,
         BOOKMARKS,
         HISTORY,
-        DOWNLOADS
+        DOWNLOADS,
+        SOURCE,
+        READER
     }
 
     /**
@@ -100,7 +102,7 @@ object YueIllustrations {
                 }
 
                 // Helper to draw omnibox pill bar
-                fun drawBar(y: Float, barH: Float, floating: Boolean, showShield: Boolean = false) {
+                fun drawBar(y: Float, barH: Float, floating: Boolean, showShield: Boolean = false, fullWidthPill: Boolean = false) {
                     val inset = if (floating) pad * 2.0f else pad * 1.15f
                     rect.set(inset, y, w - inset, y + barH)
                     fillPaint.color = if (floating) barFill else barSoft
@@ -108,13 +110,13 @@ object YueIllustrations {
                     if (!floating) {
                         // Inner address pill
                         fillPaint.color = accentTint
-                        val pillInset = inset + YueTheme.dpF(ctx, 7f)
+                        val pillInset = inset + YueTheme.dpF(ctx, if (fullWidthPill) 3f else 7f)
                         rect.set(pillInset, y + YueTheme.dpF(ctx, 2.5f), w - pillInset, y + barH - YueTheme.dpF(ctx, 2.5f))
                         canvas.drawRoundRect(rect, barH * 0.4f, barH * 0.4f, fillPaint)
                     }
                     if (showShield) {
-                        fillPaint.color = Color.WHITE
-                        canvas.drawCircle(inset + YueTheme.dpF(ctx, 11f), y + barH * 0.5f, YueTheme.dpF(ctx, 1.8f), fillPaint)
+                        fillPaint.color = if (selected) YueTheme.contrastOn(palette.accent) else palette.accent
+                        canvas.drawCircle(inset + YueTheme.dpF(ctx, if (fullWidthPill) 7f else 11f), y + barH * 0.5f, YueTheme.dpF(ctx, 1.8f), fillPaint)
                     }
                 }
 
@@ -132,7 +134,7 @@ object YueIllustrations {
                         drawContentLines(topY + barH + YueTheme.dpF(ctx, 12f))
                     }
                     BrowserLayoutPreset.BRAVE_COMPACT -> {
-                        drawBar(topY, barH, floating = false, showShield = true)
+                        drawBar(topY, barH, floating = false, showShield = true, fullWidthPill = true)
                         drawContentLines(topY + barH + YueTheme.dpF(ctx, 10f))
                         // 5-icon bottom nav strip
                         fillPaint.color = barSoft
@@ -146,9 +148,21 @@ object YueIllustrations {
                         }
                     }
                     BrowserLayoutPreset.FIREFOX_CLEAN -> {
-                        drawContentLines(topY + YueTheme.dpF(ctx, 12f))
-                        // Sleek taller bottom omnibox pill
-                        drawBar(botY - YueTheme.dpF(ctx, 2f), barH + YueTheme.dpF(ctx, 2f), floating = false)
+                        // Two-row bottom cluster: Omnibox above + 5-button nav below, clean top!
+                        drawContentLines(topY + YueTheme.dpF(ctx, 10f))
+                        val navH = YueTheme.dpF(ctx, 8.5f)
+                        val navY = h - pad - navH - YueTheme.dpF(ctx, 2f)
+                        val addrY = navY - barH - YueTheme.dpF(ctx, 2.5f)
+                        drawBar(addrY, barH, floating = false, fullWidthPill = true)
+                        fillPaint.color = barSoft
+                        rect.set(pad * 1.15f, navY, w - pad * 1.15f, navY + navH)
+                        canvas.drawRoundRect(rect, rPill, rPill, fillPaint)
+                        fillPaint.color = accentTint
+                        val dotY = navY + navH * 0.5f
+                        for (k in 0..4) {
+                            val dotX = pad * 2.3f + k * ((w - pad * 4.6f) / 4f)
+                            canvas.drawCircle(dotX, dotY, YueTheme.dpF(ctx, 1.35f), fillPaint)
+                        }
                     }
                     BrowserLayoutPreset.VIVALDI_TABS -> {
                         // Top horizontal tab chips strip
@@ -169,6 +183,150 @@ object YueIllustrations {
                         drawBar(botY - YueTheme.dpF(ctx, 2f), barH - YueTheme.dpF(ctx, 1f), floating = true)
                     }
                 }
+
+                canvas.restore()
+            }
+
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(cf: ColorFilter?) {}
+            override fun getIntrinsicWidth(): Int = wPx
+            override fun getIntrinsicHeight(): Int = hPx
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+        }
+    }
+
+    /**
+     * Draws a crisp live-colored Mini Smartphone SVG Wireframe illustrating the 4 Tab Switcher modes:
+     * 0 = 2-column grid, 1 = vertical cards, 2 = horizontal deck, 3 = compact list.
+     */
+    fun tabViewWireframe(
+        ctx: Context,
+        mode: Int,
+        palette: YueTheme.Palette,
+        selected: Boolean
+    ): Drawable {
+        val wPx = YueTheme.dp(ctx, 64f)
+        val hPx = YueTheme.dp(ctx, 92f)
+        val rPhone = YueTheme.dpF(ctx, 11f)
+        val strokeW = YueTheme.dpF(ctx, if (selected) 1.8f else 1.1f)
+        val pad = YueTheme.dpF(ctx, 4.5f)
+
+        val shellBg = palette.bg
+        val frameStroke = if (selected) palette.accent else palette.divider
+        val cardFill = palette.surface
+        val headerAccent = YueTheme.withAlpha(palette.accent, if (selected) 235 else 155)
+        val softFill = if (selected) palette.accentSoft else palette.pillBg
+        val lineCol = YueTheme.withAlpha(palette.textSecondary, if (palette.isDark) 70 else 55)
+
+        return object : Drawable() {
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokeW
+            }
+            private val rect = RectF()
+
+            override fun draw(canvas: Canvas) {
+                val b = bounds
+                val ox = b.left + (b.width() - wPx) * 0.5f
+                val oy = b.top + (b.height() - hPx) * 0.5f
+                val w = wPx.toFloat()
+                val h = hPx.toFloat()
+                canvas.save()
+                canvas.translate(ox, oy)
+
+                rect.set(strokeW, strokeW, w - strokeW, h - strokeW)
+                fillPaint.color = shellBg
+                canvas.drawRoundRect(rect, rPhone, rPhone, fillPaint)
+                strokePaint.color = frameStroke
+                canvas.drawRoundRect(rect, rPhone, rPhone, strokePaint)
+
+                // Segmented Normal/Incognito pill at top
+                val topY = pad + YueTheme.dpF(ctx, 4f)
+                val segH = YueTheme.dpF(ctx, 6.5f)
+                fillPaint.color = softFill
+                rect.set(pad * 1.6f, topY, w - pad * 1.6f, topY + segH)
+                canvas.drawRoundRect(rect, segH * 0.5f, segH * 0.5f, fillPaint)
+
+                val bodyTop = topY + segH + YueTheme.dpF(ctx, 4f)
+                val dockH = YueTheme.dpF(ctx, 7.5f)
+                val dockY = h - pad - dockH - YueTheme.dpF(ctx, 2.5f)
+                val bodyBot = dockY - YueTheme.dpF(ctx, 4f)
+                val innerL = pad * 1.5f
+                val innerR = w - pad * 1.5f
+                val rCard = YueTheme.dpF(ctx, 4f)
+
+                when (mode) {
+                    1 -> { // Vertical stack cards
+                        val cardH = (bodyBot - bodyTop - YueTheme.dpF(ctx, 4f)) * 0.52f
+                        for (idx in 0..1) {
+                            val cy = bodyTop + idx * (cardH + YueTheme.dpF(ctx, 4f))
+                            rect.set(innerL, cy, innerR, cy + cardH)
+                            fillPaint.color = cardFill
+                            canvas.drawRoundRect(rect, rCard, rCard, fillPaint)
+                            fillPaint.color = if (idx == 0) headerAccent else softFill
+                            rect.set(innerL, cy, innerR, cy + YueTheme.dpF(ctx, 5.5f))
+                            canvas.drawRoundRect(rect, rCard, rCard, fillPaint)
+                        }
+                    }
+                    2 -> { // Horizontal deck
+                        val midW = (innerR - innerL) * 0.64f
+                        val cx = (innerL + innerR) * 0.5f
+                        val sideW = YueTheme.dpF(ctx, 6f)
+                        val sidePadY = YueTheme.dpF(ctx, 5f)
+                        fillPaint.color = softFill
+                        rect.set(innerL, bodyTop + sidePadY, innerL + sideW, bodyBot - sidePadY)
+                        canvas.drawRoundRect(rect, rCard * 0.8f, rCard * 0.8f, fillPaint)
+                        rect.set(innerR - sideW, bodyTop + sidePadY, innerR, bodyBot - sidePadY)
+                        canvas.drawRoundRect(rect, rCard * 0.8f, rCard * 0.8f, fillPaint)
+
+                        rect.set(cx - midW * 0.5f, bodyTop + YueTheme.dpF(ctx, 1f), cx + midW * 0.5f, bodyBot - YueTheme.dpF(ctx, 1f))
+                        fillPaint.color = cardFill
+                        canvas.drawRoundRect(rect, rCard, rCard, fillPaint)
+                        fillPaint.color = headerAccent
+                        rect.set(cx - midW * 0.5f, bodyTop + YueTheme.dpF(ctx, 1f), cx + midW * 0.5f, bodyTop + YueTheme.dpF(ctx, 7f))
+                        canvas.drawRoundRect(rect, rCard, rCard, fillPaint)
+                    }
+                    3 -> { // Compact list
+                        val rowH = YueTheme.dpF(ctx, 10f)
+                        val gap = YueTheme.dpF(ctx, 3f)
+                        for (idx in 0..3) {
+                            val ry = bodyTop + idx * (rowH + gap)
+                            if (ry + rowH > bodyBot) break
+                            rect.set(innerL, ry, innerR, ry + rowH)
+                            fillPaint.color = if (idx == 0) softFill else cardFill
+                            canvas.drawRoundRect(rect, rCard * 0.8f, rCard * 0.8f, fillPaint)
+                            fillPaint.color = if (idx == 0) headerAccent else lineCol
+                            rect.set(innerL + YueTheme.dpF(ctx, 3f), ry + YueTheme.dpF(ctx, 2.5f), innerL + YueTheme.dpF(ctx, 8f), ry + rowH - YueTheme.dpF(ctx, 2.5f))
+                            canvas.drawRoundRect(rect, 2f, 2f, fillPaint)
+                            rect.set(innerL + YueTheme.dpF(ctx, 11f), ry + YueTheme.dpF(ctx, 3.8f), innerR - YueTheme.dpF(ctx, 5f), ry + rowH - YueTheme.dpF(ctx, 3.8f))
+                            canvas.drawRoundRect(rect, 2f, 2f, fillPaint)
+                        }
+                    }
+                    else -> { // 0: 2-column grid
+                        val gap = YueTheme.dpF(ctx, 3.5f)
+                        val colW = (innerR - innerL - gap) * 0.5f
+                        val rowH = (bodyBot - bodyTop - gap) * 0.5f
+                        for (r in 0..1) {
+                            for (c in 0..1) {
+                                val lx = innerL + c * (colW + gap)
+                                val ty = bodyTop + r * (rowH + gap)
+                                rect.set(lx, ty, lx + colW, ty + rowH)
+                                fillPaint.color = cardFill
+                                canvas.drawRoundRect(rect, rCard, rCard, fillPaint)
+                                fillPaint.color = if (r == 0 && c == 0) headerAccent else softFill
+                                rect.set(lx, ty, lx + colW, ty + YueTheme.dpF(ctx, 5f))
+                                canvas.drawRoundRect(rect, rCard, rCard, fillPaint)
+                            }
+                        }
+                    }
+                }
+
+                // Bottom floating dock
+                fillPaint.color = headerAccent
+                rect.set(pad * 2.2f, dockY, w - pad * 2.2f, dockY + dockH)
+                canvas.drawRoundRect(rect, dockH * 0.5f, dockH * 0.5f, fillPaint)
 
                 canvas.restore()
             }
@@ -209,6 +367,8 @@ object YueIllustrations {
             HeroType.BOOKMARKS -> YueIcons.BOOKMARK
             HeroType.HISTORY -> YueIcons.HISTORY
             HeroType.DOWNLOADS -> YueIcons.DOWNLOAD
+            HeroType.SOURCE -> YueIcons.CODE
+            HeroType.READER -> YueIcons.BOOK_OPEN
         }
         val sideLeftPath = when (type) {
             HeroType.APPEARANCE -> YueIcons.IMAGE
@@ -224,6 +384,8 @@ object YueIllustrations {
             HeroType.BOOKMARKS -> YueIcons.BOOK_OPEN
             HeroType.HISTORY -> YueIcons.CLOCK
             HeroType.DOWNLOADS -> YueIcons.STORAGE
+            HeroType.SOURCE -> YueIcons.TERMINAL
+            HeroType.READER -> YueIcons.TEXT_SIZE
         }
         val sideRightPath = when (type) {
             HeroType.APPEARANCE -> YueIcons.SETTINGS
@@ -239,6 +401,8 @@ object YueIllustrations {
             HeroType.BOOKMARKS -> YueIcons.EXPORT
             HeroType.HISTORY -> YueIcons.SEARCH
             HeroType.DOWNLOADS -> YueIcons.VIDEO
+            HeroType.SOURCE -> YueIcons.SEARCH
+            HeroType.READER -> YueIcons.LANGUAGE
         }
 
         val mainDrawable = YueIcons.stroke(ctx, mainIconPath, accent, 28f, 1.85f)

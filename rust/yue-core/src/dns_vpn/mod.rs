@@ -27,7 +27,7 @@ pub fn get_stats() -> (u64, u64) {
 }
 
 pub fn test_provider(provider: &str, custom_url: &str) -> Result<u64, String> {
-    let ep = doh::resolve_endpoint(provider, custom_url);
+    let ep = doh::resolve_endpoint_checked(provider, custom_url)?;
     let resolver = doh::DohResolver::new(ep);
     let query: [u8; 29] = [
         0x42, 0x24, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -59,6 +59,10 @@ pub fn stop_tunnel() {
     }
 }
 
+pub fn is_tunnel_running() -> bool {
+    ACTIVE_TUNNEL.lock().map(|g| g.is_some()).unwrap_or(false)
+}
+
 pub fn notify_network_changed() {
     if let Ok(guard) = ACTIVE_TUNNEL.lock() {
         if let Some(ref t) = *guard {
@@ -88,7 +92,16 @@ where
     let wake_read_fd = pipe_fds[0];
     let wake_write_fd = pipe_fds[1];
 
-    let ep = doh::resolve_endpoint(provider, custom_url);
+    let Ok(ep) = doh::resolve_endpoint_checked(provider, custom_url) else {
+        unsafe {
+            libc::close(dup_tun);
+            libc::close(wake_read_fd);
+            libc::close(wake_write_fd);
+        }
+        return false;
+    };
+    QUERIES_OK.store(0, Ordering::Relaxed);
+    QUERIES_FAIL.store(0, Ordering::Relaxed);
     let resolver = Arc::new(doh::DohResolver::new(ep));
     let session_id = SESSION_SEQ.fetch_add(1, Ordering::SeqCst);
 
@@ -189,44 +202,60 @@ fn run_poll_loop<F>(
         }
 
         let n = unsafe { libc::read(tun_fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
-        if n <= 0 {
+        if n < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        }
+        if n == 0 {
             break;
         }
         let Some(query) = packet::parse_tun_dns_query(&buf[..n as usize]) else {
             if let Some(rst_pkt) = packet::build_tun_tcp_rst_reply(&buf[..n as usize]) {
-                if let Ok(_g) = write_lock.lock() {
-                    let still_active = ACTIVE_TUNNEL
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.as_ref().map(|t| t.session_id == session_id))
-                        .unwrap_or(false);
-                    if still_active {
-                        unsafe {
-                            libc::write(
-                                tun_fd,
-                                rst_pkt.as_ptr() as *const libc::c_void,
-                                rst_pkt.len(),
-                            );
-                        }
-                    }
-                }
+                write_tun_packet(tun_fd, session_id, &write_lock, &rst_pkt);
             }
             continue;
         };
 
-        // Bound concurrency to 12 in-flight DNS queries
+        // Fast fail local/mDNS suffixes (.local/.lan/.home.arpa) so local/captive flows never stall on public DoH
+        if let Some(qname) = packet::extract_qname_lower(&query.payload) {
+            if qname == "localhost"
+                || qname.ends_with(".local")
+                || qname.ends_with(".lan")
+                || qname.ends_with(".internal")
+                || qname.ends_with(".home.arpa")
+            {
+                if let Some(sf) = packet::build_servfail_reply(&query.payload) {
+                    if let Some(reply_pkt) = packet::build_tun_dns_reply(&query, &sf) {
+                        write_tun_packet(tun_fd, session_id, &write_lock, &reply_pkt);
+                    }
+                }
+                continue;
+            }
+        }
+
+        // Bound concurrency to 12 in-flight DNS queries (emit SERVFAIL instead of silently stalling)
         if inflight.load(Ordering::Relaxed) >= 12 {
+            if let Some(sf) = packet::build_servfail_reply(&query.payload) {
+                if let Some(reply_pkt) = packet::build_tun_dns_reply(&query, &sf) {
+                    write_tun_packet(tun_fd, session_id, &write_lock, &reply_pkt);
+                }
+            }
             continue;
         }
         inflight.fetch_add(1, Ordering::Relaxed);
+        let guard_counter = InflightGuard(inflight.clone());
         let res_cl = resolver.clone();
         let prot_cl = protect_fd.clone();
         let wlock = write_lock.clone();
-        let inf_cl = inflight.clone();
+        let q_fail = query.payload.clone();
+        let q_meta = query.clone();
 
-        let _ = thread::Builder::new()
+        let spawned = thread::Builder::new()
             .name("yue-doh-q".into())
             .spawn(move || {
+                let _guard = guard_counter;
                 let resolved = res_cl.resolve(&query.payload, &*prot_cl);
                 let dns_resp = match resolved {
                     Some(bytes) => {
@@ -240,25 +269,38 @@ fn run_poll_loop<F>(
                 };
                 if let Some(resp_bytes) = dns_resp {
                     if let Some(reply_pkt) = packet::build_tun_dns_reply(&query, &resp_bytes) {
-                        if let Ok(_g) = wlock.lock() {
-                            let still_active = ACTIVE_TUNNEL
-                                .lock()
-                                .ok()
-                                .and_then(|g| g.as_ref().map(|t| t.session_id == session_id))
-                                .unwrap_or(false);
-                            if still_active {
-                                unsafe {
-                                    libc::write(
-                                        tun_fd,
-                                        reply_pkt.as_ptr() as *const libc::c_void,
-                                        reply_pkt.len(),
-                                    );
-                                }
-                            }
-                        }
+                        write_tun_packet(tun_fd, session_id, &wlock, &reply_pkt);
                     }
                 }
-                inf_cl.fetch_sub(1, Ordering::Relaxed);
             });
+        if spawned.is_err() {
+            if let Some(sf) = packet::build_servfail_reply(&q_fail) {
+                if let Some(reply_pkt) = packet::build_tun_dns_reply(&q_meta, &sf) {
+                    write_tun_packet(tun_fd, session_id, &write_lock, &reply_pkt);
+                }
+            }
+        }
+    }
+}
+
+struct InflightGuard(Arc<AtomicU64>);
+impl Drop for InflightGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn write_tun_packet(tun_fd: RawFd, session_id: u64, wlock: &Mutex<()>, pkt: &[u8]) {
+    if let Ok(_g) = wlock.lock() {
+        let still_active = ACTIVE_TUNNEL
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|t| t.session_id == session_id))
+            .unwrap_or(false);
+        if still_active {
+            unsafe {
+                libc::write(tun_fd, pkt.as_ptr() as *const libc::c_void, pkt.len());
+            }
+        }
     }
 }

@@ -35,6 +35,7 @@ object YueNative {
     @JvmStatic external fun nativeClassifyInput(raw: String, searchTemplate: String): String
     @JvmStatic external fun nativeExtractHost(raw: String): String
     @JvmStatic external fun nativeExtractOrigin(raw: String): String
+    @JvmStatic external fun nativeExtractRegistrableDomain(raw: String): String
     @JvmStatic external fun nativeIsLoopbackOrPrivate(raw: String): Boolean
     @JvmStatic external fun nativeStripTrackingParams(raw: String): String
     @JvmStatic external fun nativeExtractIntentFallbackUrl(intentUri: String): String
@@ -67,6 +68,7 @@ object YueNative {
         vpnService: Any
     ): Boolean
     @JvmStatic external fun nativeDnsStopTunnel()
+    @JvmStatic external fun nativeDnsIsTunnelRunning(): Boolean
     @JvmStatic external fun nativeDnsNotifyNetworkChanged()
     @JvmStatic external fun nativeDnsGetStats(): String
     @JvmStatic external fun nativeDnsTestProvider(provider: String, customUrl: String): String
@@ -84,7 +86,43 @@ object YueNative {
         outFd: Int,
         progressCallback: HlsProgressCallback?
     ): String
+    @JvmStatic external fun nativeHlsInspectMaster(
+        playlistUrl: String,
+        refererUrl: String,
+        cookie: String,
+        userAgent: String
+    ): String
     @JvmStatic external fun nativeHlsCancel(taskId: Long)
+
+    data class HlsVariant(
+        val label: String,
+        val bandwidth: Long,
+        val videoUrl: String,
+        val audioUrl: String
+    )
+
+    fun inspectHlsMaster(
+        playlistUrl: String,
+        refererUrl: String,
+        cookie: String,
+        userAgent: String
+    ): List<HlsVariant> {
+        val raw = nativeHlsInspectMaster(playlistUrl, refererUrl, cookie, userAgent)
+        if (raw.isBlank() || raw == "SINGLE") return emptyList()
+        return raw.lineSequence()
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                val p = line.split('\t')
+                if (p.size < 3) null
+                else HlsVariant(
+                    label = p[0],
+                    bandwidth = p[1].toLongOrNull() ?: 0L,
+                    videoUrl = p[2],
+                    audioUrl = p.getOrElse(3) { "" }
+                )
+            }
+            .toList()
+    }
     @JvmStatic external fun nativeUserscriptParseMeta(scriptText: String): String
     @JvmStatic external fun nativeUserscriptMatchUrl(
         url: String,
@@ -109,7 +147,19 @@ object YueNative {
         val runAtStart: Boolean,
         val matches: String,
         val includes: String,
-        val excludes: String
+        val excludes: String,
+        val runAt: String = if (runAtStart) "document-start" else "document-end",
+        val namespace: String = "",
+        val author: String = "",
+        val homepageUrl: String = "",
+        val updateUrl: String = "",
+        val grants: List<String> = emptyList(),
+        val requires: List<String> = emptyList(),
+        val resources: List<Pair<String, String>> = emptyList(),
+        val connects: List<String> = emptyList(),
+        val noframes: Boolean = false,
+        val unwrap: Boolean = false,
+        val hasHeader: Boolean = false
     )
 
     fun parseUserscriptMeta(code: String): UserscriptMeta? {
@@ -117,14 +167,42 @@ object YueNative {
         if (raw.isEmpty()) return null
         val p = raw.split('\t')
         if (p.size < 7) return null
+        val runAt = p.getOrElse(3) { "document-end" }.let { v ->
+            when (v) {
+                "1" -> "document-start"
+                "0", "" -> "document-end"
+                else -> v
+            }
+        }
+        val flags = p.getOrElse(15) { "" }.split(',').map { it.trim() }.toSet()
+        val resources = p.getOrElse(13) { "" }
+            .lines()
+            .mapNotNull { line ->
+                val idx = line.indexOf(' ')
+                if (idx > 0 && idx < line.length - 1) {
+                    line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+                } else null
+            }
         return UserscriptMeta(
             name = p[0].ifBlank { "Script" },
             version = p[1].ifBlank { "1.0" },
             description = p[2],
-            runAtStart = p[3] == "1",
+            runAtStart = runAt == "document-start",
             matches = p[4],
             includes = p[5],
-            excludes = p[6]
+            excludes = p[6],
+            runAt = runAt,
+            namespace = p.getOrElse(7) { "" },
+            author = p.getOrElse(8) { "" },
+            homepageUrl = p.getOrElse(9) { "" },
+            updateUrl = p.getOrElse(10) { "" },
+            grants = p.getOrElse(11) { "" }.lines().map { it.trim() }.filter { it.isNotEmpty() },
+            requires = p.getOrElse(12) { "" }.lines().map { it.trim() }.filter { it.isNotEmpty() },
+            resources = resources,
+            connects = p.getOrElse(14) { "" }.lines().map { it.trim() }.filter { it.isNotEmpty() },
+            noframes = "noframes" in flags,
+            unwrap = "unwrap" in flags,
+            hasHeader = p.getOrElse(16) { "0" } == "1"
         )
     }
 

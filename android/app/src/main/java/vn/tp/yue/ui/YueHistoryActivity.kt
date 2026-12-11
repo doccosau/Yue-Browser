@@ -1,10 +1,13 @@
 package vn.tp.yue.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.widget.Toast
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -56,103 +59,35 @@ class YueHistoryActivity : Activity() {
         }
         WindowInsetsControllerCompat.applySystemInsets(root, applyTop = true, applyBottom = true)
 
-        // Top Bar
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(canvasBg)
-            setPadding(
-                YueTheme.dp(this@YueHistoryActivity, 8f),
-                YueTheme.dp(this@YueHistoryActivity, 10f),
-                YueTheme.dp(this@YueHistoryActivity, 10f),
-                YueTheme.dp(this@YueHistoryActivity, 8f)
-            )
-        }
-        topBar.addView(ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(this@YueHistoryActivity, YueIcons.BACK, palette.textPrimary, 20f))
-            background = YueTheme.ripple(this@YueHistoryActivity, Color.TRANSPARENT, 22f, palette.isDark)
-            contentDescription = getString(R.string.back)
-            layoutParams = LinearLayout.LayoutParams(
-                YueTheme.dp(this@YueHistoryActivity, 44f),
-                YueTheme.dp(this@YueHistoryActivity, 44f)
-            )
-            setOnClickListener { finish() }
-        })
-        topBar.addView(YueTheme.text(this, getString(R.string.history), 20f, palette.textPrimary, medium = true).apply {
-            setPadding(YueTheme.dp(this@YueHistoryActivity, 6f), 0, 0, 0)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
-        if (!isIncognito) {
-            topBar.addView(ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(YueIcons.stroke(this@YueHistoryActivity, YueIcons.SHIELD, palette.textSecondary, 19f))
-                background = YueTheme.ripple(this@YueHistoryActivity, Color.TRANSPARENT, 20f, palette.isDark)
-                contentDescription = getString(R.string.settings_privacy)
-                layoutParams = LinearLayout.LayoutParams(
-                    YueTheme.dp(this@YueHistoryActivity, 40f),
-                    YueTheme.dp(this@YueHistoryActivity, 40f)
-                )
-                setOnClickListener {
-                    startActivity(YueSettingsActivity.createIntent(this@YueHistoryActivity, YueSettingsActivity.PAGE_KEY_PRIVACY))
-                }
-            })
-            topBar.addView(ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(YueIcons.stroke(this@YueHistoryActivity, YueIcons.TRASH, palette.danger, 19f))
-                background = YueTheme.ripple(this@YueHistoryActivity, Color.TRANSPARENT, 20f, palette.isDark)
-                contentDescription = getString(R.string.clear_browsing_data)
-                layoutParams = LinearLayout.LayoutParams(
-                    YueTheme.dp(this@YueHistoryActivity, 40f),
-                    YueTheme.dp(this@YueHistoryActivity, 40f)
-                )
-                setOnClickListener { confirmClearAll() }
-            })
-        }
-        root.addView(topBar)
-
-        // Elevated MagicOS 11 Search Capsule
-        if (!isIncognito) {
-            val searchBox = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = YueTheme.rounded(YueTheme.settingsCard(palette), 22f, this@YueHistoryActivity, palette.divider, 0.7f)
-                setPadding(
-                    YueTheme.dp(this@YueHistoryActivity, 14f),
-                    0,
-                    YueTheme.dp(this@YueHistoryActivity, 12f),
-                    0
-                )
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    YueTheme.dp(this@YueHistoryActivity, 44f)
-                ).apply {
-                    marginStart = YueTheme.dp(this@YueHistoryActivity, 16f)
-                    marginEnd = YueTheme.dp(this@YueHistoryActivity, 16f)
-                    bottomMargin = YueTheme.dp(this@YueHistoryActivity, 10f)
-                }
-            }
-            searchBox.addView(ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(YueIcons.stroke(this@YueHistoryActivity, YueIcons.SEARCH, palette.textSecondary, 17f))
-            }, LinearLayout.LayoutParams(YueTheme.dp(this, 22f), YueTheme.dp(this, 22f)))
-            searchBox.addView(EditText(this).apply {
-                hint = getString(R.string.history_search_hint)
-                setTextColor(palette.textPrimary)
-                setHintTextColor(palette.textSecondary)
-                background = null
-                textSize = 14f
-                isSingleLine = true
-                setPadding(YueTheme.dp(this@YueHistoryActivity, 10f), 0, 0, 0)
-                addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: Editable?) {
-                        currentQuery = s?.toString()?.trim() ?: ""
-                        renderList()
+        val rightBtns = if (!isIncognito) {
+            listOf(
+                ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(YueIcons.stroke(this@YueHistoryActivity, YueIcons.SHIELD, palette.textSecondary, 19f))
+                    background = YueTheme.ripple(this@YueHistoryActivity, Color.TRANSPARENT, 22f, palette.isDark)
+                    contentDescription = getString(R.string.settings_privacy)
+                    layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueHistoryActivity, 44f), YueTheme.dp(this@YueHistoryActivity, 44f))
+                    setOnClickListener {
+                        startActivity(YueSettingsActivity.createIntent(this@YueHistoryActivity, YueSettingsActivity.PAGE_KEY_PRIVACY))
                     }
-                })
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+                },
+                ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(YueIcons.stroke(this@YueHistoryActivity, YueIcons.TRASH, palette.danger, 19f))
+                    background = YueTheme.ripple(this@YueHistoryActivity, Color.TRANSPARENT, 22f, palette.isDark)
+                    contentDescription = getString(R.string.clear_browsing_data)
+                    layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueHistoryActivity, 44f), YueTheme.dp(this@YueHistoryActivity, 44f))
+                    setOnClickListener { confirmClearAll() }
+                }
+            )
+        } else emptyList()
+        root.addView(YueTheme.buildPageHeader(this, palette, getString(R.string.history), { finish() }, rightBtns))
+
+        if (!isIncognito) {
+            val (searchBox, _) = YueTheme.buildSearchBar(this, palette, getString(R.string.history_search_hint)) { q ->
+                currentQuery = q.trim()
+                renderList()
+            }
             root.addView(searchBox)
         }
 
@@ -161,10 +96,7 @@ class YueHistoryActivity : Activity() {
             val hPad = YueTheme.dp(this@YueHistoryActivity, 16f)
             setPadding(hPad, YueTheme.dp(this@YueHistoryActivity, 2f), hPad, YueTheme.dp(this@YueHistoryActivity, 24f))
         }
-        root.addView(ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(listCol)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(YueTheme.createScrollView(this, listCol), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(root)
         reloadData()
@@ -172,7 +104,19 @@ class YueHistoryActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val live = YueTheme.resolve(this, isIncognito)
+        if (live != palette) {
+            recreate()
+            return
+        }
+        YueTheme.applySystemBars(this, palette)
         if (::listCol.isInitialized) reloadData()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val live = YueTheme.resolve(this, isIncognito, newConfig.uiMode)
+        if (live != palette) recreate()
     }
 
     private fun reloadData() {
@@ -318,17 +262,44 @@ class YueHistoryActivity : Activity() {
             addView(ImageView(this@YueHistoryActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER
                 setImageDrawable(YueIcons.stroke(this@YueHistoryActivity, YueIcons.CLOSE, palette.textSecondary, 16f))
-                background = YueTheme.ripple(this@YueHistoryActivity, Color.TRANSPARENT, 18f, palette.isDark)
+                background = YueTheme.ripple(this@YueHistoryActivity, Color.TRANSPARENT, 22f, palette.isDark)
                 contentDescription = getString(R.string.delete)
                 setOnClickListener {
                     YuePrefsClient.deleteHistoryItem(this@YueHistoryActivity, entry.url, entry.visitedMs)
                     reloadData()
                 }
-            }, LinearLayout.LayoutParams(YueTheme.dp(this@YueHistoryActivity, 36f), YueTheme.dp(this@YueHistoryActivity, 36f)))
+            }, LinearLayout.LayoutParams(YueTheme.dp(this@YueHistoryActivity, 44f), YueTheme.dp(this@YueHistoryActivity, 44f)))
 
             setOnClickListener {
                 setResult(RESULT_OK, Intent().putExtra(EXTRA_OPEN_URL, entry.url))
                 finish()
+            }
+            setOnLongClickListener {
+                YueDialogs.showActionMenu(
+                    ctx = this@YueHistoryActivity,
+                    title = entry.title.ifBlank { host },
+                    palette = palette,
+                    items = listOf(
+                        YueDialogs.MenuItem(getString(R.string.open), YueIcons.EXTERNAL) {
+                            setResult(RESULT_OK, Intent().putExtra(EXTRA_OPEN_URL, entry.url))
+                            finish()
+                        },
+                        YueDialogs.MenuItem(getString(R.string.copy_link), YueIcons.COPY) {
+                            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("History", entry.url))
+                            Toast.makeText(this@YueHistoryActivity, getString(R.string.copied), Toast.LENGTH_SHORT).show()
+                        },
+                        YueDialogs.MenuItem(getString(R.string.bookmarks_add), YueIcons.BOOKMARK) {
+                            YuePrefsClient.saveBookmark(this@YueHistoryActivity, "", entry.url, entry.title.ifBlank { entry.url })
+                            Toast.makeText(this@YueHistoryActivity, getString(R.string.bookmark_added), Toast.LENGTH_SHORT).show()
+                        },
+                        YueDialogs.MenuItem(getString(R.string.delete), YueIcons.TRASH, danger = true) {
+                            YuePrefsClient.deleteHistoryItem(this@YueHistoryActivity, entry.url, entry.visitedMs)
+                            reloadData()
+                        }
+                    )
+                )
+                true
             }
         }
     }

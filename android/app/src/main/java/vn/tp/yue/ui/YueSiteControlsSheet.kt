@@ -35,45 +35,29 @@ object YueSiteControlsSheet {
         var setting = YuePrefsClient.getSiteSetting(ctx, host)
         var reloadNeeded = false
 
-        val dlg = android.app.Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
-        val root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            background = YueTheme.rounded(palette.surface, 20f, ctx)
-            setPadding(YueTheme.dp(ctx, 18f), YueTheme.dp(ctx, 16f), YueTheme.dp(ctx, 18f), YueTheme.dp(ctx, 16f))
-        }
-
-        val header = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, YueTheme.dp(ctx, 12f))
-        }
-        header.addView(YueIcons.iconView(ctx, YueIcons.SLIDERS, palette.accent, 20f, 30f))
-        val titleCol = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(YueTheme.dp(ctx, 10f), 0, 0, 0)
-        }
-        titleCol.addView(YueTheme.text(ctx, ctx.getString(R.string.site_controls_title), 16f, palette.textPrimary, medium = true))
-        titleCol.addView(YueTheme.text(ctx, host, 12.5f, palette.textSecondary))
-        header.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(header)
+        val contentCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val root = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
 
         fun addToggleRow(titleRes: Int, checked: Boolean, onChanged: (Boolean) -> Unit) {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                background = YueTheme.ripple(ctx, Color.TRANSPARENT, 14f, palette.isDark)
                 setPadding(YueTheme.dp(ctx, 4f), YueTheme.dp(ctx, 8f), YueTheme.dp(ctx, 4f), YueTheme.dp(ctx, 8f))
             }
             row.addView(YueTheme.text(ctx, ctx.getString(titleRes), 14f, palette.textPrimary),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             val sw = Switch(ctx).apply {
                 isChecked = checked
+                YueTheme.tintSwitch(this, palette)
                 setOnCheckedChangeListener { _, isChecked ->
                     reloadNeeded = true
                     onChanged(isChecked)
                 }
             }
             row.addView(sw)
-            root.addView(row)
+            row.setOnClickListener { sw.toggle() }
+            contentCol.addView(row)
         }
 
         addToggleRow(R.string.shields_for_site, !setting.shieldsDisabled) { on ->
@@ -100,7 +84,7 @@ object YueSiteControlsSheet {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = YueTheme.ripple(ctx, 0, 10f, palette.isDark)
+                background = YueTheme.ripple(ctx, 0, 14f, palette.isDark)
                 setPadding(YueTheme.dp(ctx, 4f), YueTheme.dp(ctx, 10f), YueTheme.dp(ctx, 4f), YueTheme.dp(ctx, 10f))
                 setOnClickListener {
                     cur = (cur + 1) % labels.size
@@ -112,7 +96,7 @@ object YueSiteControlsSheet {
             row.addView(YueTheme.text(ctx, ctx.getString(titleRes), 14f, palette.textPrimary),
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(valTv)
-            root.addView(row)
+            contentCol.addView(row)
         }
 
         addCycleRow(
@@ -124,7 +108,7 @@ object YueSiteControlsSheet {
         addCycleRow(
             R.string.site_location_perm,
             setting.allowLocation,
-            listOf(ctx.getString(R.string.ext_app_ask), ctx.getString(R.string.allow), ctx.getString(R.string.deny))
+            listOf(ctx.getString(R.string.site_location_ask), ctx.getString(R.string.allow), ctx.getString(R.string.deny))
         ) { YuePrefsClient.setSiteAllowLocation(ctx, host, it) }
 
         addCycleRow(
@@ -132,6 +116,20 @@ object YueSiteControlsSheet {
             setting.allowExternalApp,
             listOf(ctx.getString(R.string.ext_app_ask), ctx.getString(R.string.ext_app_always), ctx.getString(R.string.ext_app_never))
         ) { YuePrefsClient.setSiteExternalAppPolicy(ctx, host, it) }
+
+        val scrollBody = YueTheme.createScrollView(ctx, contentCol)
+        val maxBodyH = (ctx.resources.displayMetrics.heightPixels * 0.45f).toInt().coerceAtLeast(YueTheme.dp(ctx, 180f))
+        root.addView(scrollBody, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            height = LinearLayout.LayoutParams.WRAP_CONTENT
+        })
+        root.post {
+            if (scrollBody.height > maxBodyH) {
+                scrollBody.layoutParams = (scrollBody.layoutParams as LinearLayout.LayoutParams).apply { height = maxBodyH }
+            }
+        }
 
         root.addView(View(ctx).apply {
             setBackgroundColor(palette.divider)
@@ -148,8 +146,9 @@ object YueSiteControlsSheet {
             background = YueTheme.ripple(ctx, palette.pillBg, 14f, palette.isDark)
             setPadding(YueTheme.dp(ctx, 12f), YueTheme.dp(ctx, 11f), YueTheme.dp(ctx, 12f), YueTheme.dp(ctx, 11f))
             setOnClickListener {
-                showCookieEditor(ctx, palette, url, host)
-                reloadNeeded = true
+                showCookieEditor(ctx, palette, url, host) {
+                    reloadNeeded = true
+                }
             }
         }
         cookieRow.addView(YueIcons.iconView(ctx, YueIcons.COOKIE, palette.accent, 19f, 28f))
@@ -159,56 +158,85 @@ object YueSiteControlsSheet {
         cookieRow.addView(YueIcons.iconView(ctx, YueIcons.CHEVRON_RIGHT, palette.textSecondary, 16f, 22f))
         root.addView(cookieRow)
 
-        val doneBtn = YueTheme.text(ctx, ctx.getString(R.string.done), 14f, Color.WHITE, medium = true).apply {
-            gravity = Gravity.CENTER
-            background = YueTheme.ripple(ctx, palette.accent, 16f, palette.isDark)
-            setPadding(0, YueTheme.dp(ctx, 11f), 0, YueTheme.dp(ctx, 11f))
-            setOnClickListener {
-                dlg.dismiss()
+        var callbackDispatched = false
+        fun dispatchResultOnce() {
+            if (!callbackDispatched) {
+                callbackDispatched = true
                 onSiteChanged(reloadNeeded)
             }
         }
-        root.addView(doneBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = YueTheme.dp(ctx, 12f)
-        })
-
-        dlg.setOnCancelListener { if (reloadNeeded) onSiteChanged(true) }
-        dlg.setContentView(root)
-        dlg.window?.apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            setLayout((ctx.resources.displayMetrics.widthPixels * 0.90f).toInt(), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
-        }
-        dlg.show()
+        val dlg = YueDialogs.showStyledDialog(
+            ctx = ctx,
+            palette = palette,
+            title = ctx.getString(R.string.site_controls_title),
+            subtitle = host,
+            iconPath = YueIcons.SLIDERS,
+            asBottomSheet = true,
+            body = root,
+            actions = listOf(
+                YueDialogs.DialogAction(ctx.getString(R.string.done), YueDialogs.ActionRole.PRIMARY) {
+                    dispatchResultOnce()
+                }
+            ),
+            onCancel = { dispatchResultOnce() }
+        )
+        dlg?.setOnDismissListener { dispatchResultOnce() }
     }
 
-    private fun showCookieEditor(ctx: Context, palette: YueTheme.Palette, url: String, host: String) {
+    private fun deleteCookieEverywhere(cm: CookieManager, url: String, host: String, name: String) {
+        cm.setCookie(url, "$name=; Max-Age=0; path=/")
+        cm.setCookie(url, "$name=; Max-Age=0; path=/; Secure")
+        if (host.isNotEmpty()) {
+            cm.setCookie(url, "$name=; Max-Age=0; path=/; Domain=$host")
+            cm.setCookie(url, "$name=; Max-Age=0; path=/; Domain=.$host; Secure")
+        }
+    }
+
+    private fun showCookieEditor(ctx: Context, palette: YueTheme.Palette, url: String, host: String, onMutated: () -> Unit) {
         val cm = CookieManager.getInstance()
-        val raw = cm.getCookie(url) ?: ""
-        val pairs = raw.split(";").mapNotNull { part ->
-            val idx = part.indexOf('=')
-            if (idx <= 0) null else part.substring(0, idx).trim() to part.substring(idx + 1).trim()
-        }.toMutableList()
+        val pairs = mutableListOf<Pair<String, String>>()
+        fun reloadPairsFromStore(): String {
+            pairs.clear()
+            val curRaw = cm.getCookie(url) ?: ""
+            curRaw.split(";").mapNotNull { part ->
+                val idx = part.indexOf('=')
+                if (idx <= 0) null else part.substring(0, idx).trim() to part.substring(idx + 1).trim()
+            }.forEach { pairs.add(it) }
+            return curRaw
+        }
+        var raw = reloadPairsFromStore()
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(YueTheme.dp(ctx, 16f), YueTheme.dp(ctx, 12f), YueTheme.dp(ctx, 16f), YueTheme.dp(ctx, 10f))
+            setPadding(0, YueTheme.dp(ctx, 4f), 0, YueTheme.dp(ctx, 4f))
         }
         val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
 
         fun rebuild() {
             list.removeAllViews()
             if (pairs.isEmpty()) {
-                list.addView(YueTheme.text(ctx, ctx.getString(R.string.cookies_empty), 13.5f, palette.textSecondary).apply {
-                    setPadding(0, YueTheme.dp(ctx, 12f), 0, YueTheme.dp(ctx, 12f))
-                })
+                val emptyBox = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    background = YueTheme.rounded(palette.pillBg, 14f, ctx)
+                    setPadding(YueTheme.dp(ctx, 16f), YueTheme.dp(ctx, 24f), YueTheme.dp(ctx, 16f), YueTheme.dp(ctx, 24f))
+                    addView(YueIcons.iconView(ctx, YueIcons.COOKIE, palette.accent, 26f, 44f).apply {
+                        background = YueTheme.rounded(palette.accentSoft, 14f, ctx)
+                    })
+                    addView(YueTheme.text(ctx, ctx.getString(R.string.cookies_empty), 13.5f, palette.textSecondary).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0, YueTheme.dp(ctx, 10f), 0, 0)
+                    })
+                }
+                list.addView(emptyBox)
                 return
             }
             for ((idx, kv) in pairs.withIndex()) {
                 val item = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = YueTheme.ripple(ctx, palette.pillBg, 10f, palette.isDark)
-                    setPadding(YueTheme.dp(ctx, 10f), YueTheme.dp(ctx, 8f), YueTheme.dp(ctx, 6f), YueTheme.dp(ctx, 8f))
+                    background = YueTheme.ripple(ctx, palette.pillBg, 14f, palette.isDark)
+                    setPadding(YueTheme.dp(ctx, 12f), YueTheme.dp(ctx, 10f), YueTheme.dp(ctx, 8f), YueTheme.dp(ctx, 10f))
                     setOnClickListener {
                         YueDialogs.showTextInput(
                             ctx = ctx,
@@ -219,9 +247,10 @@ object YueSiteControlsSheet {
                             negativeText = ctx.getString(R.string.cancel),
                             neutralText = ctx.getString(R.string.delete),
                             onNeutral = {
-                                cm.setCookie(url, "${kv.first}=; Max-Age=0; path=/")
+                                deleteCookieEverywhere(cm, url, host, kv.first)
                                 cm.flush()
-                                pairs.removeAt(idx)
+                                raw = reloadPairsFromStore()
+                                onMutated()
                                 rebuild()
                             },
                             iconPath = YueIcons.COOKIE,
@@ -229,7 +258,8 @@ object YueSiteControlsSheet {
                         ) { nv ->
                             cm.setCookie(url, "${kv.first}=$nv; path=/")
                             cm.flush()
-                            pairs[idx] = kv.first to nv
+                            raw = reloadPairsFromStore()
+                            onMutated()
                             rebuild()
                         }
                     }
@@ -246,10 +276,17 @@ object YueSiteControlsSheet {
         }
         rebuild()
 
-        val scroll = ScrollView(ctx).apply {
-            addView(list)
+        val scroll = YueTheme.createScrollView(ctx, list)
+        val initHeight = if (pairs.isEmpty()) LinearLayout.LayoutParams.WRAP_CONTENT else YueTheme.dp(ctx, 240f)
+        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, initHeight))
+        val updateScrollHeight = {
+            val targetH = if (pairs.isEmpty()) LinearLayout.LayoutParams.WRAP_CONTENT else YueTheme.dp(ctx, 240f)
+            val lp = scroll.layoutParams as? LinearLayout.LayoutParams
+            if (lp != null && lp.height != targetH) {
+                scroll.layoutParams = lp.apply { height = targetH }
+            }
         }
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(ctx, 260f)))
+        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateScrollHeight() }
 
         YueDialogs.showStyledDialog(
             ctx = ctx,
@@ -258,18 +295,21 @@ object YueSiteControlsSheet {
             iconPath = YueIcons.COOKIE,
             body = root,
             actions = listOf(
-                YueDialogs.DialogAction(ctx.getString(R.string.clear_all), YueDialogs.ActionRole.DANGER) {
-                    for ((k, _) in pairs) {
-                        cm.setCookie(url, "$k=; Max-Age=0; path=/")
+                YueDialogs.DialogAction(ctx.getString(R.string.clear_all), YueDialogs.ActionRole.DANGER, dismissOnClick = false) {
+                    for ((k, _) in pairs.toList()) {
+                        deleteCookieEverywhere(cm, url, host, k)
                     }
                     cm.flush()
+                    raw = reloadPairsFromStore()
+                    onMutated()
+                    rebuild()
                 },
                 YueDialogs.DialogAction(ctx.getString(R.string.copy_all), YueDialogs.ActionRole.SECONDARY) {
                     val cmClip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cmClip?.setPrimaryClip(ClipData.newPlainText(host, raw))
                     Toast.makeText(ctx, ctx.getString(R.string.link_copied), Toast.LENGTH_SHORT).show()
                 },
-                YueDialogs.DialogAction(ctx.getString(R.string.cookies_add), YueDialogs.ActionRole.PRIMARY) {
+                YueDialogs.DialogAction(ctx.getString(R.string.cookies_add), YueDialogs.ActionRole.PRIMARY, dismissOnClick = false) {
                     YueDialogs.showDualInput(
                         ctx = ctx,
                         title = ctx.getString(R.string.cookies_add),
@@ -286,6 +326,9 @@ object YueSiteControlsSheet {
                         if (k.isNotEmpty()) {
                             cm.setCookie(url, "$k=$v; path=/")
                             cm.flush()
+                            raw = reloadPairsFromStore()
+                            onMutated()
+                            rebuild()
                         }
                     }
                 }

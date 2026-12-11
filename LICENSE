@@ -1,0 +1,85 @@
+TICH PHONG NON-COMMERCIAL COPYLEFT LICENSE 1.0 (TP-NCCL-1.0)
+Copyright (c) 2026 Tich Phong (DCS). All rights reserved.
+
+Official Repository: https://github.com/doccosau/Yue-Browser
+
+===============================================================================
+1. PURPOSE & GRANT OF RIGHTS (FREE & NON-COMMERCIAL USE ONLY)
+===============================================================================
+Subject strictly to the terms and conditions of this License, the Copyright
+Holder hereby grants You a worldwide, royalty-free, non-exclusive license to:
+
+  (a) Use and run official unmodified builds of Yue Browser free of charge for
+      personal or non-commercial purposes;
+  (b) Inspect, study, and audit the Source Code for security verification,
+      learning, and non-commercial research;
+  (c) Modify and redistribute the Source Code or non-commercial Derivative
+      Works, provided EVERY condition in Sections 2, 3, and 4 is strictly met.
+
+===============================================================================
+2. STRICT PROHIBITION ON COMMERCIAL USE
+===============================================================================
+You may NOT use, reproduce, modify, package, host, distribute, or deploy the
+Software or any Derivative Work for any Commercial Purpose. Prohibited acts
+include, without limitation:
+
+  (a) Selling, licensing, renting, or charging fees for the Software or access
+      to any Derivative Work;
+  (b) Monetizing via inserted advertisements, affiliate hijacking, telemetry,
+      paywalls, cryptomining, or bundled SDKs;
+  (c) Repackaging, rebranding, or publishing clones/derivatives on Google Play,
+      third-party app stores, or commercial distribution portals without prior
+      explicit written authorization from Tich Phong (DCS).
+
+===============================================================================
+3. SHARE-ALIKE / RECIPROCITY REQUIREMENT (COPYLEFT)
+===============================================================================
+If You publish, share, or distribute any Modification or Derivative Work:
+
+  (a) Complete Source Code Required: You MUST make the complete, buildable
+      corresponding Source Code of Your Modification or Derivative Work
+      publicly available at no charge under this EXACT SAME License
+      (TP-NCCL-1.0). Closed-source forks or binary-only redistributions are
+      strictly prohibited;
+  (b) Attribution Preservation: You MUST retain all original copyright notices,
+      this LICENSE file, THIRD_PARTY_NOTICES.md, and prominent credit to
+      "Tich Phong (DCS) - Yue Browser" with a link to the Official Repository;
+  (c) State Changes: You MUST clearly document any modifications made to the
+      original files and clearly distinguish Your version from official
+      releases.
+
+===============================================================================
+4. TRADEMARK, BRANDING & INFRASTRUCTURE PROTECTION
+===============================================================================
+This License grants NO rights whatsoever to any trademarks, service marks,
+product names, visual branding, or infrastructure belonging to the Copyright
+Holder. In any Derivative Work or fork, You MUST remove or replace:
+
+  (a) Brand names & identifiers: "Yue", "Yue Browser", "Nguyet", "Tich Phong",
+      "DCS", and the Android package ID "vn.tp.yue";
+  (b) Official visual assets: launcher icons, splash artwork, and proprietary
+      brand marks identifying official Tich Phong products;
+  (c) Private & ecosystem infrastructure: release signing certificates, VietQR
+      donation endpoints/accounts, and dedicated hosted backend endpoints
+      (such as *.tichphong.workers.dev). Derivative Works must not connect to
+      or consume quotas of Copyright Holder-operated backend workers.
+
+===============================================================================
+5. THIRD-PARTY COMPONENTS
+===============================================================================
+Yue Browser links against and incorporates open-source libraries and community
+filter lists governed by their own respective licenses (Apache-2.0, MIT, BSD,
+ISC, MPL-2.0, etc.). Those third-party notices and license terms are preserved
+in THIRD_PARTY_NOTICES.md and remain unmodified by this License.
+
+===============================================================================
+6. TERMINATION & DISCLAIMER OF WARRANTY
+===============================================================================
+Any breach of this License automatically terminates all rights granted to You
+hereunder.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
+FROM THE USE OR INABILITY TO USE THE SOFTWARE.

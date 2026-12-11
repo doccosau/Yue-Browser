@@ -4,14 +4,18 @@
   window.__yueDocStartBooted = true;
 
   var isTop = (window.top === window.self);
-  var bgEnabled = true;
+  var bgEnabled = (typeof window.__yueInitBgPlay === 'boolean') ? window.__yueInitBgPlay : false;
   var bgGuardUntil = 0;
   var inBackground = false;
   var pipGuard = false;
   var lastUserTapMs = 0;
   var lastPlayingMs = 0;
+  var lastTimeSyncMs = 0;
   var lastAutoResumeMs = 0;
+  var stopSuppressUntil = 0;
   var userPausedExplicitly = false;
+  var titleMutatedOnSpa = false;
+  var lastObservedHref = location.href;
   var activeMedia = null;
   var fsPipActive = false;
   var pipSheet = null;
@@ -200,8 +204,9 @@
 
   function collectTitle() {
     if (hasFreshMeta() && metaTitle) return metaTitle;
+    if (titleMutatedOnSpa && document.title) return document.title;
     var og = document.querySelector('meta[property="og:title"]');
-    return (og && og.content) || document.title || location.hostname;
+    return document.title || (og && og.content) || location.hostname;
   }
 
   function collectArtist() {
@@ -254,8 +259,15 @@
     try {
       var lastTopTitle = document.title;
       var syncTopMeta = function () {
+        if (location.href !== lastObservedHref) {
+          lastObservedHref = location.href;
+          titleMutatedOnSpa = false;
+        }
         if (document.title && document.title !== lastTopTitle) {
           lastTopTitle = document.title;
+          titleMutatedOnSpa = true;
+          metaUrl = '';
+          metaTitle = '';
           emitTopMeta();
         }
       };
@@ -278,7 +290,7 @@
     return (s && s.src && !s.src.startsWith('blob:')) ? s.src : '';
   }
 
-  function notifyMediaState(playing, el) {
+  function notifyMediaState(playing, el, isSeeked) {
     var dur = (el && isFinite(el.duration) && el.duration > 0) ? Math.floor(el.duration * 1000) : 0;
     var pos = (el && isFinite(el.currentTime)) ? Math.floor(el.currentTime * 1000) : 0;
     var isVideo = el && el.tagName === 'VIDEO';
@@ -289,6 +301,7 @@
       isTop: isTop,
       playing: !!playing,
       isVideo: !!isVideo,
+      seeked: !!isSeeked,
       title: collectTitle(),
       artist: collectArtist(),
       artwork: collectArtwork(),
@@ -329,7 +342,19 @@
     var t = ev.target;
     if (!isMediaEl(t) || t.paused) return;
     activeMedia = t;
-    lastPlayingMs = Date.now();
+    var now = Date.now();
+    lastPlayingMs = now;
+    if (now - lastTimeSyncMs >= 3000) {
+      lastTimeSyncMs = now;
+      notifyMediaState(true, t, false);
+    }
+  }, true);
+
+  document.addEventListener('seeked', function (ev) {
+    var t = ev.target;
+    if (!isMediaEl(t)) return;
+    lastTimeSyncMs = Date.now();
+    notifyMediaState(!t.paused, t, true);
   }, true);
 
   document.addEventListener('pause', function (ev) {
@@ -350,24 +375,41 @@
       }, 120);
       return;
     }
+    if (Date.now() < stopSuppressUntil) return;
     notifyMediaState(false, t);
   }, true);
 
   document.addEventListener('ended', function (ev) {
     var t = ev.target;
     if (!isMediaEl(t)) return;
+    if (Date.now() < stopSuppressUntil) return;
     notifyMediaState(false, t);
   }, true);
 
-  // Forward control commands from top frame to child iframes (e.g. embedded video players)
+  // Forward control commands from top frame to child iframes (strictly require ev.source === window.top)
   window.addEventListener('message', function (ev) {
     try {
+      if (window.top && ev.source !== window.top) return;
       var d = ev.data;
       if (d && d.__yueFwd === 1 && typeof window.__yueControl === 'function') {
         window.__yueControl(d.cmd, d.arg, true);
       }
     } catch (_) {}
   });
+
+  function isLikelyHlsPath(u) {
+    try {
+      var p = new URL(u, location.href).pathname.toLowerCase();
+      return /\.m3u8$/i.test(p);
+    } catch (_) { return false; }
+  }
+
+  function isLikelyResourceMediaPath(u) {
+    try {
+      var p = new URL(u, location.href).pathname.toLowerCase();
+      return /\.(mp4|m3u8|mpd|webm|mp3|m4a|flac|ogg|vtt|srt)$/i.test(p);
+    } catch (_) { return false; }
+  }
 
   // 4. Disguised HLS (#EXTM3U) & Multi-Media Sniffer (deduplicated fetch/XHR wrappers)
   function reportSniffed(url, hintType, confirmedHls) {
@@ -396,8 +438,8 @@
         if (reqUrl) {
           p.then(function (resp) {
             try {
-              var ct = (resp.headers && resp.headers.get('content-type')) || '';
-              if (ct.indexOf('mpegurl') >= 0 || reqUrl.indexOf('.m3u8') >= 0 || ct.indexOf('text/') >= 0 || ct.indexOf('octet-stream') >= 0) {
+              var ct = ((resp.headers && resp.headers.get('content-type')) || '').toLowerCase();
+              if (ct.indexOf('mpegurl') >= 0 || isLikelyHlsPath(reqUrl)) {
                 resp.clone().text().then(function (txt) {
                   if (txt && txt.trimStart().startsWith('#EXTM3U')) {
                     reportSniffed(resp.url || reqUrl, 'video', true);
@@ -439,15 +481,16 @@
       var u = els[i].currentSrc || els[i].src || '';
       if (u && (u.startsWith('http://') || u.startsWith('https://'))) {
         var hint = els[i].tagName === 'AUDIO' ? 'audio' : 'video';
-        reportSniffed(u, hint, u.indexOf('.m3u8') >= 0);
+        reportSniffed(u, hint, isLikelyHlsPath(u));
       }
     }
-    var imgs = document.querySelectorAll('img[src]');
+    var imgs = document.querySelectorAll('img');
     var imgCount = 0;
     for (var j = 0; j < imgs.length && imgCount < 30; j++) {
       var im = imgs[j];
-      if ((im.naturalWidth >= 240 && im.naturalHeight >= 180) && im.src && im.src.startsWith('http')) {
-        reportSniffed(im.src, 'image', false);
+      var imgUrl = im.currentSrc || im.src || '';
+      if ((im.naturalWidth >= 240 && im.naturalHeight >= 180) && imgUrl && imgUrl.startsWith('http')) {
+        reportSniffed(imgUrl, 'image', false);
         imgCount++;
       }
     }
@@ -455,8 +498,8 @@
       var perf = performance.getEntriesByType('resource');
       for (var k = 0; k < perf.length; k++) {
         var n = perf[k].name || '';
-        if (/\.(mp4|m3u8|mpd|webm|mp3|m4a|flac|ogg|vtt|srt)(\?|$)/i.test(n)) {
-          reportSniffed(n, '', n.indexOf('.m3u8') >= 0);
+        if (isLikelyResourceMediaPath(n)) {
+          reportSniffed(n, '', isLikelyHlsPath(n));
         }
       }
     } catch (_) {}
@@ -590,6 +633,7 @@
         break;
       case 'PAUSE':
         userPausedExplicitly = true;
+        if (arg === 'stop') stopSuppressUntil = Date.now() + 1200;
         if (el) { try { origMediaPause.call(el); } catch (_) {} }
         break;
       case 'TOGGLE':

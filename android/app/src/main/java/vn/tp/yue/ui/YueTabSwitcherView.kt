@@ -19,12 +19,11 @@ import vn.tp.yue.nativecore.YueNative
 import kotlin.math.abs
 
 /**
- * Multi-Mode Tab Switcher (Mi Browser style):
- * - 0: 2-Column Grid
- * - 1: Vertical Stack Cards (full-width preview)
- * - 2: Horizontal Carousel Cards
- * - 3: Compact List (high density)
- * Uses View.foreground for crisp uniform rounded active borders over thumbnail previews.
+ * Yue One-Handed Multi-Mode Tab Switcher:
+ * - Clear 2-segment header switcher: [ Normal | Incognito ] + separated Close All action
+ * - Floating Yue UI Bottom Dock: [ View Mode (SVG Picker) | + New Tab | Done ]
+ * - 4 visual modes (2-Column Grid, Vertical Cards, Horizontal Deck, Compact List) with
+ *   auto-scroll to active tab, domain labels, unified card radii, and swipe-to-close.
  */
 class YueTabSwitcherView(
     context: Context,
@@ -44,8 +43,10 @@ class YueTabSwitcherView(
     private var palette = YueTheme.resolve(context, incognito)
     private val headerRow = LinearLayout(context)
     private val contentHost = FrameLayout(context)
+    private val bottomDockHost = LinearLayout(context)
     private var currentTabs: List<TabManager.BrowserTab> = emptyList()
     private var currentActiveIndex: Int = 0
+    private var swipeClosing: Boolean = false
 
     init {
         orientation = VERTICAL
@@ -54,9 +55,11 @@ class YueTabSwitcherView(
         isFocusable = true
         addView(headerRow)
         addView(contentHost, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(bottomDockHost)
     }
 
     fun show(newPalette: YueTheme.Palette, tabs: List<TabManager.BrowserTab>, activeIndex: Int) {
+        swipeClosing = false
         palette = newPalette
         currentTabs = tabs
         currentActiveIndex = activeIndex
@@ -64,10 +67,12 @@ class YueTabSwitcherView(
         visibility = View.VISIBLE
         renderHeader(tabs.size)
         renderTabsByMode()
+        renderBottomDock()
     }
 
     fun hide() {
-        contentHost.removeAllViews() // Release all ImageView bitmap references immediately
+        swipeClosing = false
+        contentHost.removeAllViews()
         currentTabs = emptyList()
         visibility = View.GONE
     }
@@ -79,47 +84,76 @@ class YueTabSwitcherView(
         headerRow.removeAllViews()
         headerRow.orientation = HORIZONTAL
         headerRow.gravity = Gravity.CENTER_VERTICAL
-        headerRow.setBackgroundColor(palette.toolbarBg)
-        headerRow.setPadding(YueTheme.dp(context, 10f), YueTheme.dp(context, 8f), YueTheme.dp(context, 6f), YueTheme.dp(context, 8f))
+        headerRow.setBackgroundColor(palette.bg)
+        headerRow.setPadding(
+            YueTheme.dp(context, 14f),
+            YueTheme.dp(context, 10f),
+            YueTheme.dp(context, 10f),
+            YueTheme.dp(context, 8f)
+        )
 
-        val newTabBtn = YueTheme.text(context, "+ ${context.getString(R.string.new_tab)}", 13f, palette.accent, medium = true).apply {
-            background = YueTheme.ripple(context, palette.accentSoft, 18f, palette.isDark)
-            setPadding(YueTheme.dp(context, 12f), YueTheme.dp(context, 8f), YueTheme.dp(context, 12f), YueTheme.dp(context, 8f))
-            setOnClickListener {
-                hide()
-                callbacks.onNewTab()
+        val segWrap = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = YueTheme.rounded(palette.pillBg, 21f, context, palette.divider, 0.8f)
+            val p = YueTheme.dp(context, 3f)
+            setPadding(p, p, p, p)
+        }
+
+        fun makeSegment(
+            iconPath: String,
+            label: String,
+            active: Boolean,
+            onClick: () -> Unit
+        ): LinearLayout {
+            val segFill = if (active) YueTheme.settingsCard(palette) else Color.TRANSPARENT
+            val fg = if (active) palette.accent else palette.textSecondary
+            return LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER
+                background = YueTheme.ripple(context, segFill, 18f, palette.isDark)
+                if (active) elevation = YueTheme.dpF(context, 1.5f)
+                setPadding(YueTheme.dp(context, 10f), YueTheme.dp(context, 8f), YueTheme.dp(context, 10f), YueTheme.dp(context, 8f))
+                addView(YueIcons.iconView(context, iconPath, fg, 16f, 20f))
+                addView(YueTheme.text(context, label, 13f, fg, medium = active).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(YueTheme.dp(context, 6f), 0, 0, 0)
+                })
+                setOnClickListener { if (!active) onClick() }
             }
         }
-        val modeLabel = if (incognito) {
+
+        val normalLabel = if (!incognito) {
+            context.getString(R.string.tabs_normal, count)
+        } else {
+            context.getString(R.string.tabs_normal_short)
+        }
+        val incogLabel = if (incognito) {
             context.getString(R.string.tabs_incognito, count)
         } else {
-            context.getString(R.string.tabs_normal, count)
+            context.getString(R.string.tabs_incognito_short)
         }
-        val switchModeBtn = YueTheme.text(context, modeLabel, 13f, palette.textPrimary, medium = true).apply {
-            gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            background = YueTheme.ripple(context, palette.pillBg, 16f, palette.isDark)
-            setPadding(YueTheme.dp(context, 10f), YueTheme.dp(context, 8f), YueTheme.dp(context, 10f), YueTheme.dp(context, 8f))
-            setOnClickListener {
-                hide()
-                callbacks.onSwitchIncognito()
-            }
+
+        val normalSeg = makeSegment(YueIcons.LAYOUT, normalLabel, !incognito) {
+            hide()
+            callbacks.onSwitchIncognito()
         }
-        val viewModeBtn = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(context, YueIcons.LAYOUT, palette.textPrimary, 19f))
-            background = YueTheme.ripple(context, 0, 20f, palette.isDark)
-            contentDescription = context.getString(R.string.tab_view_mode_title)
-            layoutParams = LayoutParams(YueTheme.dp(context, 42f), YueTheme.dp(context, 42f))
-            setOnClickListener { showViewModePicker() }
+        val incogSeg = makeSegment(YueIcons.INCOGNITO, incogLabel, incognito) {
+            hide()
+            callbacks.onSwitchIncognito()
         }
+        segWrap.addView(normalSeg, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        segWrap.addView(incogSeg, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
         val closeAllBtn = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(context, YueIcons.TRASH, palette.textSecondary, 19f))
-            background = YueTheme.ripple(context, 0, 20f, palette.isDark)
+            setImageDrawable(YueIcons.stroke(context, YueIcons.TRASH, palette.danger, 19f))
+            background = YueTheme.ripple(context, Color.TRANSPARENT, 22f, palette.isDark)
             contentDescription = context.getString(R.string.close_all_tabs)
-            layoutParams = LayoutParams(YueTheme.dp(context, 42f), YueTheme.dp(context, 42f))
+            layoutParams = LayoutParams(YueTheme.dp(context, 44f), YueTheme.dp(context, 44f)).apply {
+                marginStart = YueTheme.dp(context, 8f)
+            }
             setOnClickListener {
                 YueDialogs.showConfirm(
                     ctx = context,
@@ -137,45 +171,147 @@ class YueTabSwitcherView(
                 )
             }
         }
+
+        headerRow.addView(segWrap, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        headerRow.addView(closeAllBtn)
+    }
+
+    private fun renderBottomDock() {
+        bottomDockHost.removeAllViews()
+        bottomDockHost.orientation = VERTICAL
+        bottomDockHost.gravity = Gravity.CENTER_HORIZONTAL
+        bottomDockHost.setBackgroundColor(palette.bg)
+        bottomDockHost.setPadding(
+            YueTheme.dp(context, 16f),
+            YueTheme.dp(context, 6f),
+            YueTheme.dp(context, 16f),
+            YueTheme.dp(context, 10f)
+        )
+
+        val dockFill = YueTheme.withAlpha(palette.toolbarBg, if (palette.isDark) 240 else 248)
+        val dock = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = YueTheme.rounded(dockFill, 26f, context, palette.divider, 0.85f)
+            elevation = YueTheme.dpF(context, 8f)
+            val hp = YueTheme.dp(context, 7f)
+            setPadding(hp, YueTheme.dp(context, 5f), hp, YueTheme.dp(context, 5f))
+        }
+
+        val viewModeBtn = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(YueIcons.stroke(context, YueIcons.LAYOUT, palette.textPrimary, 20f))
+            background = YueTheme.ripple(context, Color.TRANSPARENT, 22f, palette.isDark)
+            contentDescription = context.getString(R.string.tab_view_mode_title)
+            layoutParams = LayoutParams(YueTheme.dp(context, 44f), YueTheme.dp(context, 44f))
+            setOnClickListener { showViewModePicker() }
+        }
+
+        val onAccentColor = YueTheme.onAccent(palette)
+        val newTabBtn = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER
+            background = YueTheme.ripple(context, palette.accent, 21f, palette.isDark)
+            setPadding(YueTheme.dp(context, 16f), 0, YueTheme.dp(context, 18f), 0)
+            layoutParams = LayoutParams(0, YueTheme.dp(context, 42f), 1f).apply {
+                marginStart = YueTheme.dp(context, 8f)
+                marginEnd = YueTheme.dp(context, 8f)
+            }
+            addView(YueIcons.iconView(context, YueIcons.PLUS, onAccentColor, 18f, 20f))
+            addView(YueTheme.text(context, context.getString(R.string.new_tab), 14f, onAccentColor, medium = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(YueTheme.dp(context, 6f), 0, 0, 0)
+            })
+            setOnClickListener {
+                hide()
+                callbacks.onNewTab()
+            }
+        }
+
         val doneBtn = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(context, YueIcons.CLOSE, palette.textPrimary, 20f))
-            background = YueTheme.ripple(context, 0, 20f, palette.isDark)
+            setImageDrawable(YueIcons.stroke(context, YueIcons.CHECK, palette.textPrimary, 21f, 2f))
+            background = YueTheme.ripple(context, Color.TRANSPARENT, 22f, palette.isDark)
             contentDescription = context.getString(R.string.done)
-            layoutParams = LayoutParams(YueTheme.dp(context, 42f), YueTheme.dp(context, 42f))
+            layoutParams = LayoutParams(YueTheme.dp(context, 44f), YueTheme.dp(context, 44f))
             setOnClickListener {
                 hide()
                 callbacks.onDismiss()
             }
         }
 
-        headerRow.addView(newTabBtn)
-        headerRow.addView(View(context), LayoutParams(YueTheme.dp(context, 6f), 1))
-        headerRow.addView(switchModeBtn, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        headerRow.addView(viewModeBtn)
-        headerRow.addView(closeAllBtn)
-        headerRow.addView(doneBtn)
+        dock.addView(viewModeBtn)
+        dock.addView(newTabBtn)
+        dock.addView(doneBtn)
+        bottomDockHost.addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     private fun showViewModePicker() {
-        val options = listOf(
-            context.getString(R.string.tab_view_grid),
-            context.getString(R.string.tab_view_vertical),
-            context.getString(R.string.tab_view_horizontal),
-            context.getString(R.string.tab_view_list)
+        val modes = listOf(
+            MODE_GRID to context.getString(R.string.tab_view_grid),
+            MODE_VERTICAL_CARDS to context.getString(R.string.tab_view_vertical),
+            MODE_HORIZONTAL to context.getString(R.string.tab_view_horizontal),
+            MODE_COMPACT_LIST to context.getString(R.string.tab_view_list)
         )
         val cur = currentMode()
-        YueDialogs.showSingleChoice(
-            ctx = context,
-            title = context.getString(R.string.tab_view_mode_title),
-            options = options,
-            selectedIndex = cur,
-            iconPath = YueIcons.LAYOUT,
-            palette = palette
-        ) { which ->
-            YuePrefsClient.putInt(context, YuePrefsClient.KEY_TAB_VIEW_MODE, which)
-            renderTabsByMode()
+        var dlg: android.app.Dialog? = null
+        val col = LinearLayout(context).apply { orientation = VERTICAL }
+        val gap = YueTheme.dp(context, 10f)
+        var i = 0
+        while (i < modes.size) {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    if (i + 2 < modes.size) bottomMargin = gap
+                }
+            }
+            for (c in 0..1) {
+                val (modeId, label) = modes[i + c]
+                val sel = modeId == cur
+                val card = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    background = YueTheme.ripple(
+                        context,
+                        if (sel) palette.accentSoft else palette.pillBg,
+                        16f,
+                        palette.isDark,
+                        if (sel) palette.accent else palette.divider,
+                        if (sel) 1.8f else 0.8f
+                    )
+                    setPadding(YueTheme.dp(context, 10f), YueTheme.dp(context, 12f), YueTheme.dp(context, 10f), YueTheme.dp(context, 10f))
+                    addView(ImageView(context).apply {
+                        scaleType = ImageView.ScaleType.CENTER
+                        setImageDrawable(YueIllustrations.tabViewWireframe(context, modeId, palette, sel))
+                    }, LayoutParams(YueTheme.dp(context, 68f), YueTheme.dp(context, 94f)))
+                    addView(YueTheme.text(context, label, 12.5f, if (sel) palette.accent else palette.textPrimary, medium = true).apply {
+                        gravity = Gravity.CENTER
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, YueTheme.dp(context, 8f), 0, 0)
+                    })
+                    setOnClickListener {
+                        dlg?.dismiss()
+                        YuePrefsClient.putInt(context, YuePrefsClient.KEY_TAB_VIEW_MODE, modeId)
+                        renderTabsByMode()
+                    }
+                }
+                row.addView(card, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (c == 0) marginEnd = gap / 2 else marginStart = gap / 2
+                })
+            }
+            col.addView(row)
+            i += 2
         }
+        dlg = YueDialogs.showStyledDialog(
+            ctx = context,
+            palette = palette,
+            title = context.getString(R.string.tab_view_mode_title),
+            iconPath = YueIcons.LAYOUT,
+            asBottomSheet = true,
+            body = col
+        )
     }
 
     private fun renderTabsByMode() {
@@ -189,25 +325,26 @@ class YueTabSwitcherView(
     }
 
     private fun renderGrid() {
+        val pad = YueTheme.dp(context, 14f)
         val gridCol = LinearLayout(context).apply {
             orientation = VERTICAL
-            val pad = YueTheme.dp(context, 12f)
-            setPadding(pad, pad, pad, pad)
+            setPadding(pad, YueTheme.dp(context, 6f), pad, YueTheme.dp(context, 16f))
         }
         val gap = YueTheme.dp(context, 10f)
+        val cardH = YueTheme.dp(context, 218f)
         var i = 0
         while (i < currentTabs.size) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 setPadding(0, 0, 0, gap)
             }
-            val leftCard = buildPreviewCard(currentTabs[i], i, i == currentActiveIndex, showHost = false)
-            row.addView(leftCard, LayoutParams(0, YueTheme.dp(context, 215f), 1f).apply {
+            val leftCard = buildPreviewCard(currentTabs[i], i, i == currentActiveIndex, showHost = true, cornerDp = 18f)
+            row.addView(leftCard, LayoutParams(0, cardH, 1f).apply {
                 marginEnd = gap / 2
             })
             if (i + 1 < currentTabs.size) {
-                val rightCard = buildPreviewCard(currentTabs[i + 1], i + 1, i + 1 == currentActiveIndex, showHost = false)
-                row.addView(rightCard, LayoutParams(0, YueTheme.dp(context, 215f), 1f).apply {
+                val rightCard = buildPreviewCard(currentTabs[i + 1], i + 1, i + 1 == currentActiveIndex, showHost = true, cornerDp = 18f)
+                row.addView(rightCard, LayoutParams(0, cardH, 1f).apply {
                     marginStart = gap / 2
                 })
             } else {
@@ -216,7 +353,13 @@ class YueTabSwitcherView(
             gridCol.addView(row)
             i += 2
         }
-        val scroll = ScrollView(context).apply { addView(gridCol) }
+        val scroll = YueTheme.createScrollView(context, gridCol).apply {
+            post {
+                val activeRow = currentActiveIndex.coerceAtLeast(0) / 2
+                val y = (activeRow * (cardH + gap) - gap).coerceAtLeast(0)
+                scrollTo(0, y)
+            }
+        }
         contentHost.addView(scroll, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
@@ -226,19 +369,19 @@ class YueTabSwitcherView(
         val listCol = LinearLayout(context).apply {
             orientation = VERTICAL
             val hPad = YueTheme.dp(context, 16f)
-            setPadding(hPad, YueTheme.dp(context, 14f), hPad, YueTheme.dp(context, 24f))
+            setPadding(hPad, YueTheme.dp(context, 8f), hPad, YueTheme.dp(context, 18f))
         }
-        val cardH = YueTheme.dp(context, 232f)
+        val cardH = YueTheme.dp(context, 226f)
         val gap = YueTheme.dp(context, 14f)
+        val swipeW = (context.resources.displayMetrics.widthPixels - YueTheme.dp(context, 32f)).coerceAtLeast(1)
         currentTabs.forEachIndexed { idx, tab ->
-            val card = buildPreviewCard(tab, idx, idx == currentActiveIndex, showHost = true, cornerDp = 20f)
+            val card = buildPreviewCard(tab, idx, idx == currentActiveIndex, showHost = true, cornerDp = 18f)
+            attachSwipeHorizontalToClose(card, idx, swipeW)
             listCol.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, cardH).apply {
                 bottomMargin = gap
             })
         }
-        val scroll = ScrollView(context).apply {
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(listCol)
+        val scroll = YueTheme.createScrollView(context, listCol).apply {
             post {
                 val y = (currentActiveIndex * (cardH + gap) - gap).coerceAtLeast(0)
                 scrollTo(0, y)
@@ -251,19 +394,21 @@ class YueTabSwitcherView(
 
     private fun renderHorizontalCarousel() {
         val metrics = context.resources.displayMetrics
-        val cardW = (metrics.widthPixels * 0.76f).toInt().coerceAtLeast(YueTheme.dp(context, 240f))
-        val cardH = (metrics.heightPixels * 0.64f).toInt().coerceAtLeast(YueTheme.dp(context, 340f))
+        val isLandscape = metrics.widthPixels > metrics.heightPixels
+        val cardW = (metrics.widthPixels * if (isLandscape) 0.42f else 0.76f).toInt().coerceAtLeast(YueTheme.dp(context, 220f))
+        val maxSafeH = (metrics.heightPixels * 0.62f).toInt().coerceAtLeast(YueTheme.dp(context, 180f))
+        val cardH = (metrics.heightPixels * 0.56f).toInt().coerceAtMost(maxSafeH)
         val gap = YueTheme.dp(context, 14f)
         val step = cardW + gap
         val sidePad = ((metrics.widthPixels - cardW) / 2).coerceAtLeast(YueTheme.dp(context, 22f))
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(sidePad, YueTheme.dp(context, 20f), sidePad, YueTheme.dp(context, 20f))
+            setPadding(sidePad, YueTheme.dp(context, 12f), sidePad, YueTheme.dp(context, 12f))
         }
         val cards = mutableListOf<View>()
         currentTabs.forEachIndexed { idx, tab ->
-            val card = buildPreviewCard(tab, idx, idx == currentActiveIndex, showHost = true, cornerDp = 22f)
+            val card = buildPreviewCard(tab, idx, idx == currentActiveIndex, showHost = true, cornerDp = 18f)
             attachSwipeUpToClose(card, idx, cardH)
             cards.add(card)
             row.addView(card, LayoutParams(cardW, cardH).apply {
@@ -286,11 +431,11 @@ class YueTabSwitcherView(
         val hScroll = object : HorizontalScrollView(context) {
             private var pendingFling = false
             override fun fling(velocityX: Int) {
-                val cur = ((scrollX + step / 2) / step).coerceIn(0, currentTabs.lastIndex.coerceAtLeast(0))
+                val maxIdx = currentTabs.lastIndex.coerceAtLeast(0)
                 val target = when {
-                    velocityX > 420 -> (cur + 1).coerceAtMost(currentTabs.lastIndex.coerceAtLeast(0))
-                    velocityX < -420 -> (cur - 1).coerceAtLeast(0)
-                    else -> cur
+                    velocityX > 420 -> kotlin.math.ceil((scrollX + step * 0.12f) / step.toDouble()).toInt().coerceIn(0, maxIdx)
+                    velocityX < -420 -> kotlin.math.floor((scrollX - step * 0.12f) / step.toDouble()).toInt().coerceIn(0, maxIdx)
+                    else -> ((scrollX + step / 2) / step).coerceIn(0, maxIdx)
                 }
                 pendingFling = true
                 post { smoothScrollTo(target * step, 0) }
@@ -340,6 +485,8 @@ class YueTabSwitcherView(
                     val dy = ev.rawY - downY
                     if (!dragging && dy < -touchSlop && abs(dy) > abs(dx) * 1.15f) {
                         dragging = true
+                        v.isPressed = false
+                        v.jumpDrawablesToCurrentState()
                         v.parent?.requestDisallowInterceptTouchEvent(true)
                     }
                     if (dragging) {
@@ -352,13 +499,18 @@ class YueTabSwitcherView(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (dragging) {
                         dragging = false
+                        v.isPressed = false
                         v.parent?.requestDisallowInterceptTouchEvent(false)
-                        if (ev.actionMasked == MotionEvent.ACTION_UP && v.translationY < -closeThreshold) {
+                        if (!swipeClosing && ev.actionMasked == MotionEvent.ACTION_UP && v.translationY < -closeThreshold) {
+                            swipeClosing = true
                             v.animate()
                                 .translationY(-cardH * 0.78f)
                                 .alpha(0f)
                                 .setDuration(150L)
-                                .withEndAction { callbacks.onCloseTab(index) }
+                                .withEndAction {
+                                    swipeClosing = false
+                                    callbacks.onCloseTab(index)
+                                }
                                 .start()
                         } else {
                             v.animate().translationY(0f).alpha(1f).setDuration(180L).start()
@@ -371,13 +523,72 @@ class YueTabSwitcherView(
         }
     }
 
+    private fun attachSwipeHorizontalToClose(view: View, index: Int, viewW: Int) {
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        val closeThreshold = YueTheme.dpF(context, 108f)
+        var downX = 0f
+        var downY = 0f
+        var dragging = false
+        view.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.rawX
+                    downY = ev.rawY
+                    dragging = false
+                    v.animate().cancel()
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - downX
+                    val dy = ev.rawY - downY
+                    if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.35f) {
+                        dragging = true
+                        v.isPressed = false
+                        v.jumpDrawablesToCurrentState()
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    if (dragging) {
+                        v.translationX = dx
+                        v.alpha = (1f - abs(dx) / (viewW * 0.72f)).coerceIn(0.2f, 1f)
+                        return@setOnTouchListener true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        dragging = false
+                        v.isPressed = false
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        if (!swipeClosing && ev.actionMasked == MotionEvent.ACTION_UP && abs(v.translationX) > closeThreshold) {
+                            swipeClosing = true
+                            val dir = if (v.translationX >= 0f) 1f else -1f
+                            v.animate()
+                                .translationX(dir * viewW * 0.85f)
+                                .alpha(0f)
+                                .setDuration(140L)
+                                .withEndAction {
+                                    swipeClosing = false
+                                    callbacks.onCloseTab(index)
+                                }
+                                .start()
+                        } else {
+                            v.animate().translationX(0f).alpha(1f).setDuration(180L).start()
+                        }
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
+        }
+    }
+
     private fun renderCompactList() {
         val col = LinearLayout(context).apply {
             orientation = VERTICAL
-            val p = YueTheme.dp(context, 12f)
-            setPadding(p, p, p, YueTheme.dp(context, 20f))
+            val hPad = YueTheme.dp(context, 16f)
+            setPadding(hPad, YueTheme.dp(context, 6f), hPad, YueTheme.dp(context, 18f))
         }
         val cardBg = YueTheme.settingsCard(palette)
+        val swipeW = (context.resources.displayMetrics.widthPixels - YueTheme.dp(context, 32f)).coerceAtLeast(1)
+        val approxRowStep = YueTheme.dp(context, 70f)
         currentTabs.forEachIndexed { idx, tab ->
             val isActive = idx == currentActiveIndex
             val strokeColor = if (isActive) palette.accent else palette.divider
@@ -385,7 +596,7 @@ class YueTabSwitcherView(
             val rowCard = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = YueTheme.rounded(cardBg, 14f, context)
+                background = YueTheme.ripple(context, cardBg, 14f, palette.isDark)
                 foreground = YueTheme.rounded(Color.TRANSPARENT, 14f, context, strokeColor, strokeDp)
                 clipToOutline = true
                 setPadding(YueTheme.dp(context, 12f), YueTheme.dp(context, 10f), YueTheme.dp(context, 6f), YueTheme.dp(context, 10f))
@@ -394,10 +605,11 @@ class YueTabSwitcherView(
                     callbacks.onSelectTab(idx)
                 }
             }
+            attachSwipeHorizontalToClose(rowCard, idx, swipeW)
 
             val badge = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                background = YueTheme.rounded(if (isActive) palette.accentSoft else palette.pillBg, 10f, context)
+                background = YueTheme.rounded(if (isActive) palette.accentSoft else palette.pillBg, 12f, context)
                 clipToOutline = true
                 val bmp = tab.thumbnail
                 when {
@@ -408,11 +620,11 @@ class YueTabSwitcherView(
                     }
                     else -> {
                         scaleType = ImageView.ScaleType.CENTER
-                        setImageDrawable(YueIcons.stroke(context, YueIcons.BOOKMARK, if (isActive) palette.accent else palette.textSecondary, 18f))
+                        setImageDrawable(YueIcons.stroke(context, YueIcons.LANGUAGE, if (isActive) palette.accent else palette.textSecondary, 18f))
                     }
                 }
             }
-            rowCard.addView(badge, LayoutParams(YueTheme.dp(context, 38f), YueTheme.dp(context, 38f)))
+            rowCard.addView(badge, LayoutParams(YueTheme.dp(context, 42f), YueTheme.dp(context, 42f)))
 
             val textCol = LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -424,7 +636,7 @@ class YueTabSwitcherView(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
-            textCol.addView(YueTheme.text(context, subText, 11.5f, palette.textSecondary).apply {
+            textCol.addView(YueTheme.text(context, subText, 12f, palette.textSecondary).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
@@ -432,9 +644,10 @@ class YueTabSwitcherView(
 
             val closeBtn = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER
+                contentDescription = context.getString(R.string.close)
                 setImageDrawable(YueIcons.stroke(context, YueIcons.CLOSE, palette.textSecondary, 16f))
-                background = YueTheme.ripple(context, 0, 18f, palette.isDark)
-                layoutParams = LayoutParams(YueTheme.dp(context, 38f), YueTheme.dp(context, 38f))
+                background = YueTheme.ripple(context, Color.TRANSPARENT, 20f, palette.isDark)
+                layoutParams = LayoutParams(YueTheme.dp(context, 40f), YueTheme.dp(context, 40f))
                 setOnClickListener { callbacks.onCloseTab(idx) }
             }
             rowCard.addView(closeBtn)
@@ -443,7 +656,12 @@ class YueTabSwitcherView(
                 bottomMargin = YueTheme.dp(context, 8f)
             })
         }
-        val scroll = ScrollView(context).apply { addView(col) }
+        val scroll = YueTheme.createScrollView(context, col).apply {
+            post {
+                val y = (currentActiveIndex * approxRowStep - approxRowStep).coerceAtLeast(0)
+                scrollTo(0, y)
+            }
+        }
         contentHost.addView(scroll, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
@@ -461,8 +679,8 @@ class YueTabSwitcherView(
         val cardBg = YueTheme.settingsCard(palette)
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = YueTheme.rounded(cardBg, cornerDp, context)
-            // Draw stroke OVER children so opaque thumbnails never cover the left/right/bottom border!
+            background = YueTheme.ripple(context, cardBg, cornerDp, palette.isDark)
+            // Draw stroke OVER children so opaque thumbnails never cover the left/right/bottom border
             foreground = YueTheme.rounded(Color.TRANSPARENT, cornerDp, context, strokeColor, strokeDp)
             clipToOutline = true
             elevation = YueTheme.dpF(context, if (isActive) 4f else 1.5f)
@@ -471,7 +689,7 @@ class YueTabSwitcherView(
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(if (isActive) palette.accentSoft else cardBg)
-            setPadding(YueTheme.dp(context, 11f), YueTheme.dp(context, 4f), YueTheme.dp(context, 4f), YueTheme.dp(context, 4f))
+            setPadding(YueTheme.dp(context, 10f), YueTheme.dp(context, 4f), YueTheme.dp(context, 4f), YueTheme.dp(context, 4f))
         }
         val titleText = tab.title.ifBlank { if (tab.isNtp) context.getString(R.string.new_tab) else tab.url }
         val titleCol = LinearLayout(context).apply { orientation = VERTICAL }
@@ -490,9 +708,10 @@ class YueTabSwitcherView(
 
         val closeBtn = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(context, YueIcons.CLOSE, palette.textSecondary, 16f))
-            background = YueTheme.ripple(context, 0, 18f, palette.isDark)
-            layoutParams = LayoutParams(YueTheme.dp(context, 36f), YueTheme.dp(context, 36f))
+            contentDescription = context.getString(R.string.close)
+            setImageDrawable(YueIcons.stroke(context, YueIcons.CLOSE, palette.textSecondary, 15.5f))
+            background = YueTheme.ripple(context, Color.TRANSPARENT, 20f, palette.isDark)
+            layoutParams = LayoutParams(YueTheme.dp(context, 40f), YueTheme.dp(context, 40f))
             setOnClickListener { callbacks.onCloseTab(index) }
         }
         titleRow.addView(closeBtn)
@@ -513,9 +732,22 @@ class YueTabSwitcherView(
                 setImageDrawable(YueIcons.brandEmblem(context, palette.accent, 34f))
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         } else {
-            preview.addView(YueTheme.text(context, titleText.take(1).uppercase(), 24f, palette.textSecondary, medium = true).apply {
+            val placeholder = LinearLayout(context).apply {
+                orientation = VERTICAL
                 gravity = Gravity.CENTER
-            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+            val monogram = YueTheme.text(
+                context,
+                titleText.take(1).uppercase(),
+                20f,
+                palette.accent,
+                medium = true
+            ).apply {
+                gravity = Gravity.CENTER
+                background = YueTheme.rounded(palette.accentSoft, 24f, context)
+            }
+            placeholder.addView(monogram, LayoutParams(YueTheme.dp(context, 48f), YueTheme.dp(context, 48f)))
+            preview.addView(placeholder, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         card.addView(preview, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         card.setOnClickListener {

@@ -65,26 +65,29 @@ object PipController {
 
         val baseCode = if (forCinema) 710 else 700
         val maxActions = try { activity.maxNumPictureInPictureActions } catch (_: RuntimeException) { 3 }
+        val pauseTitle = activity.getString(vn.tp.yue.R.string.media_action_pause)
+        val playTitle = activity.getString(vn.tp.yue.R.string.media_action_play)
+        val bgTitle = activity.getString(vn.tp.yue.R.string.pip_bg_audio)
         val actions = if (!forCinema) {
             if (maxActions >= 4) {
                 listOf(
                     mkAction(rewAct, baseCode + 1, YueIcons.REWIND_10, "-10s"),
-                    mkAction(togAct, baseCode + 2, if (playing) YueIcons.PAUSE else YueIcons.PLAY, if (playing) "Pause" else "Play"),
+                    mkAction(togAct, baseCode + 2, if (playing) YueIcons.PAUSE else YueIcons.PLAY, if (playing) pauseTitle else playTitle),
                     mkAction(fwdAct, baseCode + 3, YueIcons.FORWARD_10, "+10s"),
-                    mkAction(ACTION_BROWSER_BG_AUDIO, baseCode + 4, YueIcons.HEADPHONES, "Background Audio")
+                    mkAction(ACTION_BROWSER_BG_AUDIO, baseCode + 4, YueIcons.HEADPHONES, bgTitle)
                 )
             } else {
                 // On 3-action phones: [-10s] [Play/Pause] [Headphones -> Background Audio] (YouTube Premium style!)
                 listOf(
                     mkAction(rewAct, baseCode + 1, YueIcons.REWIND_10, "-10s"),
-                    mkAction(togAct, baseCode + 2, if (playing) YueIcons.PAUSE else YueIcons.PLAY, if (playing) "Pause" else "Play"),
-                    mkAction(ACTION_BROWSER_BG_AUDIO, baseCode + 4, YueIcons.HEADPHONES, "Background Audio")
+                    mkAction(togAct, baseCode + 2, if (playing) YueIcons.PAUSE else YueIcons.PLAY, if (playing) pauseTitle else playTitle),
+                    mkAction(ACTION_BROWSER_BG_AUDIO, baseCode + 4, YueIcons.HEADPHONES, bgTitle)
                 )
             }
         } else {
             listOf(
                 mkAction(rewAct, baseCode + 1, YueIcons.REWIND_10, "-10s"),
-                mkAction(togAct, baseCode + 2, if (playing) YueIcons.PAUSE else YueIcons.PLAY, if (playing) "Pause" else "Play"),
+                mkAction(togAct, baseCode + 2, if (playing) YueIcons.PAUSE else YueIcons.PLAY, if (playing) pauseTitle else playTitle),
                 mkAction(fwdAct, baseCode + 3, YueIcons.FORWARD_10, "+10s")
             )
         }

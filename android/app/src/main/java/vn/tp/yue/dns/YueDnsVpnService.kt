@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -25,6 +26,8 @@ class YueDnsVpnService : VpnService() {
 
     private var tunPfd: ParcelFileDescriptor? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var captivePaused: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
@@ -34,7 +37,7 @@ class YueDnsVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP ||
             !YuePrefsClient.getBool(this, YuePrefsClient.KEY_DNS_ENABLED, false) ||
-            !YueApp.isAnyProcessForeground()
+            !YueApp.isAnyProcessForeground(applicationContext)
         ) {
             disconnectNow()
             return START_NOT_STICKY
@@ -48,6 +51,12 @@ class YueDnsVpnService : VpnService() {
         val provider = YuePrefsClient.getString(this, YuePrefsClient.KEY_DNS_PROVIDER, "auto")
         val customUrl = YuePrefsClient.getString(this, YuePrefsClient.KEY_DNS_CUSTOM_URL, "")
         val physNet = findActivePhysicalNetwork(this)
+        if (physNet != null && isCaptivePortalNetwork(this, physNet)) {
+            captivePaused = true
+            registerNetworkCallback()
+            return
+        }
+        captivePaused = false
         val hasIpv6 = hasGlobalIpv6(this, physNet)
 
         val pfd = establishTunnel(provider, physNet, dualStack = hasIpv6)
@@ -97,9 +106,20 @@ class YueDnsVpnService : VpnService() {
 
     private fun registerNetworkCallback() {
         val cm = getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        unregisterNetworkCallback()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (isVpnTransport(cm, network)) return
+                if (isCaptivePortalNetwork(this@YueDnsVpnService, network)) {
+                    captivePaused = true
+                    teardown(keepNetworkWatch = true)
+                    return
+                }
+                if (captivePaused) {
+                    captivePaused = false
+                    startTunnel()
+                    return
+                }
                 if (Build.VERSION.SDK_INT >= 22) {
                     try {
                         setUnderlyingNetworks(arrayOf(network))
@@ -111,6 +131,17 @@ class YueDnsVpnService : VpnService() {
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return
+                val isPortal = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                if (isPortal) {
+                    captivePaused = true
+                    teardown(keepNetworkWatch = true)
+                    return
+                }
+                if (captivePaused && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    captivePaused = false
+                    startTunnel()
+                    return
+                }
                 if (Build.VERSION.SDK_INT >= 22) {
                     try {
                         setUnderlyingNetworks(arrayOf(network))
@@ -133,7 +164,10 @@ class YueDnsVpnService : VpnService() {
         }
         networkCallback = cb
         try {
-            cm.registerDefaultNetworkCallback(cb)
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, cb)
         } catch (_: RuntimeException) {
         }
     }
@@ -157,9 +191,11 @@ class YueDnsVpnService : VpnService() {
     }
 
     @Synchronized
-    private fun teardown() {
+    private fun teardown(keepNetworkWatch: Boolean = false) {
         RUNNING.set(false)
-        unregisterNetworkCallback()
+        if (!keepNetworkWatch) {
+            unregisterNetworkCallback()
+        }
         if (Build.VERSION.SDK_INT >= 22) {
             try {
                 setUnderlyingNetworks(null)
@@ -210,7 +246,9 @@ class YueDnsVpnService : VpnService() {
             val active = if (Build.VERSION.SDK_INT >= 23) cm.activeNetwork else null
             if (active != null) {
                 val caps = cm.getNetworkCapabilities(active)
-                if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+                ) {
                     return active
                 }
             }
@@ -218,7 +256,21 @@ class YueDnsVpnService : VpnService() {
             return cm.allNetworks.firstOrNull { net ->
                 val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
                 !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+            } ?: cm.allNetworks.firstOrNull { net ->
+                val caps = cm.getNetworkCapabilities(net) ?: return@firstOrNull false
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                     caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }
+
+        fun isCaptivePortalNetwork(ctx: Context, network: Network): Boolean {
+            val cm = ctx.getSystemService(CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            return try {
+                cm.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
+            } catch (_: Exception) {
+                false
             }
         }
 
@@ -259,7 +311,7 @@ class YueDnsVpnService : VpnService() {
         }
 
         fun ensureStartedIfForeground(ctx: Context) {
-            if (!YueApp.isAnyProcessForeground()) return
+            if (!YueApp.isAnyProcessForeground(ctx)) return
             if (!YuePrefsClient.getBool(ctx, YuePrefsClient.KEY_DNS_ENABLED, false)) return
             if (!isPermissionGranted(ctx)) return
             try {
@@ -274,7 +326,7 @@ class YueDnsVpnService : VpnService() {
          */
         fun stopCleanly(ctx: Context) {
             activeInstance?.disconnectNow()
-            if (YueApp.isAnyProcessForeground()) {
+            if (YueApp.isAnyProcessForeground(ctx)) {
                 try {
                     ctx.startService(Intent(ctx, YueDnsVpnService::class.java).setAction(ACTION_STOP))
                 } catch (_: RuntimeException) {

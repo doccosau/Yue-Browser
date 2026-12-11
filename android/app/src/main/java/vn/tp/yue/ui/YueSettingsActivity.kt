@@ -32,6 +32,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.tp.yue.R
 import vn.tp.yue.core.ExternalAppLauncher
 import vn.tp.yue.core.UserAgentManager
@@ -66,6 +68,7 @@ class YueSettingsActivity : Activity() {
         BROWSING,
         LANGUAGE,
         PRIVACY,
+        SITE_PERMISSIONS,
         MEDIA,
         STORAGE,
         ECOSYSTEM,
@@ -134,11 +137,13 @@ class YueSettingsActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (currentPage != Page.ROOT && !launchedDirectlyToSubPage) {
-            navigateTo(Page.ROOT)
-        } else {
-            @Suppress("DEPRECATION")
-            super.onBackPressed()
+        when {
+            currentPage == Page.SITE_PERMISSIONS -> navigateTo(Page.PRIVACY)
+            currentPage != Page.ROOT && !launchedDirectlyToSubPage -> navigateTo(Page.ROOT)
+            else -> {
+                @Suppress("DEPRECATION")
+                super.onBackPressed()
+            }
         }
     }
 
@@ -179,7 +184,11 @@ class YueSettingsActivity : Activity() {
                 YueTheme.dp(this@YueSettingsActivity, 44f)
             )
             setOnClickListener {
-                if (currentPage != Page.ROOT && !launchedDirectlyToSubPage) navigateTo(Page.ROOT) else finish()
+                when {
+                    currentPage == Page.SITE_PERMISSIONS -> navigateTo(Page.PRIVACY)
+                    currentPage != Page.ROOT && !launchedDirectlyToSubPage -> navigateTo(Page.ROOT)
+                    else -> finish()
+                }
             }
         }
         topTitleTv = YueTheme.text(this, getString(R.string.settings), 20f, palette.textPrimary, medium = true).apply {
@@ -196,10 +205,7 @@ class YueSettingsActivity : Activity() {
             val hPad = YueTheme.dp(this@YueSettingsActivity, 16f)
             setPadding(hPad, YueTheme.dp(this@YueSettingsActivity, 4f), hPad, YueTheme.dp(this@YueSettingsActivity, 28f))
         }
-        scrollView = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(listCol)
-        }
+        scrollView = YueTheme.createScrollView(this, listCol)
         rootView.addView(scrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(rootView)
         renderCurrentPage(scrollToTop = false)
@@ -213,6 +219,7 @@ class YueSettingsActivity : Activity() {
             Page.BROWSING -> getString(R.string.settings_browsing)
             Page.LANGUAGE -> getString(R.string.language)
             Page.PRIVACY -> getString(R.string.settings_privacy)
+            Page.SITE_PERMISSIONS -> getString(R.string.settings_site_permissions)
             Page.MEDIA -> getString(R.string.settings_media)
             Page.STORAGE -> getString(R.string.settings_storage)
             Page.ECOSYSTEM -> getString(R.string.ecosystem_subscreen_title)
@@ -225,6 +232,7 @@ class YueSettingsActivity : Activity() {
             Page.BROWSING -> renderBrowsingPage()
             Page.LANGUAGE -> renderLanguagePage()
             Page.PRIVACY -> renderPrivacyPage()
+            Page.SITE_PERMISSIONS -> renderSitePermissionsPage()
             Page.MEDIA -> renderMediaPage()
             Page.STORAGE -> renderStoragePage()
             Page.ECOSYSTEM -> YueEcosystemPage.render(
@@ -274,8 +282,14 @@ class YueSettingsActivity : Activity() {
         appendToCard(basicsCard, buildNavRow(
             YueIcons.SEARCH,
             getString(R.string.settings_browsing),
-            "${searchEngineLabel(curSe)} · ${YuePrefsClient.getString(this, YuePrefsClient.KEY_UA_PRESET, UserAgentManager.PRESET_DEFAULT)}"
+            "${searchEngineLabel(curSe)} \u2022 ${uaPresetLabel(YuePrefsClient.getString(this, YuePrefsClient.KEY_UA_PRESET, UserAgentManager.PRESET_DEFAULT))}"
         ) { navigateTo(Page.BROWSING) })
+        val activeExt = YuePrefsClient.loadUserscripts(this).count { it.enabled }
+        appendToCard(basicsCard, buildNavRow(
+            YueIcons.CODE_SCRIPT,
+            getString(R.string.extensions_title),
+            if (activeExt > 0) "$activeExt ${getString(R.string.extensions_active_count)}" else getString(R.string.extensions_desc)
+        ) { startActivity(Intent(this, YueUserscriptsActivity::class.java)) })
         appendToCard(basicsCard, buildNavRow(
             YueIcons.LANGUAGE,
             getString(R.string.language),
@@ -294,7 +308,7 @@ class YueSettingsActivity : Activity() {
         appendToCard(privacyCard, buildNavRow(
             YueIcons.DNS,
             getString(R.string.secure_dns),
-            if (dnsOn) getString(R.string.dns_auto) else getString(R.string.dns_off)
+            if (dnsOn) dnsProviderLabel() else getString(R.string.dns_off)
         ) { startActivity(Intent(this, YueSecureDnsActivity::class.java)) })
         appendToCard(privacyCard, buildNavRow(
             YueIcons.LOCK,
@@ -309,7 +323,7 @@ class YueSettingsActivity : Activity() {
         appendToCard(mediaCard, buildNavRow(
             YueIcons.HEADPHONES,
             getString(R.string.settings_media),
-            if (bgOn) getString(R.string.settings_media_desc) else "${getString(R.string.background_play)}: OFF"
+            if (bgOn) getString(R.string.settings_media_desc) else "${getString(R.string.background_play)}: ${getString(R.string.status_off)}"
         ) { navigateTo(Page.MEDIA) })
         appendToCard(mediaCard, buildNavRow(
             YueIcons.STORAGE,
@@ -398,15 +412,54 @@ class YueSettingsActivity : Activity() {
         }
         listCol.addView(menuStyleCard)
 
+        // 2b. Tab Switcher Display Mode (2x2 Visual SVG Phone Wireframes)
+        addSectionHeader(getString(R.string.tab_view_mode_title))
+        val curTabMode = YuePrefsClient.getInt(this, YuePrefsClient.KEY_TAB_VIEW_MODE, YueTabSwitcherView.MODE_GRID).coerceIn(0, 3)
+        val tabModeItems = listOf(
+            YueTabSwitcherView.MODE_GRID to getString(R.string.tab_view_grid),
+            YueTabSwitcherView.MODE_VERTICAL_CARDS to getString(R.string.tab_view_vertical),
+            YueTabSwitcherView.MODE_HORIZONTAL to getString(R.string.tab_view_horizontal),
+            YueTabSwitcherView.MODE_COMPACT_LIST to getString(R.string.tab_view_list)
+        )
+        var tIdx = 0
+        while (tIdx < tabModeItems.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = gap }
+            }
+            for (c in 0..1) {
+                val (modeId, modeLabel) = tabModeItems[tIdx + c]
+                val sel = modeId == curTabMode
+                val card = buildWireframeCard(
+                    YueIllustrations.tabViewWireframe(this, modeId, palette, sel),
+                    modeLabel,
+                    "",
+                    sel
+                ) {
+                    YuePrefsClient.putInt(this, YuePrefsClient.KEY_TAB_VIEW_MODE, modeId)
+                    setResult(RESULT_OK)
+                    renderCurrentPage(scrollToTop = false)
+                }
+                row.addView(card, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (c == 0) marginEnd = gap / 2 else marginStart = gap / 2
+                })
+            }
+            listCol.addView(row)
+            tIdx += 2
+        }
+
         // 3. Cổ Phong Accent Palette Visual Swatch Bar
         addSectionHeader(getString(R.string.accent_color))
         val curAccent = YuePrefsClient.getInt(this, YuePrefsClient.KEY_ACCENT_PALETTE, YueTheme.ACCENT_TP_TEAL)
         val accents = listOf(
-            Triple(YueTheme.ACCENT_TP_TEAL, 0xFF1A6E7A.toInt(), getString(R.string.accent_tp_teal).substringBefore(" (")),
-            Triple(YueTheme.ACCENT_BLUE, 0xFF1E6CE5.toInt(), getString(R.string.accent_blue).substringBefore(" (")),
-            Triple(YueTheme.ACCENT_CRIMSON, 0xFFC23B3B.toInt(), getString(R.string.accent_crimson).substringBefore(" (")),
-            Triple(YueTheme.ACCENT_JADE, 0xFF1C7C59.toInt(), getString(R.string.accent_jade).substringBefore(" (")),
-            Triple(YueTheme.ACCENT_VIOLET, 0xFF63559B.toInt(), getString(R.string.accent_violet).substringBefore(" ("))
+            Triple(YueTheme.ACCENT_TP_TEAL, if (palette.isDark) 0xFF7BD1D8.toInt() else 0xFF1A6E7A.toInt(), getString(R.string.accent_tp_teal).substringBefore(" (")),
+            Triple(YueTheme.ACCENT_BLUE, if (palette.isDark) 0xFF82B4FF.toInt() else 0xFF1E6CE5.toInt(), getString(R.string.accent_blue).substringBefore(" (")),
+            Triple(YueTheme.ACCENT_CRIMSON, if (palette.isDark) 0xFFF28B82.toInt() else 0xFFC23B3B.toInt(), getString(R.string.accent_crimson).substringBefore(" (")),
+            Triple(YueTheme.ACCENT_JADE, if (palette.isDark) 0xFF6FD0A5.toInt() else 0xFF1C7C59.toInt(), getString(R.string.accent_jade).substringBefore(" (")),
+            Triple(YueTheme.ACCENT_VIOLET, if (palette.isDark) 0xFFC4B5F4.toInt() else 0xFF63559B.toInt(), getString(R.string.accent_violet).substringBefore(" ("))
         )
         val swatchCard = startCardGroup()
         val swatchRow = LinearLayout(this).apply {
@@ -437,7 +490,7 @@ class YueSettingsActivity : Activity() {
                         if (selected) 2f else 0f
                     )
                     if (selected) {
-                        setImageDrawable(YueIcons.stroke(this@YueSettingsActivity, YueIcons.CHECK, Color.WHITE, 18f, 2.2f))
+                        setImageDrawable(YueIcons.stroke(this@YueSettingsActivity, YueIcons.CHECK, YueTheme.contrastOn(color), 18f, 2.2f))
                     }
                 }
                 addView(ring, LinearLayout.LayoutParams(
@@ -569,36 +622,11 @@ class YueSettingsActivity : Activity() {
         // 6. Toolbar & Ergonomic Gestures
         addSectionHeader(getString(R.string.settings_ergonomics))
         val ergCard = startCardGroup()
-        val tabViewOpts = arrayOf(
-            getString(R.string.tab_view_grid),
-            getString(R.string.tab_view_vertical),
-            getString(R.string.tab_view_horizontal),
-            getString(R.string.tab_view_list)
-        )
-        val curTabView = YuePrefsClient.getInt(this, YuePrefsClient.KEY_TAB_VIEW_MODE, YueTabSwitcherView.MODE_GRID).coerceIn(0, tabViewOpts.lastIndex)
-        appendToCard(ergCard, buildNavRow(
-            YueIcons.LAYOUT,
-            getString(R.string.tab_view_mode_title),
-            tabViewOpts[curTabView]
-        ) {
-            YueDialogs.showSingleChoice(
-                this,
-                getString(R.string.tab_view_mode_title),
-                tabViewOpts.toList(),
-                curTabView,
-                YueIcons.LAYOUT,
-                palette
-            ) { which ->
-                YuePrefsClient.putInt(this, YuePrefsClient.KEY_TAB_VIEW_MODE, which)
-                setResult(RESULT_OK)
-                renderCurrentPage(scrollToTop = false)
-            }
-        })
         appendToCard(ergCard, buildSwitchRow(
             YueIcons.LAYOUT,
             getString(R.string.auto_hide_toolbar),
             getString(R.string.auto_hide_toolbar_desc),
-            YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_HIDE_TOOLBAR, false)
+            YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_HIDE_TOOLBAR, true)
         ) { checked ->
             YuePrefsClient.putBool(this, YuePrefsClient.KEY_AUTO_HIDE_TOOLBAR, checked)
             setResult(RESULT_OK)
@@ -610,6 +638,15 @@ class YueSettingsActivity : Activity() {
             YuePrefsClient.getBool(this, YuePrefsClient.KEY_EDGE_GESTURES, true)
         ) { checked ->
             YuePrefsClient.putBool(this, YuePrefsClient.KEY_EDGE_GESTURES, checked)
+            setResult(RESULT_OK)
+        })
+        appendToCard(ergCard, buildSwitchRow(
+            YueIcons.EXTERNAL,
+            getString(R.string.open_links_in_new_tab),
+            getString(R.string.open_links_in_new_tab_desc),
+            YuePrefsClient.getBool(this, YuePrefsClient.KEY_OPEN_NEW_TAB_ON_BLANK, true)
+        ) { checked ->
+            YuePrefsClient.putBool(this, YuePrefsClient.KEY_OPEN_NEW_TAB_ON_BLANK, checked)
             setResult(RESULT_OK)
         })
         val homeOpts = arrayOf(
@@ -712,7 +749,7 @@ class YueSettingsActivity : Activity() {
             else -> getString(R.string.ua_default)
         }
         appendToCard(uaCard, buildNavRow(YueIcons.DESKTOP, getString(R.string.user_agent), curUaLabel) {
-            YueSheets.showUserAgentDialog(this, null) {
+            YueSheets.showUserAgentDialog(this, null, palette = palette) {
                 setResult(RESULT_OK)
                 renderCurrentPage(scrollToTop = false)
             }
@@ -741,7 +778,12 @@ class YueSettingsActivity : Activity() {
         val toolsCard = startCardGroup()
         val curZoom = YuePrefsClient.getInt(this, YuePrefsClient.KEY_TEXT_ZOOM, 100)
         appendToCard(toolsCard, buildNavRow(YueIcons.TEXT_SIZE, getString(R.string.text_zoom_title), "$curZoom%") {
-            YueSheets.showTextZoomSheet(this, palette, curZoom) { newZoom ->
+            YueSheets.showTextZoomSheet(
+                this,
+                palette,
+                curZoom,
+                onDismiss = { if (!isFinishing && !isDestroyed) renderCurrentPage(scrollToTop = false) }
+            ) { newZoom ->
                 YuePrefsClient.putInt(this, YuePrefsClient.KEY_TEXT_ZOOM, newZoom)
                 setResult(RESULT_OK)
             }
@@ -806,7 +848,7 @@ class YueSettingsActivity : Activity() {
             }
         })
         val neverHosts = YuePrefsClient.getString(this, YuePrefsClient.KEY_TRANSLATE_NEVER_HOSTS, "")
-            .split(',').filter { it.isNotBlank() }
+            .split('\n', ',').filter { it.isNotBlank() }
         if (neverHosts.isNotEmpty()) {
             appendToCard(toolsCard, buildActionRow(
                 YueIcons.TRASH,
@@ -819,13 +861,6 @@ class YueSettingsActivity : Activity() {
                 renderCurrentPage(scrollToTop = false)
             })
         }
-        appendToCard(toolsCard, buildNavRow(
-            YueIcons.CODE_SCRIPT,
-            getString(R.string.extensions_title),
-            "${YuePrefsClient.loadUserscripts(this).count { it.enabled }} ${getString(R.string.extensions_active_count)}"
-        ) {
-            startActivity(Intent(this, YueUserscriptsActivity::class.java))
-        })
         listCol.addView(toolsCard)
     }
 
@@ -875,13 +910,25 @@ class YueSettingsActivity : Activity() {
         appendToCard(protCard, buildNavRow(YueIcons.DNS, getString(R.string.secure_dns), "") {
             startActivity(Intent(this, YueSecureDnsActivity::class.java))
         })
-        appendToCard(protCard, buildSwitchRow(
-            YueIcons.KEY,
-            getString(R.string.passwords_save_toggle),
-            getString(R.string.passwords_save_desc),
-            YuePrefsClient.getBool(this, YuePrefsClient.KEY_SAVE_PASSWORDS, true)
-        ) { checked ->
-            YuePrefsClient.putBool(this, YuePrefsClient.KEY_SAVE_PASSWORDS, checked)
+        val afMode = vn.tp.yue.data.YuePasswordVault.getAutofillMode(this)
+        val afOpts = listOf(
+            getString(R.string.passwords_mode_yue),
+            getString(R.string.passwords_mode_hybrid),
+            getString(R.string.passwords_mode_third_party)
+        )
+        appendToCard(protCard, buildNavRow(YueIcons.SLIDERS, getString(R.string.passwords_mode_title), afOpts[afMode]) {
+            YueDialogs.showSingleChoice(
+                this,
+                getString(R.string.passwords_mode_title),
+                afOpts,
+                afMode,
+                YueIcons.KEY,
+                palette
+            ) { which ->
+                vn.tp.yue.data.YuePasswordVault.setAutofillMode(this, which)
+                setResult(RESULT_OK)
+                renderCurrentPage(scrollToTop = false)
+            }
         })
         appendToCard(protCard, buildNavRow(
             YueIcons.KEY,
@@ -889,6 +936,15 @@ class YueSettingsActivity : Activity() {
             getString(R.string.passwords_count, YuePrefsClient.loadCredentials(this).size)
         ) {
             startActivity(Intent(this, YuePasswordsActivity::class.java))
+        })
+        val siteCount = YuePrefsClient.loadAllSiteSettings(this).count { hasCustomSiteOverrides(it.setting) }
+        appendToCard(protCard, buildNavRow(
+            YueIcons.SLIDERS,
+            getString(R.string.settings_site_permissions),
+            if (siteCount > 0) getString(R.string.settings_site_permissions_count, siteCount)
+            else getString(R.string.settings_site_permissions_desc)
+        ) {
+            navigateTo(Page.SITE_PERMISSIONS)
         })
         listCol.addView(protCard)
 
@@ -925,10 +981,15 @@ class YueSettingsActivity : Activity() {
             setPadding(0, YueTheme.dp(this@YueSettingsActivity, 12f), 0, YueTheme.dp(this@YueSettingsActivity, 12f))
             setOnClickListener {
                 if (!clearHistory && !clearCookies && !clearCache) return@setOnClickListener
+                val parts = buildList {
+                    if (clearHistory) add(getString(R.string.settings_clear_history))
+                    if (clearCookies) add(getString(R.string.settings_clear_cookies))
+                    if (clearCache) add(getString(R.string.settings_clear_cache))
+                }.joinToString(" \u2022 ")
                 YueDialogs.showConfirm(
                     ctx = this@YueSettingsActivity,
                     title = getString(R.string.settings_clear_data_title),
-                    message = getString(R.string.confirm_clear_history),
+                    message = parts,
                     positiveText = getString(R.string.delete),
                     negativeText = getString(R.string.cancel),
                     iconPath = YueIcons.TRASH,
@@ -951,6 +1012,96 @@ class YueSettingsActivity : Activity() {
         btnWrap.addView(clearBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         clearCard.addView(btnWrap)
         listCol.addView(clearCard)
+    }
+
+    private fun hasCustomSiteOverrides(s: YuePrefsClient.SiteSetting): Boolean {
+        return s.shieldsDisabled ||
+            s.customUa.isNotEmpty() ||
+            s.allowExternalApp != 0 ||
+            s.blockJs != 0 ||
+            s.allowPopups != 0 ||
+            s.rememberDesktop != 0 ||
+            s.allowLocation != 0
+    }
+
+    private fun renderSitePermissionsPage() {
+        addHeroBanner(YueIllustrations.HeroType.PRIVACY)
+        val records = YuePrefsClient.loadAllSiteSettings(this).filter { hasCustomSiteOverrides(it.setting) }
+        if (records.isEmpty()) {
+            val emptyCard = startCardGroup()
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(YueTheme.dp(this@YueSettingsActivity, 20f), YueTheme.dp(this@YueSettingsActivity, 24f),
+                    YueTheme.dp(this@YueSettingsActivity, 20f), YueTheme.dp(this@YueSettingsActivity, 24f))
+            }
+            col.addView(YueIcons.iconView(this, YueIcons.SLIDERS, palette.accent, 28f, 48f).apply {
+                background = YueTheme.rounded(palette.accentSoft, 14f, this@YueSettingsActivity)
+            })
+            col.addView(YueTheme.text(this, getString(R.string.settings_site_permissions_empty), 13.5f, palette.textSecondary).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, YueTheme.dp(this@YueSettingsActivity, 10f), 0, 0)
+            })
+            emptyCard.addView(col)
+            listCol.addView(emptyCard)
+            return
+        }
+
+        val siteCard = startCardGroup()
+        val onLbl = getString(R.string.status_on)
+        val offLbl = getString(R.string.status_off)
+        for (rec in records) {
+            val s = rec.setting
+            val tags = buildList {
+                if (s.shieldsDisabled) add("${getString(R.string.shields)}: $offLbl")
+                if (s.blockJs == 1) add("JavaScript: $offLbl")
+                if (s.allowPopups == 1) add("${getString(R.string.site_allow_popups)}: $onLbl")
+                if (s.allowLocation == 1) add("${getString(R.string.site_location_perm)}: ${getString(R.string.allow)}")
+                else if (s.allowLocation == 2) add("${getString(R.string.site_location_perm)}: ${getString(R.string.deny)}")
+                if (s.allowExternalApp == 1) add(getString(R.string.ext_app_always))
+                else if (s.allowExternalApp == 2) add(getString(R.string.ext_app_never))
+                if (s.rememberDesktop == 1) add(getString(R.string.site_mode_desktop))
+                else if (s.rememberDesktop == 2) add(getString(R.string.site_mode_mobile))
+                if (s.customUa.isNotEmpty()) add("User Agent")
+            }
+            appendToCard(siteCard, buildNavRow(
+                YueIcons.SLIDERS,
+                rec.host,
+                tags.joinToString(" \u2022 ")
+            ) {
+                YueSiteControlsSheet.show(this, palette, "https://${rec.host}", incognito = false) { changed ->
+                    if (changed && !isFinishing && !isDestroyed) {
+                        setResult(RESULT_OK)
+                        renderCurrentPage(scrollToTop = false)
+                    }
+                }
+            })
+        }
+        appendToCard(siteCard, buildActionRow(
+            YueIcons.TRASH,
+            getString(R.string.settings_site_permissions_reset),
+            "",
+            danger = true
+        ) {
+            YueDialogs.showConfirm(
+                ctx = this,
+                title = getString(R.string.settings_site_permissions_reset),
+                message = "",
+                positiveText = getString(R.string.delete),
+                negativeText = getString(R.string.cancel),
+                iconPath = YueIcons.TRASH,
+                danger = true,
+                palette = palette,
+                onPositive = {
+                    YuePrefsClient.deleteSiteSetting(this, null)
+                    vn.tp.yue.shields.ShieldsManager.invalidateCaches(this)
+                    Toast.makeText(this, getString(R.string.settings_site_permissions_cleared), Toast.LENGTH_SHORT).show()
+                    setResult(RESULT_OK)
+                    renderCurrentPage(scrollToTop = false)
+                }
+            )
+        })
+        listCol.addView(siteCard)
     }
 
     // -------------------------------------------------------------------------
@@ -1044,6 +1195,38 @@ class YueSettingsActivity : Activity() {
         ) {
             startActivity(Intent(this, YueDownloadsActivity::class.java))
         })
+        appendToCard(card, buildSwitchRow(
+            YueIcons.CHECK_CIRCLE,
+            getString(R.string.download_confirm_setting_title),
+            getString(R.string.download_confirm_setting_desc),
+            YuePrefsClient.getBool(this, YuePrefsClient.KEY_DOWNLOAD_CONFIRM, true)
+        ) { checked ->
+            YuePrefsClient.putBool(this, YuePrefsClient.KEY_DOWNLOAD_CONFIRM, checked)
+        })
+        val curThreads = YuePrefsClient.getInt(this, YuePrefsClient.KEY_DOWNLOAD_THREADS, 4)
+        val threadOpts = listOf(
+            1 to getString(R.string.download_threads_off),
+            4 to getString(R.string.download_threads_4),
+            8 to getString(R.string.download_threads_8)
+        )
+        val curThreadIdx = threadOpts.indexOfFirst { it.first == curThreads }.let { if (it >= 0) it else 1 }
+        appendToCard(card, buildNavRow(
+            YueIcons.FLASH,
+            getString(R.string.download_threads_title),
+            threadOpts[curThreadIdx].second
+        ) {
+            YueDialogs.showSingleChoice(
+                this,
+                getString(R.string.download_threads_title),
+                threadOpts.map { it.second },
+                curThreadIdx,
+                YueIcons.FLASH,
+                palette
+            ) { which ->
+                YuePrefsClient.putInt(this, YuePrefsClient.KEY_DOWNLOAD_THREADS, threadOpts[which].first)
+                renderCurrentPage(scrollToTop = false)
+            }
+        })
         appendToCard(card, buildActionRow(
             YueIcons.TRASH,
             getString(R.string.settings_clear_cache_now),
@@ -1111,6 +1294,25 @@ class YueSettingsActivity : Activity() {
         val full = getString(preset.titleRes)
         val title = full.substringBefore(" (")
         val sub = if (full.contains("(")) full.substringAfter("(").removeSuffix(")") else ""
+        return buildWireframeCard(
+            YueIllustrations.layoutWireframe(this, preset, palette, selected),
+            title,
+            sub,
+            selected
+        ) {
+            YuePrefsClient.putInt(this, YuePrefsClient.KEY_LAYOUT_PRESET, preset.id)
+            setResult(RESULT_OK)
+            renderCurrentPage(scrollToTop = false)
+        }
+    }
+
+    private fun buildWireframeCard(
+        drawable: android.graphics.drawable.Drawable,
+        title: String,
+        sub: String,
+        selected: Boolean,
+        onClick: () -> Unit
+    ): LinearLayout {
         val strokeColor = if (selected) palette.accent else palette.divider
         val strokeDp = if (selected) 1.8f else 0.7f
         return LinearLayout(this).apply {
@@ -1132,7 +1334,7 @@ class YueSettingsActivity : Activity() {
             )
             addView(ImageView(this@YueSettingsActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(YueIllustrations.layoutWireframe(this@YueSettingsActivity, preset, palette, selected))
+                setImageDrawable(drawable)
             }, LinearLayout.LayoutParams(
                 YueTheme.dp(this@YueSettingsActivity, 68f),
                 YueTheme.dp(this@YueSettingsActivity, 94f)
@@ -1152,11 +1354,7 @@ class YueSettingsActivity : Activity() {
                     setPadding(0, YueTheme.dp(this@YueSettingsActivity, 2f), 0, 0)
                 })
             }
-            setOnClickListener {
-                YuePrefsClient.putInt(this@YueSettingsActivity, YuePrefsClient.KEY_LAYOUT_PRESET, preset.id)
-                setResult(RESULT_OK)
-                renderCurrentPage(scrollToTop = false)
-            }
+            setOnClickListener { onClick() }
         }
     }
 
@@ -1165,6 +1363,7 @@ class YueSettingsActivity : Activity() {
         PAGE_KEY_BROWSING -> Page.BROWSING
         PAGE_KEY_LANGUAGE -> Page.LANGUAGE
         PAGE_KEY_PRIVACY -> Page.PRIVACY
+        PAGE_KEY_SITE_PERMISSIONS -> Page.SITE_PERMISSIONS
         PAGE_KEY_MEDIA -> Page.MEDIA
         PAGE_KEY_STORAGE -> Page.STORAGE
         PAGE_KEY_ECOSYSTEM -> Page.ECOSYSTEM
@@ -1294,9 +1493,11 @@ class YueSettingsActivity : Activity() {
     }
 
     private fun buildSwitchRow(icon: String, title: String, subtitle: String, checked: Boolean, onToggle: (Boolean) -> Unit): LinearLayout {
+        lateinit var sw: Switch
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = YueTheme.ripple(this@YueSettingsActivity, Color.TRANSPARENT, 0f, palette.isDark)
             setPadding(
                 YueTheme.dp(this@YueSettingsActivity, 14f),
                 YueTheme.dp(this@YueSettingsActivity, 12f),
@@ -1315,10 +1516,13 @@ class YueSettingsActivity : Activity() {
                 }
             }
             addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Switch(this@YueSettingsActivity).apply {
+            sw = Switch(this@YueSettingsActivity).apply {
                 isChecked = checked
+                YueTheme.tintSwitch(this, palette)
                 setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
-            })
+            }
+            addView(sw)
+            setOnClickListener { sw.toggle() }
         }
     }
 
@@ -1386,6 +1590,7 @@ class YueSettingsActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = YueTheme.ripple(this@YueSettingsActivity, Color.TRANSPARENT, 0f, palette.isDark)
             setPadding(
                 YueTheme.dp(this@YueSettingsActivity, 12f),
                 YueTheme.dp(this@YueSettingsActivity, 10f),
@@ -1394,6 +1599,7 @@ class YueSettingsActivity : Activity() {
             )
             val cb = CheckBox(this@YueSettingsActivity).apply {
                 isChecked = initial
+                YueTheme.tintCheckBox(this, palette)
                 setOnCheckedChangeListener { _, checked -> onChanged(checked) }
             }
             addView(cb)
@@ -1401,22 +1607,6 @@ class YueSettingsActivity : Activity() {
                 setPadding(YueTheme.dp(this@YueSettingsActivity, 6f), 0, 0, 0)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             setOnClickListener { cb.toggle() }
-        }
-    }
-
-    private fun buildKeyValueRow(key: String, value: String): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(
-                YueTheme.dp(this@YueSettingsActivity, 16f),
-                YueTheme.dp(this@YueSettingsActivity, 11f),
-                YueTheme.dp(this@YueSettingsActivity, 16f),
-                YueTheme.dp(this@YueSettingsActivity, 11f)
-            )
-            addView(YueTheme.text(this@YueSettingsActivity, key, 11.5f, palette.textSecondary))
-            addView(YueTheme.text(this@YueSettingsActivity, value, 14f, palette.textPrimary, medium = true).apply {
-                setPadding(0, YueTheme.dp(this@YueSettingsActivity, 2f), 0, 0)
-            })
         }
     }
 
@@ -1439,6 +1629,24 @@ class YueSettingsActivity : Activity() {
         else -> "Google"
     }
 
+    private fun uaPresetLabel(key: String): String = when (key) {
+        UserAgentManager.PRESET_DESKTOP -> getString(R.string.ua_desktop)
+        UserAgentManager.PRESET_IPHONE -> getString(R.string.ua_iphone)
+        UserAgentManager.PRESET_ANDROID_RAW -> getString(R.string.ua_android_raw)
+        UserAgentManager.PRESET_CUSTOM -> getString(R.string.ua_custom)
+        else -> getString(R.string.ua_default)
+    }.substringBefore(" (")
+
+    private fun dnsProviderLabel(): String = when (YuePrefsClient.getString(this, YuePrefsClient.KEY_DNS_PROVIDER, "auto")) {
+        "google" -> "Google"
+        "adguard" -> "AdGuard"
+        "quad9" -> "Quad9"
+        "opendns" -> "OpenDNS"
+        "cleanbrowsing" -> "CleanBrowsing"
+        "custom" -> getString(R.string.dns_custom_short)
+        else -> "Cloudflare"
+    }
+
     private fun languageLabel(code: String): String = when (code) {
         YueLocaleHelper.LANG_VI -> getString(R.string.lang_vi)
         YueLocaleHelper.LANG_EN -> getString(R.string.lang_en)
@@ -1457,9 +1665,9 @@ class YueSettingsActivity : Activity() {
     }
 
     private fun appVersionName(): String = try {
-        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1"
     } catch (_: Exception) {
-        "1.0.0"
+        "1.0.1"
     }
 
     @Suppress("DEPRECATION")
@@ -1467,7 +1675,7 @@ class YueSettingsActivity : Activity() {
         val pi = packageManager.getPackageInfo(packageName, 0)
         if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
     } catch (_: Exception) {
-        10000L
+        10001L
     }
 
     private fun resolveWebViewEngineInfo(): String {
@@ -1516,17 +1724,37 @@ class YueSettingsActivity : Activity() {
         val uri: Uri = data?.data ?: return
         when (requestCode) {
             REQ_WALLPAPER -> {
-                try {
-                    val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return
-                    val outFile = File(filesDir, "ntp_wallpaper.jpg")
-                    FileOutputStream(outFile).use { fos ->
-                        bmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+                uiScope.launch {
+                    val savedPath = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                            val w = bounds.outWidth
+                            val h = bounds.outHeight
+                            if (w <= 0 || h <= 0) return@runCatching null
+                            var sample = 1
+                            while ((w / (sample * 2)) >= 1440 || (h / (sample * 2)) >= 2560) {
+                                sample *= 2
+                            }
+                            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                            val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                                ?: return@runCatching null
+                            val outFile = File(filesDir, "ntp_wallpaper.jpg")
+                            FileOutputStream(outFile).use { fos ->
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+                            }
+                            bmp.recycle()
+                            outFile.absolutePath
+                        }.getOrNull()
                     }
-                    bmp.recycle()
-                    YuePrefsClient.putString(this, YuePrefsClient.KEY_NTP_WALLPAPER, outFile.absolutePath)
-                    setResult(RESULT_OK)
-                    renderCurrentPage(scrollToTop = false)
-                } catch (_: Exception) {
+                    if (isFinishing || isDestroyed) return@launch
+                    if (savedPath != null) {
+                        YuePrefsClient.putString(this@YueSettingsActivity, YuePrefsClient.KEY_NTP_WALLPAPER, savedPath)
+                        setResult(RESULT_OK)
+                        renderCurrentPage(scrollToTop = false)
+                    } else {
+                        Toast.makeText(this@YueSettingsActivity, getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             REQ_EXPORT_BACKUP -> {
@@ -1534,15 +1762,18 @@ class YueSettingsActivity : Activity() {
                 Toast.makeText(this, getString(if (ok) R.string.backup_export_ok else R.string.export_failed), Toast.LENGTH_SHORT).show()
             }
             REQ_IMPORT_BACKUP -> {
-                val (ok, count) = YueBackupManager.importBackupJson(this, uri)
-                Toast.makeText(
-                    this,
-                    if (ok) getString(R.string.backup_import_ok, count) else getString(R.string.export_failed),
-                    Toast.LENGTH_SHORT
-                ).show()
-                if (ok) {
-                    setResult(RESULT_OK)
-                    renderCurrentPage(scrollToTop = false)
+                uiScope.launch {
+                    val (ok, count) = YueBackupManager.importBackupJson(this@YueSettingsActivity, uri)
+                    if (isFinishing || isDestroyed) return@launch
+                    Toast.makeText(
+                        this@YueSettingsActivity,
+                        if (ok) getString(R.string.backup_import_ok, count) else getString(R.string.export_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    if (ok) {
+                        setResult(RESULT_OK)
+                        renderCurrentPage(scrollToTop = false)
+                    }
                 }
             }
             REQ_EXPORT_BOOKMARKS -> {
@@ -1572,6 +1803,7 @@ class YueSettingsActivity : Activity() {
         const val PAGE_KEY_BROWSING = "browsing"
         const val PAGE_KEY_LANGUAGE = "language"
         const val PAGE_KEY_PRIVACY = "privacy"
+        const val PAGE_KEY_SITE_PERMISSIONS = "site_permissions"
         const val PAGE_KEY_MEDIA = "media"
         const val PAGE_KEY_STORAGE = "storage"
         const val PAGE_KEY_ECOSYSTEM = "ecosystem"

@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 import vn.tp.yue.core.TabManager
 import vn.tp.yue.data.YuePrefsClient
+import vn.tp.yue.downloads.DownloadCoordinator
 import vn.tp.yue.nativecore.YueNative
 
 /**
@@ -26,6 +27,7 @@ class BackgroundMediaController(
         fun onElementBlockedSelector(host: String, selector: String)
         fun onTranslateMessage(tab: TabManager.BrowserTab, type: String, payload: JSONObject)
         fun onCredentialSubmitted(tab: TabManager.BrowserTab, host: String, username: String, password: String)
+        fun onAutofillFocus(tab: TabManager.BrowserTab, host: String, hasPwd: Boolean)
     }
 
     data class TopPageMediaMeta(
@@ -110,7 +112,8 @@ class BackgroundMediaController(
                 artworkUrl = if (isIncognito) "" else meta?.artworkUrl ?: "",
                 playing = true,
                 durationMs = meta?.durationMs ?: 0L,
-                positionMs = meta?.positionMs ?: 0L
+                positionMs = meta?.positionMs ?: 0L,
+                isIncognito = isIncognito
             )
         }
     }
@@ -143,7 +146,7 @@ class BackgroundMediaController(
                 )
                 topMetaMap[tab.id] = updated
                 val cur = latestMedia
-                if (cur != null && cur.tabId == tab.id && MediaPlaybackService.isRunning &&
+                if (cur != null && cur.tabId == tab.id && MediaPlaybackService.isSessionActiveInProcess() &&
                     YuePrefsClient.getBool(context, YuePrefsClient.KEY_BG_PLAY, true)
                 ) {
                     val pageHost = YueNative.nativeExtractHost(tab.url).lowercase()
@@ -157,7 +160,7 @@ class BackgroundMediaController(
                     }
                     val artwork = if (isIncognito) "" else updated.artworkUrl.ifBlank { cur.artworkUrl }
                     latestMedia = cur.copy(title = title, artist = artist, siteHost = pageHost, artworkUrl = artwork)
-                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artwork, cur.playing, cur.durationMs, cur.positionMs)
+                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artwork, cur.playing, cur.durationMs, cur.positionMs, isIncognito = isIncognito)
                 }
             }
             "MEDIA_STATE" -> {
@@ -228,14 +231,19 @@ class BackgroundMediaController(
                         tab.lastVideoPlayingMs = System.currentTimeMillis()
                     }
                 }
-                latestMedia = ActiveMediaMeta(tab.id, title, artist, pageHost, artworkUrl, playing, dur, pos, vw, vh)
+                val prevLatest = latestMedia
+                val isCurrentPlayingOwner = prevLatest == null || !prevLatest.playing || prevLatest.tabId == tab.id || playing
+                if (isCurrentPlayingOwner) {
+                    latestMedia = ActiveMediaMeta(tab.id, title, artist, pageHost, artworkUrl, playing, dur, pos, vw, vh)
+                }
                 callbacks.onMediaStateUpdated(tab, playing, realVideo, vw, vh)
 
                 val bgOn = YuePrefsClient.getBool(context, YuePrefsClient.KEY_BG_PLAY, true)
+                val forceSeek = obj.optBoolean("seeked", false)
                 if (bgOn && playing) {
-                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artworkUrl, true, dur, pos)
-                } else if (!playing && latestMedia?.tabId == tab.id && MediaPlaybackService.isRunning) {
-                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artworkUrl, false, dur, pos)
+                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artworkUrl, true, dur, pos, isIncognito = isIncognito, forcePositionPush = forceSeek)
+                } else if (!playing && latestMedia?.tabId == tab.id && MediaPlaybackService.isSessionActiveInProcess()) {
+                    MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artworkUrl, false, dur, pos, isIncognito = isIncognito, forcePositionPush = forceSeek)
                 }
             }
             "SNIFF_MEDIA" -> {
@@ -274,6 +282,40 @@ class BackgroundMediaController(
                 val pwd = obj.optString("password", "")
                 if (verifiedHost.isNotEmpty() && user.isNotEmpty() && pwd.isNotEmpty()) {
                     callbacks.onCredentialSubmitted(tab, verifiedHost, user, pwd)
+                }
+            }
+            "AUTOFILL_FOCUS" -> {
+                if (!isMainFrame) return
+                val originUri = try { android.net.Uri.parse(origin) } catch (_: Exception) { null } ?: return
+                if (!originUri.scheme.equals("https", ignoreCase = true)) return
+                val verifiedHost = originUri.host?.lowercase() ?: return
+                val hasPwd = obj.optBoolean("hasPwd", false)
+                if (verifiedHost.isNotEmpty()) {
+                    callbacks.onAutofillFocus(tab, verifiedHost, hasPwd)
+                }
+            }
+            "BLOB_CHUNK" -> {
+                val transferId = obj.optString("transferId", "")
+                if (transferId.isNotEmpty()) {
+                    DownloadCoordinator.handleBlobChunk(
+                        ctx = context,
+                        transferId = transferId,
+                        filename = obj.optString("filename", "download"),
+                        mimeType = obj.optString("mimeType", ""),
+                        pageUrl = tab.url,
+                        base64Chunk = obj.optString("chunk", ""),
+                        isDone = obj.optBoolean("done", false),
+                        isError = obj.optBoolean("error", false),
+                        incognito = isIncognito
+                    )
+                }
+            }
+            else -> {
+                if (vn.tp.yue.userscripts.YueUserscriptEngine.handleChannelMessage(
+                        context, tab, tab.webView, obj.optString("type"), obj, isIncognito, isMainFrame
+                    )
+                ) {
+                    return
                 }
             }
         }

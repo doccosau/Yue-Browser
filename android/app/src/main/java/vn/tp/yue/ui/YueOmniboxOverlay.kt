@@ -2,6 +2,7 @@ package vn.tp.yue.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Color
 import android.text.Editable
 import android.text.TextUtils
 import android.text.TextWatcher
@@ -84,10 +85,11 @@ class YueOmniboxOverlay(
         }
         inputEt = EditText(context).apply {
             hint = context.getString(R.string.omnibox_hint)
+            typeface = YueTheme.typefaceRegular()
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_GO
-            textSize = 15f
-            setPadding(YueTheme.dp(context, 12f), YueTheme.dp(context, 8f), YueTheme.dp(context, 8f), YueTheme.dp(context, 8f))
+            textSize = 14.5f
+            setPadding(YueTheme.dp(context, 14f), 0, YueTheme.dp(context, 10f), 0)
             setOnEditorActionListener { _, actionId, event ->
                 if (actionId == EditorInfo.IME_ACTION_GO ||
                     (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -130,7 +132,7 @@ class YueOmniboxOverlay(
             }
         }
         bar.addView(backBtn)
-        bar.addView(inputEt, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(inputEt, LayoutParams(0, YueTheme.dp(context, 42f), 1f))
         bar.addView(qrBtn)
         bar.addView(clearOrMicBtn)
         addView(bar)
@@ -173,7 +175,7 @@ class YueOmniboxOverlay(
         addView(currentActionRow)
 
         listCol = LinearLayout(context).apply { orientation = VERTICAL }
-        val scroll = ScrollView(context).apply { addView(listCol) }
+        val scroll = YueTheme.createScrollView(context, listCol)
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
@@ -182,16 +184,16 @@ class YueOmniboxOverlay(
         setBackgroundColor(palette.bg)
         inputEt.setTextColor(palette.textPrimary)
         inputEt.setHintTextColor(palette.textSecondary)
-        inputEt.background = YueTheme.rounded(palette.pillBg, 20f, context)
+        inputEt.background = YueTheme.rounded(palette.pillBg, 21f, context, palette.divider, 0.75f)
         backBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.BACK, palette.textPrimary, 20f))
-        backBtn.background = YueTheme.ripple(context, 0, 20f, palette.isDark)
+        backBtn.background = YueTheme.ripple(context, Color.TRANSPARENT, 22f, palette.isDark)
         qrBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.QR, palette.textPrimary, 19f))
-        qrBtn.background = YueTheme.ripple(context, 0, 20f, palette.isDark)
-        clearOrMicBtn.background = YueTheme.ripple(context, 0, 20f, palette.isDark)
-        currentActionRow.setBackgroundColor(palette.surface)
+        qrBtn.background = YueTheme.ripple(context, Color.TRANSPARENT, 21f, palette.isDark)
+        clearOrMicBtn.background = YueTheme.ripple(context, Color.TRANSPARENT, 21f, palette.isDark)
+        currentActionRow.background = YueTheme.rounded(palette.surface, 0f, context, palette.divider, 0.75f)
         currentHostTv.setTextColor(palette.textSecondary)
         copyCurrentBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.COPY, palette.textPrimary, 18f))
-        copyCurrentBtn.background = YueTheme.ripple(context, 0, 18f, palette.isDark)
+        copyCurrentBtn.background = YueTheme.ripple(context, Color.TRANSPARENT, 20f, palette.isDark)
         shareCurrentBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.SHARE, palette.textPrimary, 18f))
         shareCurrentBtn.background = YueTheme.ripple(context, 0, 18f, palette.isDark)
         qrCurrentBtn.setImageDrawable(YueIcons.stroke(context, YueIcons.QR, palette.textPrimary, 18f))

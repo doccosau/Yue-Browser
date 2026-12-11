@@ -27,7 +27,7 @@ object YueTranslator {
         LangOption("th", "Thai (th)")
     )
 
-    private val MARKER_RE = Regex("""^\[(\d+)]\s*(.*)$""")
+    private val MARKER_RE = Regex("""^[\[\u3010]\s*(\d+)\s*[\]\u3011]\s*(.*)$""")
 
     fun defaultTargetLang(ctx: Context): String {
         val saved = YuePrefsClient.getString(ctx, YuePrefsClient.KEY_TRANSLATE_LANG, "")

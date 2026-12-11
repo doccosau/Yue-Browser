@@ -2,6 +2,41 @@
   'use strict';
   if (window.__yueBootstrapInstalled) return;
   window.__yueBootstrapInstalled = true;
+  if (!window.__yueConsoleHooked) {
+    window.__yueConsoleHooked = true;
+    window.__yueLogs = window.__yueLogs || [];
+    var __yueFmt = function (a) {
+      if (a instanceof Error) return a.stack ? String(a.stack) : ((a.name || 'Error') + ': ' + (a.message || ''));
+      if (typeof a === 'object' && a !== null) {
+        try { return JSON.stringify(a); } catch (_) { return String(a); }
+      }
+      return String(a);
+    };
+    var __yuePush = function (level, args) {
+      try {
+        var msg = [];
+        for (var i = 0; i < args.length; i++) msg.push(__yueFmt(args[i]));
+        window.__yueLogs.push({ l: level, m: msg.join(' ').slice(0, 600) });
+        if (window.__yueLogs.length > 200) window.__yueLogs.shift();
+        if (window.__yueRenderLogs) window.__yueRenderLogs();
+      } catch (_) {}
+    };
+    ['log', 'info', 'debug', 'warn', 'error'].forEach(function (lvl) {
+      var orig = console[lvl];
+      console[lvl] = function () {
+        __yuePush(lvl, arguments);
+        if (orig) return orig.apply(console, arguments);
+      };
+    });
+    window.addEventListener('error', function (e) {
+      if (e && e.error instanceof Error) __yuePush('error', [e.error]);
+      else if (e && e.message) __yuePush('error', [e.message + ' (' + (e.lineno || 0) + ')']);
+      else if (e && e.target) __yuePush('error', ['Resource load failed: ' + (e.target.src || e.target.href || e.target.tagName || 'resource')]);
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+      __yuePush('error', ['Promise: ' + __yueFmt(e ? e.reason : '')]);
+    });
+  }
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
   if (!location.origin || location.origin === 'null') return;
 
@@ -99,7 +134,7 @@
           } catch (_) {}
         }
       } else {
-        return list;
+        return [];
       }
       return out;
     }
@@ -190,11 +225,6 @@
     if (bundle.js) {
       try { (0, eval)(bundle.js); } catch (_) {}
     }
-    if (bundle.userscripts && bundle.userscripts.length) {
-      for (var ui = 0; ui < bundle.userscripts.length; ui++) {
-        try { (0, eval)(bundle.userscripts[ui]); } catch (_) {}
-      }
-    }
     if (bundle.proc && bundle.proc.length) {
       applyProceduralFilters(bundle.proc);
     }
@@ -264,13 +294,31 @@
 
   window.__yueApplyBundle = applyCosmeticBundle;
 
+  function applyBundleAndSyncFlags(b) {
+    if (!b || typeof b !== 'object') return;
+    if (typeof b.bgPlay === 'boolean') {
+      window.__yueInitBgPlay = b.bgPlay;
+      if (window.__yueControl) {
+        try { window.__yueControl('SET_BG', b.bgPlay); } catch (_) {}
+      }
+    }
+    if (b.shieldsActive === false) {
+      window.__yueShieldsDisabled = true;
+    } else if (b.shieldsActive === true) {
+      window.__yueShieldsDisabled = false;
+    }
+    applyCosmeticBundle(b);
+  }
+
+  window.__yueApplyBundle = applyBundleAndSyncFlags;
+
   // Synchronous same-origin bundle fetch at document-start (< 0.3ms in local WebView IO thread!)
   try {
     var xhr = new XMLHttpRequest();
     xhr.open('GET', '/__yue_shields_init__?u=' + encodeURIComponent(location.href), false);
     xhr.send(null);
     if (xhr.status === 200 && xhr.responseText && xhr.responseText.charAt(0) === '{') {
-      applyCosmeticBundle(JSON.parse(xhr.responseText));
+      applyBundleAndSyncFlags(JSON.parse(xhr.responseText));
     }
   } catch (_) {}
 })();

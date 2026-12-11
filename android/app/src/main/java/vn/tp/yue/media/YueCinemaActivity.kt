@@ -66,6 +66,7 @@ class YueCinemaActivity : Activity() {
     private var startVol = 0
     private var startBright = 0.5f
     private var startSeekMs = 0
+    private var userDraggingSeekBar = false
 
     private val pipReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -149,9 +150,11 @@ class YueCinemaActivity : Activity() {
             setPadding(YueTheme.dp(this@YueCinemaActivity, 12f), YueTheme.dp(this@YueCinemaActivity, 10f),
                 YueTheme.dp(this@YueCinemaActivity, 12f), YueTheme.dp(this@YueCinemaActivity, 10f))
         }
+        vn.tp.yue.core.WindowInsetsControllerCompat.applySystemInsets(topBar, applyTop = true, applyBottom = false)
         topBar.addView(hudIcon(YueIcons.BACK) { finish() })
         topBar.addView(YueTheme.text(this, videoTitle, 14.5f, Color.WHITE, medium = true).apply {
             maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(YueTheme.dp(this@YueCinemaActivity, 10f), 0, YueTheme.dp(this@YueCinemaActivity, 10f), 0)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         topBar.addView(hudIcon(YueIcons.PIP) { enterCinemaPip() })
@@ -166,13 +169,25 @@ class YueCinemaActivity : Activity() {
             setPadding(YueTheme.dp(this@YueCinemaActivity, 14f), YueTheme.dp(this@YueCinemaActivity, 8f),
                 YueTheme.dp(this@YueCinemaActivity, 14f), YueTheme.dp(this@YueCinemaActivity, 14f))
         }
+        vn.tp.yue.core.WindowInsetsControllerCompat.applySystemInsets(bottomBar, applyTop = false, applyBottom = true)
+        val cinemaPal = YueTheme.resolve(this, intent?.getBooleanExtra(EXTRA_INCOGNITO, false) == true)
         seekBar = SeekBar(this).apply {
+            YueTheme.tintSeekBar(this, cinemaPal)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser) videoView.seekTo(progress)
+                    if (fromUser) {
+                        val dur = videoView.duration.coerceAtLeast(1)
+                        timeTv.text = "${formatMs(progress)} / ${formatMs(dur)}"
+                    }
                 }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
+                override fun onStartTrackingTouch(sb: SeekBar?) {
+                    userDraggingSeekBar = true
+                }
+                override fun onStopTrackingTouch(sb: SeekBar?) {
+                    userDraggingSeekBar = false
+                    val target = sb?.progress ?: return
+                    videoView.seekTo(target)
+                }
             })
         }
         val ctrlRow = LinearLayout(this).apply {
@@ -188,6 +203,7 @@ class YueCinemaActivity : Activity() {
         }
         ctrlRow.addView(timeTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val speedBtn = YueTheme.text(this, "1.0x", 12.5f, Color.WHITE, medium = true).apply {
+            background = YueTheme.ripple(this@YueCinemaActivity, 0x33FFFFFF, 14f, true)
             setPadding(YueTheme.dp(this@YueCinemaActivity, 10f), YueTheme.dp(this@YueCinemaActivity, 6f),
                 YueTheme.dp(this@YueCinemaActivity, 10f), YueTheme.dp(this@YueCinemaActivity, 6f))
             setOnClickListener { v ->
@@ -214,6 +230,7 @@ class YueCinemaActivity : Activity() {
         return ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(YueIcons.stroke(this@YueCinemaActivity, path, Color.WHITE, 21f))
+            background = YueTheme.ripple(this@YueCinemaActivity, Color.TRANSPARENT, 21f, true)
             layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueCinemaActivity, 42f), YueTheme.dp(this@YueCinemaActivity, 42f))
             setOnClickListener { click() }
         }
@@ -243,13 +260,19 @@ class YueCinemaActivity : Activity() {
             }
             if (savedPosMs > 0) videoView.seekTo(savedPosMs)
             videoView.start()
+            applySpeed(playbackSpeed)
+            playPauseBtn.setImageDrawable(YueIcons.stroke(this, YueIcons.PAUSE, Color.WHITE, 21f))
             seekBar.max = videoView.duration.coerceAtLeast(1)
             updatePipParams(true)
             scheduleProgressTick()
         }
+        videoView.setOnCompletionListener {
+            playPauseBtn.setImageDrawable(YueIcons.stroke(this, YueIcons.PLAY, Color.WHITE, 21f))
+            updatePipParams(false)
+        }
         videoView.setOnErrorListener { _, _, _ ->
             if (!isFinishing && !isDestroyed) {
-                Toast.makeText(this, getString(R.string.download_failed), Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, getString(R.string.media_playback_error), Toast.LENGTH_SHORT).show()
             }
             true
         }
@@ -258,8 +281,10 @@ class YueCinemaActivity : Activity() {
     private fun applySpeed(speed: Float) {
         try {
             mediaPlayer?.let { mp ->
-                if (videoView.isPlaying) {
+                if (Build.VERSION.SDK_INT >= 23) {
+                    val wasPlaying = videoView.isPlaying
                     mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                    if (!wasPlaying) videoView.pause()
                 }
             }
         } catch (_: RuntimeException) {
@@ -312,14 +337,23 @@ class YueCinemaActivity : Activity() {
         }
     }
 
+    private val cinemaAudioMgr by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
+    private var pendingSwipeSeekMs: Int = -1
+
     private fun handleGestureTouch(ev: MotionEvent): Boolean {
-        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        if (ev.pointerCount > 1) {
+            gestureMode = 0
+            pendingSwipeSeekMs = -1
+            hudTv.visibility = View.GONE
+            return false
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x
                 downY = ev.y
                 gestureMode = 0
-                startVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                pendingSwipeSeekMs = -1
+                startVol = cinemaAudioMgr.getStreamVolume(AudioManager.STREAM_MUSIC)
                 startBright = window.attributes.screenBrightness.let { if (it < 0f) 0.5f else it }
                 startSeekMs = videoView.currentPosition
                 return true
@@ -343,16 +377,20 @@ class YueCinemaActivity : Activity() {
                         showHud("${(nb * 100).toInt()}%")
                     }
                     2 -> {
-                        val maxV = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                        val maxV = cinemaAudioMgr.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                         val delta = (-dy / (window.decorView.height * 0.6f)) * maxV
                         val nv = (startVol + delta.toInt()).coerceIn(0, maxV)
-                        am.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0)
-                        showHud("Vol ${(nv * 100) / maxV}%")
+                        cinemaAudioMgr.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0)
+                        showHud("${getString(R.string.hud_volume)} ${(nv * 100) / maxV}%")
                     }
                     3 -> {
                         val deltaMs = ((dx / window.decorView.width) * 90_000f).toInt()
-                        val target = (startSeekMs + deltaMs).coerceIn(0, videoView.duration.coerceAtLeast(0))
-                        videoView.seekTo(target)
+                        val dur = videoView.duration.coerceAtLeast(1)
+                        val target = (startSeekMs + deltaMs).coerceIn(0, dur)
+                        pendingSwipeSeekMs = target
+                        seekBar.max = dur
+                        seekBar.progress = target
+                        timeTv.text = "${formatMs(target)} / ${formatMs(dur)}"
                         showHud(formatMs(target))
                     }
                 }
@@ -360,12 +398,17 @@ class YueCinemaActivity : Activity() {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 hudTv.visibility = View.GONE
+                if (gestureMode == 3 && pendingSwipeSeekMs >= 0 && ev.actionMasked == MotionEvent.ACTION_UP) {
+                    videoView.seekTo(pendingSwipeSeekMs)
+                }
+                pendingSwipeSeekMs = -1
                 if (gestureMode == 0) {
                     controlsVisible = !controlsVisible
                     val vis = if (controlsVisible) View.VISIBLE else View.GONE
                     topBar.visibility = vis
                     bottomBar.visibility = vis
                 }
+                gestureMode = 0
                 return true
             }
         }
@@ -381,7 +424,7 @@ class YueCinemaActivity : Activity() {
         videoView.postDelayed(object : Runnable {
             override fun run() {
                 if (isFinishing || isDestroyed) return
-                if (controlsVisible && !isInPictureInPictureMode && videoView.isPlaying) {
+                if (controlsVisible && !isInPictureInPictureMode && videoView.isPlaying && !userDraggingSeekBar && pendingSwipeSeekMs < 0) {
                     val pos = videoView.currentPosition
                     val dur = videoView.duration.coerceAtLeast(1)
                     seekBar.max = dur
@@ -404,14 +447,19 @@ class YueCinemaActivity : Activity() {
         savedPosMs = videoView.currentPosition
         if (!isInPictureInPictureMode && videoView.isPlaying) {
             videoView.pause()
+            playPauseBtn.setImageDrawable(YueIcons.stroke(this, YueIcons.PLAY, Color.WHITE, 21f))
         }
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        if (!isInPictureInPictureMode && savedPosMs > 0) {
-            videoView.seekTo(savedPosMs)
+        if (!isInPictureInPictureMode) {
+            if (savedPosMs > 0) videoView.seekTo(savedPosMs)
+            playPauseBtn.setImageDrawable(
+                YueIcons.stroke(this, if (videoView.isPlaying) YueIcons.PAUSE else YueIcons.PLAY, Color.WHITE, 21f)
+            )
+            applySpeed(playbackSpeed)
         }
     }
 

@@ -323,7 +323,7 @@ object YueAboutPage {
             val col = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(YueTheme.dp(act, 13f), 0, YueTheme.dp(act, 6f), 0)
-                addView(YueTheme.text(act, title, 14f, palette.textPrimary, medium = true))
+                addView(YueTheme.text(act, title, 14.5f, palette.textPrimary, medium = true))
                 if (subtitle.isNotEmpty()) {
                     addView(YueTheme.text(act, subtitle, 12f, palette.textSecondary).apply {
                         setLineSpacing(YueTheme.dpF(act, 1.5f), 1f)
@@ -351,9 +351,11 @@ object YueAboutPage {
         checked: Boolean,
         onToggle: (Boolean) -> Unit
     ): LinearLayout {
+        lateinit var sw: Switch
         return LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = YueTheme.ripple(act, Color.TRANSPARENT, 0f, palette.isDark)
             setPadding(YueTheme.dp(act, 14f), YueTheme.dp(act, 12f), YueTheme.dp(act, 14f), YueTheme.dp(act, 12f))
             addView(ImageView(act).apply {
                 scaleType = ImageView.ScaleType.CENTER
@@ -371,10 +373,13 @@ object YueAboutPage {
                 }
             }
             addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(Switch(act).apply {
+            sw = Switch(act).apply {
                 isChecked = checked
+                YueTheme.tintSwitch(this, palette)
                 setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
-            })
+            }
+            addView(sw)
+            setOnClickListener { sw.toggle() }
         }
     }
 

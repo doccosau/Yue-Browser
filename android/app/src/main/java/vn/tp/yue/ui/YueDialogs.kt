@@ -177,10 +177,32 @@ object YueDialogs {
         }
 
         if (body != null) {
-            card.addView(body, LinearLayout.LayoutParams(
+            val scrollWrap = if (body is ScrollView) {
+                body.apply {
+                    isVerticalScrollBarEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                }
+            } else {
+                YueTheme.createScrollView(ctx, body)
+            }
+            card.addView(scrollWrap, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
+            val clampHeight = {
+                val avail = if (outer.height > 0) outer.height else ctx.resources.displayMetrics.heightPixels
+                val maxBodyH = (avail * 0.56f)
+                    .toInt()
+                    .coerceAtLeast(YueTheme.dp(ctx, 160f))
+                val lp = scrollWrap.layoutParams as LinearLayout.LayoutParams
+                if (scrollWrap.height > maxBodyH && lp.height != maxBodyH) {
+                    scrollWrap.layoutParams = lp.apply { height = maxBodyH }
+                } else if (lp.height > maxBodyH) {
+                    scrollWrap.layoutParams = lp.apply { height = LinearLayout.LayoutParams.WRAP_CONTENT }
+                }
+            }
+            scrollWrap.post(clampHeight)
+            scrollWrap.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clampHeight() }
         }
 
         if (actions.isNotEmpty()) {
@@ -200,13 +222,13 @@ object YueDialogs {
             }
             ordered.forEachIndexed { idx, actSpec ->
                 val (bg, fg) = when (actSpec.role) {
-                    ActionRole.PRIMARY -> pal.accent to Color.WHITE
-                    ActionRole.DANGER -> pal.danger to Color.WHITE
+                    ActionRole.PRIMARY -> pal.accent to YueTheme.contrastOn(pal.accent)
+                    ActionRole.DANGER -> pal.danger to YueTheme.contrastOn(pal.danger)
                     ActionRole.SECONDARY -> pal.pillBg to pal.textPrimary
                 }
                 val btn = YueTheme.text(ctx, actSpec.label, 13.5f, fg, medium = true).apply {
                     gravity = Gravity.CENTER
-                    maxLines = 1
+                    maxLines = if (useVertical) 1 else 2
                     ellipsize = TextUtils.TruncateAt.END
                     background = YueTheme.ripple(ctx, bg, 14f, pal.isDark)
                     setPadding(
@@ -246,12 +268,22 @@ object YueDialogs {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(if (asBottomSheet) Gravity.BOTTOM else Gravity.CENTER)
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
-            if (body?.findFocus() != null || body is EditText) {
+            if (containsEditText(body)) {
                 setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             }
         }
         dialog.show()
         return dialog
+    }
+
+    private fun containsEditText(view: View?): Boolean {
+        if (view is EditText) return true
+        if (view is android.view.ViewGroup) {
+            for (i in 0 until view.childCount) {
+                if (containsEditText(view.getChildAt(i))) return true
+            }
+        }
+        return false
     }
 
     fun showConfirm(
@@ -447,9 +479,10 @@ object YueDialogs {
             setTextColor(palette.textPrimary)
             setHintTextColor(palette.textSecondary)
             textSize = 14f
+            typeface = YueTheme.typefaceRegular()
             isSingleLine = singleLine
             this.inputType = inputType
-            background = YueTheme.rounded(palette.pillBg, 12f, ctx, palette.divider, 0.9f)
+            background = YueTheme.rounded(palette.pillBg, 14f, ctx, palette.divider, 0.9f)
             setPadding(
                 YueTheme.dp(ctx, 13f),
                 YueTheme.dp(ctx, 11f),
@@ -476,6 +509,7 @@ object YueDialogs {
         inputType: Int = InputType.TYPE_CLASS_TEXT,
         iconPath: String? = YueIcons.SLIDERS,
         palette: YueTheme.Palette? = null,
+        onCancel: (() -> Unit)? = null,
         onSubmit: (String) -> Unit
     ): Dialog? {
         val pal = resolvePalette(ctx, palette)
@@ -485,13 +519,15 @@ object YueDialogs {
                 setPadding(0, 0, 0, YueTheme.dp(ctx, 10f))
             })
         }
-        val et = styledEditText(ctx, pal, hint, initialValue, singleLine, inputType)
+        val et = styledEditText(ctx, pal, hint, initialValue, singleLine, inputType).apply {
+            requestFocus()
+        }
         col.addView(et, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         val acts = mutableListOf<DialogAction>()
-        acts += DialogAction(negativeText, ActionRole.SECONDARY)
+        acts += DialogAction(negativeText, ActionRole.SECONDARY) { onCancel?.invoke() }
         if (neutralText != null && onNeutral != null) {
             acts += DialogAction(neutralText, ActionRole.DANGER, onClick = onNeutral)
         }
@@ -505,7 +541,9 @@ object YueDialogs {
             iconPath = iconPath,
             body = col,
             actions = acts
-        )
+        )?.apply {
+            if (onCancel != null) setOnCancelListener { onCancel() }
+        }
     }
 
     fun showDualInput(
@@ -521,12 +559,21 @@ object YueDialogs {
         onNeutral: (() -> Unit)? = null,
         iconPath: String? = YueIcons.BOOKMARK,
         palette: YueTheme.Palette? = null,
+        secret2: Boolean = false,
+        onCancel: (() -> Unit)? = null,
         onSubmit: (String, String) -> Unit
     ): Dialog? {
         val pal = resolvePalette(ctx, palette)
         val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val et1 = styledEditText(ctx, pal, hint1, val1)
-        val et2 = styledEditText(ctx, pal, hint2, val2, inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val et1 = styledEditText(ctx, pal, hint1, val1).apply {
+            requestFocus()
+        }
+        val et2Type = if (secret2) {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        } else {
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        val et2 = styledEditText(ctx, pal, hint2, val2, inputType = et2Type)
         col.addView(et1, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -536,7 +583,7 @@ object YueDialogs {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         val acts = mutableListOf<DialogAction>()
-        acts += DialogAction(negativeText, ActionRole.SECONDARY)
+        acts += DialogAction(negativeText, ActionRole.SECONDARY) { onCancel?.invoke() }
         if (neutralText != null && onNeutral != null) {
             acts += DialogAction(neutralText, ActionRole.DANGER, onClick = onNeutral)
         }
@@ -550,14 +597,18 @@ object YueDialogs {
             iconPath = iconPath,
             body = col,
             actions = acts
-        )
+        )?.apply {
+            if (onCancel != null) setOnCancelListener { onCancel() }
+        }
     }
 
     fun showProgress(
         ctx: Context,
         title: String,
         iconPath: String? = YueIcons.DOWNLOAD,
-        palette: YueTheme.Palette? = null
+        palette: YueTheme.Palette? = null,
+        cancelText: String? = null,
+        onCancel: (() -> Unit)? = null
     ): ProgressController {
         val pal = resolvePalette(ctx, palette)
         val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
@@ -576,13 +627,19 @@ object YueDialogs {
             YueTheme.dp(ctx, 10f)
         ))
         col.addView(pctTv)
+        val acts = if (cancelText != null) {
+            listOf(DialogAction(cancelText, ActionRole.SECONDARY) { onCancel?.invoke() })
+        } else {
+            emptyList()
+        }
         val dlg = showStyledDialog(
             ctx = ctx,
             palette = pal,
             title = title,
             iconPath = iconPath,
             cancelable = false,
-            body = col
+            body = col,
+            actions = acts
         )
         return ProgressController(dlg, pb, pctTv)
     }

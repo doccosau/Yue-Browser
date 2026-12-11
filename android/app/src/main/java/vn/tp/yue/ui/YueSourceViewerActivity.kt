@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
@@ -23,6 +24,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.tp.yue.R
 import vn.tp.yue.core.WindowInsetsControllerCompat
 
@@ -36,9 +44,21 @@ class YueSourceViewerActivity : Activity() {
 
     private var rawSource: String = ""
     private var pageUrl: String = ""
+    private var isIncognito = false
     private var wordWrap = true
     private lateinit var codeTv: TextView
+    private lateinit var wrapBtn: TextView
+    private lateinit var emptyCard: LinearLayout
+    private lateinit var vScroll: ScrollView
+    private lateinit var hScroll: HorizontalScrollView
     private lateinit var palette: YueTheme.Palette
+    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var highlightJob: Job? = null
+
+    override fun onDestroy() {
+        uiScope.cancel()
+        super.onDestroy()
+    }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(YueLocaleHelper.wrap(newBase))
@@ -46,11 +66,11 @@ class YueSourceViewerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val incognito = intent.getBooleanExtra(EXTRA_INCOGNITO, false)
-        if (incognito) {
+        isIncognito = intent.getBooleanExtra(EXTRA_INCOGNITO, false)
+        if (isIncognito) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
-        palette = YueTheme.resolve(this, incognito)
+        palette = YueTheme.resolve(this, isIncognito)
         YueTheme.applySystemBars(this, palette)
 
         pageUrl = intent.getStringExtra(EXTRA_URL) ?: ""
@@ -69,23 +89,26 @@ class YueSourceViewerActivity : Activity() {
         }
         WindowInsetsControllerCompat.applySystemInsets(root, applyTop = true, applyBottom = true)
 
-        // Header bar
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(palette.toolbarBg)
-            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 8f), YueTheme.dp(this@YueSourceViewerActivity, 6f),
-                YueTheme.dp(this@YueSourceViewerActivity, 8f), YueTheme.dp(this@YueSourceViewerActivity, 6f))
+            setBackgroundColor(palette.bg)
+            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 8f), YueTheme.dp(this@YueSourceViewerActivity, 10f),
+                YueTheme.dp(this@YueSourceViewerActivity, 12f), YueTheme.dp(this@YueSourceViewerActivity, 10f))
         }
         header.addView(iconBtn(YueIcons.BACK, getString(R.string.back)) { finish() })
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 8f), 0, YueTheme.dp(this@YueSourceViewerActivity, 8f), 0)
+            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 6f), 0, YueTheme.dp(this@YueSourceViewerActivity, 8f), 0)
         }
-        titleCol.addView(YueTheme.text(this, getString(R.string.view_source), 16f, palette.textPrimary, medium = true))
+        titleCol.addView(YueTheme.text(this, getString(R.string.view_source), 20f, palette.textPrimary, medium = true).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
         if (pageUrl.isNotEmpty()) {
-            titleCol.addView(YueTheme.text(this, pageUrl, 11f, palette.textSecondary).apply {
+            titleCol.addView(YueTheme.text(this, pageUrl, 11.5f, palette.textSecondary).apply {
                 maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             })
         }
         header.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -93,44 +116,56 @@ class YueSourceViewerActivity : Activity() {
         header.addView(iconBtn(YueIcons.DOWNLOAD, getString(R.string.source_save_html)) { saveHtmlViaSaf() })
         root.addView(header)
 
-        // Search + Word-wrap toolbar
+        // Unified Search Capsule + Word-wrap chip
         val searchRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(palette.surface)
-            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 12f), YueTheme.dp(this@YueSourceViewerActivity, 6f),
-                YueTheme.dp(this@YueSourceViewerActivity, 12f), YueTheme.dp(this@YueSourceViewerActivity, 6f))
+            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 16f), 0,
+                YueTheme.dp(this@YueSourceViewerActivity, 16f), YueTheme.dp(this@YueSourceViewerActivity, 10f))
         }
-        val searchInput = EditText(this).apply {
-            hint = getString(R.string.find_hint)
-            setTextColor(palette.textPrimary)
-            setHintTextColor(palette.textSecondary)
-            background = YueTheme.rounded(palette.pillBg, 16f, this@YueSourceViewerActivity)
-            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 12f), YueTheme.dp(this@YueSourceViewerActivity, 6f),
-                YueTheme.dp(this@YueSourceViewerActivity, 12f), YueTheme.dp(this@YueSourceViewerActivity, 6f))
-            textSize = 13f
-            isSingleLine = true
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    renderSource(s?.toString()?.trim() ?: "")
-                }
-            })
+        val (searchPill, _) = YueTheme.buildSearchBar(this, palette, getString(R.string.find_hint)) { q ->
+            renderSource(q.trim())
         }
-        val wrapBtn = YueTheme.text(this, getString(R.string.source_wrap), 12f, palette.accent, medium = true).apply {
-            background = YueTheme.ripple(this@YueSourceViewerActivity, palette.accentSoft, 14f, palette.isDark)
-            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 10f), YueTheme.dp(this@YueSourceViewerActivity, 6f),
-                YueTheme.dp(this@YueSourceViewerActivity, 10f), YueTheme.dp(this@YueSourceViewerActivity, 6f))
+        (searchPill.layoutParams as? LinearLayout.LayoutParams)?.apply {
+            leftMargin = 0
+            rightMargin = 0
+            topMargin = 0
+            bottomMargin = 0
+        }
+        wrapBtn = YueTheme.text(this, getString(R.string.source_wrap), 12.5f, palette.accent, medium = true).apply {
+            background = YueTheme.ripple(this@YueSourceViewerActivity, palette.accentSoft, 16f, palette.isDark)
+            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 12f), YueTheme.dp(this@YueSourceViewerActivity, 10f),
+                YueTheme.dp(this@YueSourceViewerActivity, 12f), YueTheme.dp(this@YueSourceViewerActivity, 10f))
             setOnClickListener {
                 wordWrap = !wordWrap
-                codeTv.setHorizontallyScrolling(!wordWrap)
+                applyWrapContainer()
             }
         }
-        searchRow.addView(searchInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        searchRow.addView(searchPill, LinearLayout.LayoutParams(0, YueTheme.dp(this, 44f), 1f))
         searchRow.addView(View(this), LinearLayout.LayoutParams(YueTheme.dp(this, 8f), 1))
         searchRow.addView(wrapBtn)
         root.addView(searchRow)
+
+        emptyCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = YueTheme.rounded(YueTheme.settingsCard(palette), 20f, this@YueSourceViewerActivity)
+            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 20f), YueTheme.dp(this@YueSourceViewerActivity, 24f),
+                YueTheme.dp(this@YueSourceViewerActivity, 20f), YueTheme.dp(this@YueSourceViewerActivity, 26f))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                val m = YueTheme.dp(this@YueSourceViewerActivity, 16f)
+                setMargins(m, m, m, m)
+            }
+            addView(View(this@YueSourceViewerActivity).apply {
+                background = YueIllustrations.heroIllustration(this@YueSourceViewerActivity, YueIllustrations.HeroType.SOURCE, palette)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(this@YueSourceViewerActivity, 96f)))
+            addView(YueTheme.text(this@YueSourceViewerActivity, getString(R.string.source_empty), 14f, palette.textSecondary).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, YueTheme.dp(this@YueSourceViewerActivity, 10f), 0, 0)
+            })
+            visibility = View.GONE
+        }
+        root.addView(emptyCard)
 
         // Scrollable code area
         codeTv = TextView(this).apply {
@@ -138,26 +173,66 @@ class YueSourceViewerActivity : Activity() {
             textSize = 12f
             setTextColor(palette.textPrimary)
             setTextIsSelectable(true)
-            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 10f), YueTheme.dp(this@YueSourceViewerActivity, 10f),
-                YueTheme.dp(this@YueSourceViewerActivity, 10f), YueTheme.dp(this@YueSourceViewerActivity, 20f))
+            setPadding(YueTheme.dp(this@YueSourceViewerActivity, 14f), YueTheme.dp(this@YueSourceViewerActivity, 10f),
+                YueTheme.dp(this@YueSourceViewerActivity, 14f), YueTheme.dp(this@YueSourceViewerActivity, 20f))
         }
-        val vScroll = ScrollView(this).apply {
-            val hScroll = HorizontalScrollView(this@YueSourceViewerActivity).apply {
-                isFillViewport = true
-                addView(codeTv)
-            }
-            addView(hScroll)
+        hScroll = HorizontalScrollView(this).apply {
+            isFillViewport = true
         }
+        vScroll = YueTheme.createScrollView(this)
+        applyWrapContainer()
         root.addView(vScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         renderSource("")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val live = YueTheme.resolve(this, isIncognito)
+        if (live != palette) {
+            recreate()
+            return
+        }
+        YueTheme.applySystemBars(this, palette)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val live = YueTheme.resolve(this, isIncognito, newConfig.uiMode)
+        if (live != palette) recreate()
+    }
+
+    private fun applyWrapContainer() {
+        (codeTv.parent as? android.view.ViewGroup)?.removeView(codeTv)
+        vScroll.removeAllViews()
+        hScroll.removeAllViews()
+        codeTv.setHorizontallyScrolling(!wordWrap)
+        if (wordWrap) {
+            vScroll.addView(codeTv, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            wrapBtn.setTextColor(palette.accent)
+            wrapBtn.background = YueTheme.ripple(this, palette.accentSoft, 14f, palette.isDark)
+        } else {
+            hScroll.addView(codeTv, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            vScroll.addView(hScroll, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            wrapBtn.setTextColor(palette.textSecondary)
+            wrapBtn.background = YueTheme.ripple(this, palette.pillBg, 14f, palette.isDark)
+        }
     }
 
     private fun iconBtn(path: String, desc: String, onClick: () -> Unit): ImageView {
         return ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             setImageDrawable(YueIcons.stroke(this@YueSourceViewerActivity, path, palette.textPrimary, 20f))
-            background = YueTheme.ripple(this@YueSourceViewerActivity, 0, 20f, palette.isDark)
+            background = YueTheme.ripple(this@YueSourceViewerActivity, android.graphics.Color.TRANSPARENT, 22f, palette.isDark)
             contentDescription = desc
             layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueSourceViewerActivity, 44f), YueTheme.dp(this@YueSourceViewerActivity, 44f))
             setOnClickListener { onClick() }
@@ -165,51 +240,63 @@ class YueSourceViewerActivity : Activity() {
     }
 
     private fun renderSource(query: String) {
+        highlightJob?.cancel()
         if (rawSource.isEmpty()) {
-            codeTv.text = getString(R.string.source_empty)
+            emptyCard.visibility = View.VISIBLE
+            vScroll.visibility = View.GONE
             return
         }
-        val lines = rawSource.split('\n')
-        val sb = SpannableStringBuilder()
+        emptyCard.visibility = View.GONE
+        vScroll.visibility = View.VISIBLE
         val numColor = palette.textSecondary
         val tagColor = palette.accent
-        val highlightBg = if (palette.isDark) 0xFF665200.toInt() else 0xFFFFEB3B.toInt()
+        val highlightBg = palette.accentSoft
         val qLower = query.lowercase()
+        val src = rawSource
 
-        for (idx in lines.indices) {
-            val numStr = String.format("%4d  ", idx + 1)
-            val startLine = sb.length
-            sb.append(numStr)
-            sb.setSpan(ForegroundColorSpan(numColor), startLine, startLine + numStr.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            val textStart = sb.length
-            val line = lines[idx]
-            sb.append(line)
-            if (idx < lines.lastIndex) sb.append('\n')
+        highlightJob = uiScope.launch {
+            val sb = withContext(Dispatchers.Default) {
+                val lines = src.split('\n')
+                val out = SpannableStringBuilder()
+                for (idx in lines.indices) {
+                    val numStr = String.format("%4d  ", idx + 1)
+                    val startLine = out.length
+                    out.append(numStr)
+                    out.setSpan(ForegroundColorSpan(numColor), startLine, startLine + numStr.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    val textStart = out.length
+                    val line = lines[idx]
+                    out.append(line)
+                    if (idx < lines.lastIndex) out.append('\n')
 
-            // Lightweight HTML tag highlighting (capped to first 400 lines for instant rendering)
-            if (idx < 400) {
-                var pos = 0
-                while (pos < line.length) {
-                    val lt = line.indexOf('<', pos)
-                    if (lt < 0) break
-                    val gt = line.indexOf('>', lt + 1)
-                    if (gt < 0) break
-                    sb.setSpan(ForegroundColorSpan(tagColor), textStart + lt, textStart + gt + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    pos = gt + 1
+                    // Lightweight HTML tag highlighting (capped to first 400 lines for instant rendering)
+                    if (idx < 400) {
+                        var pos = 0
+                        while (pos < line.length) {
+                            val lt = line.indexOf('<', pos)
+                            if (lt < 0) break
+                            val gt = line.indexOf('>', lt + 1)
+                            if (gt < 0) break
+                            out.setSpan(ForegroundColorSpan(tagColor), textStart + lt, textStart + gt + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            pos = gt + 1
+                        }
+                    }
+                    if (qLower.isNotEmpty()) {
+                        val lineLower = line.lowercase()
+                        var from = 0
+                        while (true) {
+                            val hit = lineLower.indexOf(qLower, from)
+                            if (hit < 0) break
+                            out.setSpan(BackgroundColorSpan(highlightBg), textStart + hit, textStart + hit + qLower.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            from = hit + qLower.length
+                        }
+                    }
                 }
+                out
             }
-            if (qLower.isNotEmpty()) {
-                val lineLower = line.lowercase()
-                var from = 0
-                while (true) {
-                    val hit = lineLower.indexOf(qLower, from)
-                    if (hit < 0) break
-                    sb.setSpan(BackgroundColorSpan(highlightBg), textStart + hit, textStart + hit + qLower.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    from = hit + qLower.length
-                }
+            if (!isFinishing && !isDestroyed) {
+                codeTv.text = sb
             }
         }
-        codeTv.text = sb
     }
 
     private fun copySource() {
@@ -235,6 +322,7 @@ class YueSourceViewerActivity : Activity() {
                 contentResolver.openOutputStream(uri)?.use { it.write(rawSource.toByteArray(Charsets.UTF_8)) }
                 Toast.makeText(this, getString(R.string.source_saved), Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
+                Toast.makeText(this, getString(R.string.export_failed), Toast.LENGTH_SHORT).show()
             }
         }
     }

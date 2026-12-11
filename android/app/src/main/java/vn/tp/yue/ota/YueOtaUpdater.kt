@@ -40,6 +40,12 @@ object YueOtaUpdater {
     const val RELEASES_WEB_URL = "https://github.com/$GITHUB_OWNER_REPO/releases"
     private const val AUTO_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
+    @Volatile
+    private var isDownloading = false
+
+    @Volatile
+    private var cancelDownloadRequested = false
+
     data class ReleaseInfo(
         val tagName: String,
         val version: String,
@@ -100,7 +106,8 @@ object YueOtaUpdater {
                         message = activity.getString(R.string.ota_check_failed, outcome.message),
                         positiveText = activity.getString(R.string.ok),
                         iconPath = vn.tp.yue.ui.YueIcons.WARN,
-                        danger = true
+                        danger = true,
+                        palette = vn.tp.yue.ui.YueTheme.resolve(activity, false)
                     )
                 }
             }
@@ -122,7 +129,7 @@ object YueOtaUpdater {
         val root = try {
             JSONObject(jsonText)
         } catch (_: Exception) {
-            return CheckOutcome.Error("Invalid JSON response")
+            return CheckOutcome.Error(ctx.getString(R.string.ota_err_invalid_json))
         }
         if (root.optBoolean("draft", false)) return CheckOutcome.UpToDate(currentVersion)
 
@@ -138,7 +145,7 @@ object YueOtaUpdater {
 
         val apkUrl = apkAsset.optString("browser_download_url", "")
         if (!isAllowedDownloadUrl(apkUrl)) {
-            return CheckOutcome.Error("Untrusted download host")
+            return CheckOutcome.Error(ctx.getString(R.string.ota_err_untrusted_host))
         }
 
         val apkName = apkAsset.optString("name", "Yue-$remoteVer.apk")
@@ -153,7 +160,7 @@ object YueOtaUpdater {
                 tagName = tag,
                 version = remoteVer,
                 title = root.optString("name", "").ifBlank { "Yue Browser v$remoteVer" },
-                changelog = bodyText.ifBlank { "Bug fixes and performance improvements." }.take(1400),
+                changelog = bodyText.ifBlank { ctx.getString(R.string.ota_changelog_empty) }.take(1400),
                 apkName = apkName,
                 apkUrl = apkUrl,
                 apkSizeBytes = apkAsset.optLong("size", 0L),
@@ -220,34 +227,141 @@ object YueOtaUpdater {
         return m.groupValues[1].lowercase()
     }
 
+    private fun cleanChangelog(raw: String): String {
+        val out = StringBuilder()
+        for (rawLine in raw.lines()) {
+            var line = rawLine.trim()
+            if (line.isEmpty()) {
+                if (out.isNotEmpty() && !out.endsWith("\n\n")) out.append('\n')
+                continue
+            }
+            line = line.replace(Regex("""^#{1,6}\s*"""), "")
+                .replace("**", "")
+                .replace("__", "")
+            line = when {
+                line.startsWith("- ") -> "\u2022 ${line.drop(2)}"
+                line.startsWith("* ") -> "\u2022 ${line.drop(2)}"
+                else -> line
+            }
+            out.appendLine(line)
+        }
+        return out.toString().trim()
+    }
+
     private fun showUpdateDialog(activity: Activity, scope: CoroutineScope, release: ReleaseInfo) {
         if (activity.isFinishing || activity.isDestroyed) return
-        val sizeStr = if (release.apkSizeBytes > 0) {
-            String.format("%.2f MB", release.apkSizeBytes / (1024.0 * 1024.0))
-        } else "~4.9 MB"
-        val message = buildString {
-            appendLine("${release.title} (${release.tagName} \u2022 $sizeStr)")
-            appendLine()
-            append(release.changelog)
+        val pal = vn.tp.yue.ui.YueTheme.resolve(activity, false)
+        val curVer = try {
+            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "1.0.0"
+        } catch (_: Exception) {
+            "1.0.0"
         }
-        vn.tp.yue.ui.YueDialogs.showConfirm(
-            ctx = activity,
-            title = activity.getString(R.string.ota_update_available),
-            message = message,
-            positiveText = activity.getString(R.string.ota_download_install),
-            negativeText = activity.getString(R.string.ota_later),
-            neutralText = activity.getString(R.string.ota_skip_version),
-            onNeutral = {
-                YuePrefsClient.putString(activity, YuePrefsClient.KEY_OTA_IGNORED_TAG, release.tagName)
-            },
-            iconPath = vn.tp.yue.ui.YueIcons.DOWNLOAD,
-            onPositive = {
-                downloadAndInstallWithUi(activity, scope, release)
+        val sizeStr = if (release.apkSizeBytes > 0) {
+            String.format(java.util.Locale.US, "%.2f MB", release.apkSizeBytes / (1024.0 * 1024.0))
+        } else "~5.7 MB"
+
+        val bodyCol = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        val verCard = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = vn.tp.yue.ui.YueTheme.rounded(pal.pillBg, 14f, activity)
+            setPadding(
+                vn.tp.yue.ui.YueTheme.dp(activity, 12f),
+                vn.tp.yue.ui.YueTheme.dp(activity, 10f),
+                vn.tp.yue.ui.YueTheme.dp(activity, 12f),
+                vn.tp.yue.ui.YueTheme.dp(activity, 10f)
+            )
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = vn.tp.yue.ui.YueTheme.dp(activity, 10f) }
+        }
+        val verCol = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        verCol.addView(vn.tp.yue.ui.YueTheme.text(activity, release.title, 14f, pal.textPrimary, medium = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        verCol.addView(
+            vn.tp.yue.ui.YueTheme.text(
+                activity,
+                activity.getString(R.string.ota_version_badge, "v$curVer", release.tagName),
+                12f,
+                pal.accent,
+                medium = true
+            ).apply {
+                setPadding(0, vn.tp.yue.ui.YueTheme.dp(activity, 2f), 0, 0)
             }
+        )
+        verCard.addView(
+            verCol,
+            android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        verCard.addView(
+            vn.tp.yue.ui.YueTheme.text(activity, sizeStr, 11.5f, pal.accent, medium = true).apply {
+                background = vn.tp.yue.ui.YueTheme.rounded(pal.accentSoft, 10f, activity)
+                setPadding(
+                    vn.tp.yue.ui.YueTheme.dp(activity, 9f),
+                    vn.tp.yue.ui.YueTheme.dp(activity, 4f),
+                    vn.tp.yue.ui.YueTheme.dp(activity, 9f),
+                    vn.tp.yue.ui.YueTheme.dp(activity, 4f)
+                )
+            }
+        )
+        bodyCol.addView(verCard)
+
+        val logScroll = vn.tp.yue.ui.YueTheme.createScrollView(
+            activity,
+            vn.tp.yue.ui.YueTheme.text(activity, cleanChangelog(release.changelog), 13f, pal.textSecondary).apply {
+                setLineSpacing(vn.tp.yue.ui.YueTheme.dpF(activity, 3f), 1f)
+            }
+        )
+        val maxLogH = (activity.resources.displayMetrics.heightPixels * 0.30f)
+            .toInt()
+            .coerceAtLeast(vn.tp.yue.ui.YueTheme.dp(activity, 130f))
+        bodyCol.addView(
+            logScroll,
+            android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        logScroll.post {
+            if (logScroll.height > maxLogH) {
+                logScroll.layoutParams = (logScroll.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
+                    height = maxLogH
+                }
+            }
+        }
+
+        vn.tp.yue.ui.YueDialogs.showStyledDialog(
+            ctx = activity,
+            palette = pal,
+            title = activity.getString(R.string.ota_update_available),
+            iconPath = vn.tp.yue.ui.YueIcons.DOWNLOAD,
+            body = bodyCol,
+            actions = listOf(
+                vn.tp.yue.ui.YueDialogs.DialogAction(
+                    activity.getString(R.string.ota_download_install),
+                    vn.tp.yue.ui.YueDialogs.ActionRole.PRIMARY
+                ) { downloadAndInstallWithUi(activity, scope, release) },
+                vn.tp.yue.ui.YueDialogs.DialogAction(
+                    activity.getString(R.string.ota_skip_version),
+                    vn.tp.yue.ui.YueDialogs.ActionRole.SECONDARY
+                ) { YuePrefsClient.putString(activity, YuePrefsClient.KEY_OTA_IGNORED_TAG, release.tagName) },
+                vn.tp.yue.ui.YueDialogs.DialogAction(
+                    activity.getString(R.string.ota_later),
+                    vn.tp.yue.ui.YueDialogs.ActionRole.SECONDARY
+                )
+            )
         )
     }
 
     private fun downloadAndInstallWithUi(activity: Activity, scope: CoroutineScope, release: ReleaseInfo) {
+        if (isDownloading) return
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
             vn.tp.yue.ui.YueDialogs.showConfirm(
                 ctx = activity,
@@ -256,6 +370,7 @@ object YueOtaUpdater {
                 positiveText = activity.getString(R.string.settings),
                 negativeText = activity.getString(R.string.cancel),
                 iconPath = vn.tp.yue.ui.YueIcons.SHIELD,
+                palette = vn.tp.yue.ui.YueTheme.resolve(activity, false),
                 onPositive = {
                     try {
                         activity.startActivity(
@@ -271,38 +386,47 @@ object YueOtaUpdater {
             return
         }
 
+        isDownloading = true
+        cancelDownloadRequested = false
         val progress = vn.tp.yue.ui.YueDialogs.showProgress(
             activity,
-            activity.getString(R.string.ota_downloading, release.version)
+            activity.getString(R.string.ota_downloading, release.version),
+            cancelText = activity.getString(R.string.cancel),
+            onCancel = { cancelDownloadRequested = true }
         )
 
         val appCtx = activity.applicationContext
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                downloadAndVerifyApk(appCtx, release) { pct ->
-                    activity.runOnUiThread {
-                        if (!activity.isFinishing && !activity.isDestroyed) {
-                            progress.update(pct)
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    downloadAndVerifyApk(appCtx, release) { pct ->
+                        activity.runOnUiThread {
+                            if (!activity.isFinishing && !activity.isDestroyed) {
+                                progress.update(pct)
+                            }
                         }
                     }
                 }
-            }
-            if (!activity.isFinishing && !activity.isDestroyed) {
-                progress.dismiss()
-            }
-            result.onSuccess { apkFile ->
-                installVerifiedApk(activity, apkFile)
-            }.onFailure { err ->
                 if (!activity.isFinishing && !activity.isDestroyed) {
-                    vn.tp.yue.ui.YueDialogs.showConfirm(
-                        ctx = activity,
-                        title = activity.getString(R.string.ota_title),
-                        message = activity.getString(R.string.ota_verify_failed, err.message ?: "Error"),
-                        positiveText = activity.getString(R.string.ok),
-                        iconPath = vn.tp.yue.ui.YueIcons.WARN,
-                        danger = true
-                    )
+                    progress.dismiss()
                 }
+                result.onSuccess { apkFile ->
+                    installVerifiedApk(activity, apkFile)
+                }.onFailure { err ->
+                    if (!cancelDownloadRequested && !activity.isFinishing && !activity.isDestroyed) {
+                        vn.tp.yue.ui.YueDialogs.showConfirm(
+                            ctx = activity,
+                            title = activity.getString(R.string.ota_title),
+                            message = activity.getString(R.string.ota_verify_failed, err.message ?: activity.getString(R.string.error_page_title)),
+                            positiveText = activity.getString(R.string.ok),
+                            iconPath = vn.tp.yue.ui.YueIcons.WARN,
+                            danger = true,
+                            palette = vn.tp.yue.ui.YueTheme.resolve(activity, false)
+                        )
+                    }
+                }
+            } finally {
+                isDownloading = false
             }
         }
     }
@@ -324,7 +448,7 @@ object YueOtaUpdater {
             var curUrl = release.apkUrl
             for (hop in 0..5) {
                 if (!isAllowedDownloadUrl(curUrl)) {
-                    return Result.failure(SecurityException("Blocked untrusted redirect host"))
+                    return Result.failure(SecurityException(ctx.getString(R.string.ota_err_untrusted_host)))
                 }
                 val c = (URL(curUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10_000
@@ -334,7 +458,7 @@ object YueOtaUpdater {
                 }
                 val code = c.responseCode
                 if (code in 300..399) {
-                    val loc = c.getHeaderField("Location") ?: return Result.failure(Exception("Missing redirect location"))
+                    val loc = c.getHeaderField("Location") ?: return Result.failure(Exception(ctx.getString(R.string.ota_err_redirect_location)))
                     c.disconnect()
                     curUrl = URL(URL(curUrl), loc).toString()
                     continue
@@ -342,7 +466,7 @@ object YueOtaUpdater {
                 conn = c
                 break
             }
-            val activeConn = conn ?: return Result.failure(Exception("Too many redirects"))
+            val activeConn = conn ?: return Result.failure(Exception(ctx.getString(R.string.ota_err_too_many_redirects)))
             if (activeConn.responseCode != 200) {
                 return Result.failure(Exception("HTTP ${activeConn.responseCode}"))
             }
@@ -353,13 +477,16 @@ object YueOtaUpdater {
                 FileOutputStream(tmpFile).use { fos ->
                     val buf = ByteArray(32_768)
                     while (true) {
+                        if (cancelDownloadRequested) {
+                            return Result.failure(java.util.concurrent.CancellationException("Cancelled"))
+                        }
                         val n = inp.read(buf)
                         if (n <= 0) break
                         fos.write(buf, 0, n)
                         digest.update(buf, 0, n)
                         written += n
                         if (written > 25 * 1024 * 1024) {
-                            return Result.failure(SecurityException("APK exceeds 25 MB safety limit"))
+                            return Result.failure(SecurityException(ctx.getString(R.string.ota_err_size_limit)))
                         }
                         if (total > 0) onProgress(((written * 100) / total).toInt())
                     }
@@ -370,14 +497,14 @@ object YueOtaUpdater {
             val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
             if (release.expectedSha256 != null && !actualSha.equals(release.expectedSha256, ignoreCase = true)) {
                 tmpFile.delete()
-                return Result.failure(SecurityException("SHA-256 checksum mismatch"))
+                return Result.failure(SecurityException(ctx.getString(R.string.ota_err_checksum)))
             }
 
             if (!tmpFile.renameTo(finalFile)) {
                 finalFile.delete()
                 if (!tmpFile.renameTo(finalFile)) {
                     tmpFile.delete()
-                    return Result.failure(Exception("Failed to stage verified APK"))
+                    return Result.failure(Exception(ctx.getString(R.string.ota_err_stage_failed)))
                 }
             }
 
@@ -404,25 +531,25 @@ object YueOtaUpdater {
             PackageManager.GET_SIGNATURES
         }
         val archiveInfo: PackageInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
-            ?: return "Corrupt or invalid APK archive"
+            ?: return ctx.getString(R.string.ota_err_corrupt_apk)
         if (archiveInfo.packageName != ctx.packageName) {
-            return "Package name mismatch: ${archiveInfo.packageName}"
+            return ctx.getString(R.string.ota_err_pkg_mismatch, archiveInfo.packageName ?: "")
         }
         val installedInfo = try {
             pm.getPackageInfo(ctx.packageName, flags)
         } catch (_: Exception) {
-            return "Installed package lookup failed"
+            return ctx.getString(R.string.ota_err_pkg_lookup)
         }
         val archiveVc = if (Build.VERSION.SDK_INT >= 28) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
         val installedVc = if (Build.VERSION.SDK_INT >= 28) installedInfo.longVersionCode else installedInfo.versionCode.toLong()
         if (archiveVc < installedVc) {
-            return "Downgrade rejected ($archiveVc < $installedVc)"
+            return ctx.getString(R.string.ota_err_downgrade, archiveVc, installedVc)
         }
 
         val installedCerts = extractCertHashes(installedInfo)
         val archiveCerts = extractCertHashes(archiveInfo)
         if (installedCerts.isEmpty() || archiveCerts.isEmpty() || installedCerts.intersect(archiveCerts).isEmpty()) {
-            return "APK signing certificate mismatch"
+            return ctx.getString(R.string.ota_err_cert_mismatch)
         }
         return null
     }
@@ -484,17 +611,30 @@ object YueOtaUpdater {
     }
 
     fun normalizeVersion(raw: String): String =
-        raw.trim().removePrefix("v").removePrefix("V").substringBefore('-')
+        raw.trim().removePrefix("v").removePrefix("V")
 
     fun compareSemver(a: String, b: String): Int {
-        val pa = a.split('.').map { it.toIntOrNull() ?: 0 }
-        val pb = b.split('.').map { it.toIntOrNull() ?: 0 }
+        val (coreA, preA) = splitSemver(normalizeVersion(a))
+        val (coreB, preB) = splitSemver(normalizeVersion(b))
+        val pa = coreA.split('.').map { it.toIntOrNull() ?: 0 }
+        val pb = coreB.split('.').map { it.toIntOrNull() ?: 0 }
         val maxLen = maxOf(pa.size, pb.size)
         for (i in 0 until maxLen) {
             val va = pa.getOrElse(i) { 0 }
             val vb = pb.getOrElse(i) { 0 }
             if (va != vb) return va.compareTo(vb)
         }
-        return 0
+        return when {
+            preA == preB -> 0
+            preA.isEmpty() -> 1
+            preB.isEmpty() -> -1
+            else -> preA.compareTo(preB, ignoreCase = true)
+        }
+    }
+
+    private fun splitSemver(v: String): Pair<String, String> {
+        val cleaned = v.substringBefore('+')
+        val dash = cleaned.indexOf('-')
+        return if (dash < 0) cleaned to "" else cleaned.substring(0, dash) to cleaned.substring(dash + 1)
     }
 }

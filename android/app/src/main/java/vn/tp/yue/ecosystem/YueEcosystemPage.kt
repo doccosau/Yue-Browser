@@ -52,7 +52,8 @@ object YueEcosystemPage {
     private data class InstalledPackageState(
         val isInstalled: Boolean,
         val versionName: String? = null,
-        val versionCode: Int = 0
+        val versionCode: Int = 0,
+        val isDebug: Boolean = false
     )
 
     class SessionState {
@@ -99,12 +100,12 @@ object YueEcosystemPage {
             onRefresh()
             uiScope.launch {
                 try {
-                    val targets = listOf(
-                        Triple("power_intelligence", "power", "vn.tp.powerintelligence" to piState.versionCode),
-                        Triple("tp_theme", "theme", "vn.tp.thememanager" to themeState.versionCode),
-                        Triple("nhac_quan", "nhacquan", "vn.io.nhacquan" to nqState.versionCode),
-                        Triple("tp_share", "share", "vn.tichphong.share" to shareState.versionCode)
-                    )
+                    val targets = buildList {
+                        if (!piState.isDebug) add(Triple("power_intelligence", "power", "vn.tp.powerintelligence" to piState.versionCode))
+                        if (!themeState.isDebug) add(Triple("tp_theme", "theme", "vn.tp.thememanager" to themeState.versionCode))
+                        if (!nqState.isDebug) add(Triple("nhac_quan", "nhacquan", "vn.io.nhacquan" to nqState.versionCode))
+                        if (!shareState.isDebug) add(Triple("tp_share", "share", "vn.tichphong.share" to shareState.versionCode))
+                    }
                     val resolved = coroutineScope {
                         targets.map { (id, appKey, pkgVer) ->
                             async {
@@ -133,10 +134,10 @@ object YueEcosystemPage {
 
         val updatesCount = state.otaResults.entries.count { (id, info) ->
             info.isUpdateAvailable && when (id) {
-                "power_intelligence" -> piState.isInstalled
-                "tp_theme" -> themeState.isInstalled
-                "nhac_quan" -> nqState.isInstalled
-                "tp_share" -> shareState.isInstalled
+                "power_intelligence" -> piState.isInstalled && !piState.isDebug
+                "tp_theme" -> themeState.isInstalled && !themeState.isDebug
+                "nhac_quan" -> nqState.isInstalled && !nqState.isDebug
+                "tp_share" -> shareState.isInstalled && !shareState.isDebug
                 else -> false
             }
         }
@@ -156,7 +157,13 @@ object YueEcosystemPage {
         val logoSize = YueTheme.dp(act, 84f)
         val logoWrap = LinearLayout(act).apply {
             gravity = Gravity.CENTER
-            background = YueTheme.rounded(Color.WHITE, 42f, act, palette.accent, 2.2f)
+            background = YueTheme.rounded(
+                if (palette.isDark) palette.pillBg else Color.WHITE,
+                42f,
+                act,
+                palette.accent,
+                2.2f
+            )
             elevation = YueTheme.dpF(act, 4f)
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
@@ -218,8 +225,8 @@ object YueEcosystemPage {
                 setImageDrawable(YueIcons.stroke(act, YueIcons.EXTERNAL, palette.accent, 14f))
             }, LinearLayout.LayoutParams(YueTheme.dp(act, 16f), YueTheme.dp(act, 16f)))
             addView(YueTheme.text(act, act.getString(R.string.ecosystem_btn_visit_fanpage), 11.5f, palette.accent, medium = true).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                maxLines = 2
                 setPadding(YueTheme.dp(act, 5f), 0, 0, 0)
             })
             setOnClickListener { openFanpage(act, onOpenUrl) }
@@ -232,6 +239,7 @@ object YueEcosystemPage {
             if (state.isChecking) {
                 addView(ProgressBar(act, null, android.R.attr.progressBarStyleSmall).apply {
                     isIndeterminate = true
+                    YueTheme.tintProgress(this, palette)
                 }, LinearLayout.LayoutParams(YueTheme.dp(act, 15f), YueTheme.dp(act, 15f)))
             } else {
                 addView(ImageView(act).apply {
@@ -246,8 +254,8 @@ object YueEcosystemPage {
                 palette.textPrimary,
                 medium = true
             ).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                maxLines = 2
                 setPadding(YueTheme.dp(act, 5f), 0, 0, 0)
             })
             isEnabled = !state.isChecking
@@ -536,7 +544,7 @@ object YueEcosystemPage {
             )
             EcoAppStatus.INSTALLED -> Tuple5(
                 YueTheme.ripple(act, palette.accent, 10f, palette.isDark),
-                Color.WHITE,
+                YueTheme.onAccent(palette),
                 YueIcons.EXTERNAL,
                 act.getString(R.string.ecosystem_btn_open),
                 true
@@ -629,7 +637,7 @@ object YueEcosystemPage {
                 val dbg = act.packageManager.getPackageInfo("$packageName.debug", 0)
                 @Suppress("DEPRECATION")
                 val code = if (Build.VERSION.SDK_INT >= 28) dbg.longVersionCode.toInt() else dbg.versionCode
-                InstalledPackageState(isInstalled = true, versionName = dbg.versionName, versionCode = code)
+                InstalledPackageState(isInstalled = true, versionName = dbg.versionName, versionCode = code, isDebug = true)
             } catch (_: Throwable) {
                 InstalledPackageState(isInstalled = false)
             }

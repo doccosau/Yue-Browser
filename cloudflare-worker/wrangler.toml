@@ -1,0 +1,13 @@
+name = "yue-hub-worker"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[triggers]
+# Auto-refresh community userscript catalog every 6 hours without manual maintenance
+crons = ["0 */6 * * *"]
+
+# Optional: create a KV namespace on your dedicated Yue Cloudflare account and paste its ID here
+# npx wrangler kv namespace create EXTENSIONS_KV
+[[kv_namespaces]]
+binding = "EXTENSIONS_KV"
+id = "3f94e85b74a94dfeab4f24ad43498281"

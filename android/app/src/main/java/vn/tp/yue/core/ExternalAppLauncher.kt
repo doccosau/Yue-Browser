@@ -2,6 +2,7 @@ package vn.tp.yue.core
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -39,8 +40,10 @@ object ExternalAppLauncher {
         sourceHost: String,
         isMainFrame: Boolean,
         hasGesture: Boolean,
+        isIncognito: Boolean = false,
         onStayInBrowser: () -> Unit = {},
-        onWillLaunchExternal: () -> Unit = {}
+        onWillLaunchExternal: () -> Unit = {},
+        palette: vn.tp.yue.ui.YueTheme.Palette = vn.tp.yue.ui.YueTheme.resolve(activity, isIncognito)
     ): Boolean {
         if (bypassedHttpUrl == url) {
             bypassedHttpUrl = null
@@ -55,17 +58,21 @@ object ExternalAppLauncher {
         if (policy == POLICY_NEVER) return false
 
         if (policy == POLICY_ALWAYS) {
-            onWillLaunchExternal()
-            return openUrlInNativeApp(activity, url)
+            val launched = openUrlInNativeApp(activity, url)
+            if (launched) onWillLaunchExternal()
+            return launched
         }
         val resolved = resolveNonBrowserAppLabel(activity, url) ?: return false
         showAskPrompt(
             activity = activity,
             appName = resolved,
             sourceHost = sourceHost,
+            isIncognito = isIncognito,
+            palette = palette,
             onOpen = {
-                onWillLaunchExternal()
-                if (!openUrlInNativeApp(activity, url)) {
+                if (openUrlInNativeApp(activity, url)) {
+                    onWillLaunchExternal()
+                } else {
                     bypassedHttpUrl = url
                     onStayInBrowser()
                 }
@@ -144,8 +151,10 @@ object ExternalAppLauncher {
         sourceHost: String,
         isMainFrame: Boolean,
         hasGesture: Boolean,
+        isIncognito: Boolean = false,
         onFallbackUrl: (String) -> Unit,
-        onWillLaunchExternal: () -> Unit = {}
+        onWillLaunchExternal: () -> Unit = {},
+        palette: vn.tp.yue.ui.YueTheme.Palette = vn.tp.yue.ui.YueTheme.resolve(activity, isIncognito)
     ): Boolean {
         val scheme = Uri.parse(uriStr).scheme?.lowercase() ?: return true
         if (scheme in BLOCKED_SCHEMES) return true
@@ -179,16 +188,15 @@ object ExternalAppLauncher {
         // banking apps, Zalo, Shopee, MoMo) are hidden from queryIntentActivities without QUERY_ALL_PACKAGES,
         // yet startActivity() launches them cleanly and throws ActivityNotFoundException only if truly uninstalled.
         val resolvedLabel = resolveIntentLabel(activity, targetIntent)
-        val displayLabel = resolvedLabel ?: deriveFriendlyAppName(targetIntent, scheme)
+        val displayLabel = resolvedLabel ?: deriveFriendlyAppName(activity, targetIntent, scheme)
 
         val executeLaunch = {
-            onWillLaunchExternal()
-            if (!tryLaunchWithPackageFallback(activity, targetIntent)) {
-                if (fallbackUrl.isNotEmpty()) {
-                    onFallbackUrl(fallbackUrl)
-                } else {
-                    Toast.makeText(activity, activity.getString(R.string.ext_app_not_found), Toast.LENGTH_SHORT).show()
-                }
+            if (tryLaunchWithPackageFallback(activity, targetIntent)) {
+                onWillLaunchExternal()
+            } else if (fallbackUrl.isNotEmpty()) {
+                onFallbackUrl(fallbackUrl)
+            } else {
+                Toast.makeText(activity, activity.getString(R.string.ext_app_not_found), Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -202,17 +210,19 @@ object ExternalAppLauncher {
             activity = activity,
             appName = displayLabel,
             sourceHost = sourceHost,
+            isIncognito = isIncognito,
+            palette = palette,
             onOpen = executeLaunch,
             onStay = {}
         )
         return true
     }
 
-    private fun deriveFriendlyAppName(intent: Intent, scheme: String): String {
+    private fun deriveFriendlyAppName(ctx: Context, intent: Intent, scheme: String): String {
         val pkg = intent.`package`?.lowercase() ?: ""
         return when {
             pkg == "com.google.android.youtube" || scheme == "vnd.youtube" || scheme == "youtube" -> "YouTube"
-            pkg == "vn.io.nhacquan" || pkg == "vn.io.nhacquan.debug" -> "Tich Phong Nhac Quan"
+            pkg == "vn.io.nhacquan" || pkg == "vn.io.nhacquan.debug" -> "Tịch Phong Nhạc Quán"
             pkg.contains("facebook") || scheme == "fb" || scheme == "fb-messenger" -> "Facebook"
             pkg.contains("zing.zalo") || scheme == "zalo" -> "Zalo"
             pkg.contains("shopee") || scheme.startsWith("shopee") -> "Shopee"
@@ -220,7 +230,7 @@ object ExternalAppLauncher {
             pkg.contains("zhiliaoapp") || pkg.contains("trill") || scheme.startsWith("snssdk") || scheme == "tiktok" -> "TikTok"
             pkg.contains("telegram") || scheme == "tg" -> "Telegram"
             scheme == "market" -> "Google Play"
-            scheme == "tel" -> "Phone"
+            scheme == "tel" -> ctx.getString(R.string.ext_app_phone)
             scheme == "mailto" -> "Email"
             pkg.isNotEmpty() -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
             else -> scheme.uppercase()
@@ -359,24 +369,28 @@ object ExternalAppLauncher {
         activity: Activity,
         appName: String,
         sourceHost: String,
+        isIncognito: Boolean = false,
+        palette: vn.tp.yue.ui.YueTheme.Palette = vn.tp.yue.ui.YueTheme.resolve(activity, isIncognito),
         onOpen: () -> Unit,
         onStay: () -> Unit = {}
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
+        val allowPersistSite = !isIncognito && sourceHost.isNotEmpty()
         vn.tp.yue.ui.YueDialogs.showConfirm(
             ctx = activity,
             title = activity.getString(R.string.external_apps),
             message = activity.getString(R.string.ext_app_prompt, appName),
             positiveText = activity.getString(R.string.open),
             negativeText = activity.getString(R.string.stay_here),
-            neutralText = if (sourceHost.isNotEmpty()) activity.getString(R.string.always_allow_site) else null,
-            onNeutral = if (sourceHost.isNotEmpty()) {
+            neutralText = if (allowPersistSite) activity.getString(R.string.always_allow_site) else null,
+            onNeutral = if (allowPersistSite) {
                 {
                     YuePrefsClient.setSiteExternalAppPolicy(activity, sourceHost, 1)
                     onOpen()
                 }
             } else null,
             iconPath = vn.tp.yue.ui.YueIcons.EXTERNAL,
+            palette = palette,
             onPositive = onOpen,
             onNegative = onStay,
             onCancel = onStay

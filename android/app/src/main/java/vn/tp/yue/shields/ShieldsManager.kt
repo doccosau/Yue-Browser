@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object ShieldsManager {
     private val initialized = AtomicBoolean(false)
+    private val readyLatch = java.util.concurrent.CountDownLatch(1)
     private val perTabBlocked = ConcurrentHashMap<Int, AtomicInteger>()
     private val siteDisabledCache = ConcurrentHashMap<String, Boolean>()
     @Volatile
@@ -54,7 +55,9 @@ object ShieldsManager {
                 YuePrefsClient.putString(appCtx, YuePrefsClient.KEY_SHIELDS_SNAPSHOT_VER, SNAPSHOT_SCHEMA_VER)
             }
             loadBestSnapshotSync(appCtx)
+            loadSubscriptionsFromDiskSync(appCtx)
             loadCustomRulesSync(appCtx)
+            readyLatch.countDown()
             scheduleAutoUpdateIfStale(appCtx)
         }, "YueShieldsInit").apply {
             isDaemon = true
@@ -100,29 +103,21 @@ object ShieldsManager {
         incognito: Boolean = false
     ): WebResourceResponse {
         val shieldsActive = isShieldsActiveFor(ctx, pageUrl)
+        val bgPlay = YuePrefsClient.getBool(ctx, YuePrefsClient.KEY_BG_PLAY, true)
         val raw = if (shieldsActive) {
             try { YueNative.nativeAdblockGetCosmeticBundle(pageUrl) } catch (_: Throwable) { "" }
         } else ""
-        val baseJson = when {
+        val json = when {
             raw.startsWith("{") && raw.endsWith("}") -> {
-                if (desktopMode) "${raw.dropLast(1)},\"desktop\":true}" else raw
+                val activeField = ",\"shieldsActive\":$shieldsActive,\"bgPlay\":$bgPlay"
+                val deskField = if (desktopMode) ",\"desktop\":true" else ""
+                "${raw.dropLast(1)}$activeField$deskField}"
             }
-            desktopMode -> "{\"css\":\"\",\"js\":\"\",\"proc\":[],\"desktop\":true}"
-            else -> "{}"
-        }
-        val docStartScripts = if (incognito) {
-            org.json.JSONArray()
-        } else {
-            vn.tp.yue.userscripts.YueUserscriptEngine.buildDocumentStartPayload(ctx, pageUrl)
-        }
-        val json = if (docStartScripts.length() > 0) {
-            val arrJson = docStartScripts.toString()
-            if (baseJson == "{}") {
-                "{\"userscripts\":$arrJson}"
-            } else {
-                "${baseJson.dropLast(1)},\"userscripts\":$arrJson}"
+            else -> {
+                val deskField = if (desktopMode) ",\"desktop\":true" else ""
+                "{\"css\":\"\",\"js\":\"\",\"proc\":[],\"shieldsActive\":$shieldsActive,\"bgPlay\":$bgPlay$deskField}"
             }
-        } else baseJson
+        }
         return WebResourceResponse(
             "application/json",
             "utf-8",
@@ -139,6 +134,13 @@ object ShieldsManager {
             shieldsEnabledCache = YuePrefsClient.getBool(ctx, YuePrefsClient.KEY_SHIELDS_ENABLED, true)
             shieldsAggressiveCache = YuePrefsClient.getBool(ctx, YuePrefsClient.KEY_SHIELDS_AGGRESSIVE, false)
         }
+    }
+
+    fun reloadAllEnginesSync(ctx: Context) {
+        invalidateCaches(ctx)
+        loadBestSnapshotSync(ctx)
+        loadSubscriptionsFromDiskSync(ctx)
+        loadCustomRulesSync(ctx)
     }
 
     /** Custom manual rules + Element Blocker rules live in a SEPARATE Rust engine (never wipe main lists). */
@@ -196,6 +198,10 @@ object ShieldsManager {
         incognito: Boolean
     ): WebResourceResponse? {
         if (request.isForMainFrame) return null
+        try {
+            readyLatch.await(450L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+        }
         if (!shieldsEnabledCache) return null
         val reqUrl = request.url?.toString() ?: return null
         if (!reqUrl.startsWith("http://") && !reqUrl.startsWith("https://")) return null
@@ -251,30 +257,6 @@ object ShieldsManager {
         return buildEmptyBlockResponse(reqType)
     }
 
-    fun buildCosmeticInjectionJs(ctx: Context, pageUrl: String): String {
-        if (!YuePrefsClient.getBool(ctx, YuePrefsClient.KEY_SHIELDS_ENABLED, true)) return ""
-        val host = YueNative.nativeExtractHost(pageUrl)
-        if (host.isEmpty() || YuePrefsClient.getSiteSetting(ctx, host).shieldsDisabled) return ""
-
-        val css = YueNative.nativeAdblockGetCosmeticCss(pageUrl)
-        val scriptlets = YueNative.nativeAdblockGetScriptlets(pageUrl)
-        val sb = StringBuilder()
-        if (css.isNotEmpty()) {
-            val b64 = Base64.encodeToString(css.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-            sb.append(
-                "(function(){try{var c=atob('$b64');" +
-                    "if(typeof CSSStyleSheet!=='undefined'&&document.adoptedStyleSheets){" +
-                    "var s=new CSSStyleSheet();s.replaceSync(c);document.adoptedStyleSheets=document.adoptedStyleSheets.concat([s]);}" +
-                    "else{var el=document.createElement('style');el.textContent=c;(document.head||document.documentElement).appendChild(el);}" +
-                    "}catch(_){}})();"
-            )
-        }
-        if (scriptlets.isNotEmpty()) {
-            sb.append(scriptlets)
-        }
-        return sb.toString()
-    }
-
     fun customRulesFile(ctx: Context): File = File(ctx.filesDir, "shields/custom_rules.txt").apply {
         parentFile?.mkdirs()
     }
@@ -287,7 +269,9 @@ object ShieldsManager {
     suspend fun saveCustomRulesAndRebuild(ctx: Context, rulesText: String): Int = withContext(Dispatchers.IO) {
         val f = customRulesFile(ctx)
         writeAtomic(f, rulesText.toByteArray(Charsets.UTF_8))
-        loadCustomRulesSync(ctx)
+        val n = loadCustomRulesSync(ctx)
+        YuePrefsClient.bumpShieldsGeneration(ctx)
+        n
     }
 
     suspend fun appendCustomRuleAndRebuild(ctx: Context, ruleLine: String): Int = withContext(Dispatchers.IO) {
@@ -323,70 +307,96 @@ object ShieldsManager {
         updatedSources to totalRules
     }
 
-    fun rebuildFromAllSourcesSync(ctx: Context): Int {
+    private fun loadSubscriptionsFromDiskSync(ctx: Context): Int {
         val listsDir = File(ctx.filesDir, "shields/lists")
         val subs = YuePrefsClient.loadSubscriptions(ctx).filter { it.enabled }
         val trusted = StringBuilder(256 * 1024)
         val untrusted = StringBuilder(64 * 1024)
 
-        var anySubFile = false
         for (sub in subs) {
             val f = File(listsDir, "sub_${sub.id}.txt")
             if (f.isFile) {
                 if (sub.builtin) trusted.append(f.readText(Charsets.UTF_8)).append('\n')
                 else untrusted.append(f.readText(Charsets.UTF_8)).append('\n')
-                anySubFile = true
             }
         }
-        loadCustomRulesSync(ctx)
-        if (!anySubFile) {
-            loadBestSnapshotSync(ctx)
-            return 0
+        if (trusted.isEmpty() && untrusted.isEmpty()) {
+            return YueNative.nativeAdblockCompileFilterSets("", "")
         }
-        // Always merge bundled curated baseline (YouTube / VN ad networks) under trusted permission
+        // Always merge bundled curated baseline alongside downloaded subs; never wipe bundled shields.dat
         try {
             ctx.assets.open("shields_curated.txt").use { trusted.append(it.readBytes().toString(Charsets.UTF_8)).append('\n') }
         } catch (_: Exception) {
         }
-        val total = YueNative.nativeAdblockCompileFilterSets(trusted.toString(), untrusted.toString())
-        val snap = YueNative.nativeAdblockSerializeSnapshot()
-        if (snap.isNotEmpty()) {
-            val liveFile = File(ctx.filesDir, "shields/shields_live.dat").apply { parentFile?.mkdirs() }
-            writeAtomic(liveFile, snap)
-            YuePrefsClient.putString(ctx, YuePrefsClient.KEY_SHIELDS_SNAPSHOT_VER, SNAPSHOT_SCHEMA_VER)
+        return YueNative.nativeAdblockCompileFilterSets(trusted.toString(), untrusted.toString())
+    }
+
+    fun rebuildFromAllSourcesSync(ctx: Context): Int {
+        val total = loadSubscriptionsFromDiskSync(ctx)
+        val customCount = loadCustomRulesSync(ctx)
+        loadBestSnapshotSync(ctx)
+        YuePrefsClient.bumpShieldsGeneration(ctx)
+        return total + customCount
+    }
+
+    fun deleteSubscriptionFile(ctx: Context, subId: Long) {
+        runCatching { File(ctx.filesDir, "shields/lists/sub_$subId.txt").delete() }
+    }
+
+    fun flushPendingStatsSync(ctx: Context) {
+        val toFlush = pendingBlockedDelta.getAndSet(0)
+        if (toFlush > 0) {
+            val appCtx = ctx.applicationContext
+            statsExecutor.execute {
+                val total = YuePrefsClient.getLong(appCtx, YuePrefsClient.KEY_SHIELDS_TOTAL_BLOCKED, 0L)
+                YuePrefsClient.putLong(appCtx, YuePrefsClient.KEY_SHIELDS_TOTAL_BLOCKED, total + toFlush)
+            }
         }
-        return total
     }
 
     private fun downloadTextSafe(urlStr: String, maxBytes: Int): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 25_000
-                // HttpURLConnection never follows HTTPS->HTTP downgrades, so same-protocol redirects are safe
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "YueBrowser/1.0")
+        var curUrl = urlStr
+        var redirects = 0
+        while (redirects < 5) {
+            if (!curUrl.startsWith("https://") || YueNative.nativeIsLoopbackOrPrivate(curUrl)) {
+                return null
             }
-            if (conn.responseCode != 200) return null
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(16_384)
-            conn.inputStream.use { inp ->
-                while (out.size() < maxBytes) {
-                    val n = inp.read(buf, 0, minOf(buf.size, maxBytes - out.size()))
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(curUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10_000
+                    readTimeout = 25_000
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "YueBrowser/1.0")
                 }
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val loc = conn.getHeaderField("Location")?.trim().orEmpty()
+                    if (loc.isEmpty()) return null
+                    curUrl = URL(URL(curUrl), loc).toString()
+                    redirects++
+                    continue
+                }
+                if (code != 200) return null
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16_384)
+                conn.inputStream.use { inp ->
+                    while (out.size() < maxBytes) {
+                        val n = inp.read(buf, 0, minOf(buf.size, maxBytes - out.size()))
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                    }
+                }
+                val raw = out.toString("UTF-8")
+                val lastNl = raw.lastIndexOf('\n')
+                return if (out.size() >= maxBytes && lastNl > 0) raw.substring(0, lastNl) else raw
+            } catch (_: Exception) {
+                return null
+            } finally {
+                conn?.disconnect()
             }
-            // Drop potentially truncated trailing partial line
-            val raw = out.toString("UTF-8")
-            val lastNl = raw.lastIndexOf('\n')
-            if (out.size() >= maxBytes && lastNl > 0) raw.substring(0, lastNl) else raw
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
         }
+        return null
     }
 
     private fun writeAtomic(target: File, data: ByteArray) {
@@ -413,11 +423,12 @@ object ShieldsManager {
                 }
             }
         }
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
         return when {
             dest == "document" -> "document"
-            dest == "script" || url.contains(".js") -> "script"
+            dest == "script" || path.endsWith(".js") || path.endsWith(".mjs") -> "script"
             dest == "image" || accept.startsWith("image/") -> "image"
-            dest == "style" || url.contains(".css") -> "stylesheet"
+            dest == "style" || path.endsWith(".css") -> "stylesheet"
             dest == "iframe" || dest == "frame" -> "subdocument"
             dest == "font" -> "font"
             dest == "video" || dest == "audio" -> "media"
@@ -428,7 +439,7 @@ object ShieldsManager {
 
     private fun buildSurrogateResponse(dataUri: String): WebResourceResponse {
         val comma = dataUri.indexOf(',')
-        if (comma < 0) return buildEmptyBlockResponse("other")
+        if (comma < 5) return buildEmptyBlockResponse("other")
         val meta = dataUri.substring(5, comma)
         val mime = meta.substringBefore(';').ifBlank { "text/plain" }
         val payload = dataUri.substring(comma + 1)

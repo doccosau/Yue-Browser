@@ -21,21 +21,26 @@ class YueSwipeRefreshLayout(context: Context) : FrameLayout(context) {
     var onRefreshListener: (() -> Unit)? = null
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val maxDragPx = YueTheme.dp(context, 108f).toFloat()
-    private val triggerPx = YueTheme.dp(context, 78f).toFloat()
-    private val discRadius = YueTheme.dp(context, 18f).toFloat()
+    private val maxDragPx = YueTheme.dpF(context, 108f)
+    private val triggerPx = YueTheme.dpF(context, 78f)
+    private val discRadius = YueTheme.dpF(context, 18f)
 
     private var downX = 0f
     private var downY = 0f
     private var dragging = false
     private var offsetPx = 0f
     private var refreshing = false
+    private var spinAngle = 0f
     private var settleAnim: ValueAnimator? = null
 
     private val discPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val discStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = YueTheme.dpF(context, 1f)
+    }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = YueTheme.dp(context, 2.4f).toFloat()
+        strokeWidth = YueTheme.dpF(context, 2.4f)
         strokeCap = Paint.Cap.ROUND
     }
     private val arcRect = RectF()
@@ -46,6 +51,7 @@ class YueSwipeRefreshLayout(context: Context) : FrameLayout(context) {
 
     fun applyPalette(palette: YueTheme.Palette) {
         discPaint.color = palette.surface
+        discStrokePaint.color = palette.divider
         ringPaint.color = palette.accent
         invalidate()
     }
@@ -149,11 +155,18 @@ class YueSwipeRefreshLayout(context: Context) : FrameLayout(context) {
         super.dispatchDraw(canvas)
         if (offsetPx <= 1f && !refreshing) return
         val cx = width * 0.5f
-        val cy = offsetPx - discRadius + YueTheme.dp(context, 12f)
+        val cy = offsetPx - discRadius + YueTheme.dpF(context, 12f)
         canvas.drawCircle(cx, cy, discRadius, discPaint)
+        canvas.drawCircle(cx, cy, discRadius, discStrokePaint)
         val r = discRadius * 0.5f
         arcRect.set(cx - r, cy - r, cx + r, cy + r)
         val sweep = ((offsetPx / triggerPx).coerceIn(0f, 1f)) * 280f
-        canvas.drawArc(arcRect, -90f, sweep.coerceAtLeast(45f), false, ringPaint)
+        if (refreshing) {
+            spinAngle = (spinAngle + 12f) % 360f
+            canvas.drawArc(arcRect, -90f + spinAngle, 260f, false, ringPaint)
+            postInvalidateOnAnimation()
+        } else {
+            canvas.drawArc(arcRect, -90f, sweep.coerceAtLeast(45f), false, ringPaint)
+        }
     }
 }

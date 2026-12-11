@@ -60,6 +60,13 @@ class YueQrScannerActivity : Activity() {
     private var analysisSize: Size = Size(1280, 720)
     private var sensorOrientation = 90
     private var torchEnabled = false
+    private var hasFlashHardware = false
+    private lateinit var flashPill: LinearLayout
+    private var permissionPromptedThisSession = false
+    @Volatile
+    private var isResumedActive = false
+    private var reusableRaw = ByteArray(0)
+    private var reusableCompact = ByteArray(0)
     private val decoded = AtomicBoolean(false)
     @Volatile
     private var lastDecodeMs = 0L
@@ -129,7 +136,8 @@ class YueQrScannerActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, YueTheme.dp(this@YueQrScannerActivity, 16f), 0, YueTheme.dp(this@YueQrScannerActivity, 28f))
         }
-        bottomBar.addView(buildActionPill(YueIcons.FLASH, getString(R.string.qr_flash)) { toggleTorch() })
+        flashPill = buildActionPill(YueIcons.FLASH, getString(R.string.qr_flash)) { toggleTorch() }
+        bottomBar.addView(flashPill)
         val spacer = View(this)
         bottomBar.addView(spacer, LinearLayout.LayoutParams(YueTheme.dp(this, 24f), 1))
         bottomBar.addView(buildActionPill(YueIcons.IMAGE, getString(R.string.qr_pick_image)) { pickGalleryImage() })
@@ -167,14 +175,19 @@ class YueQrScannerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        isResumedActive = true
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            if (!permissionPromptedThisSession) {
+                permissionPromptedThisSession = true
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), REQ_CAMERA)
+            }
             return
         }
         startCameraIfReady()
     }
 
     override fun onPause() {
+        isResumedActive = false
         stopCamera()
         super.onPause()
     }
@@ -185,7 +198,27 @@ class YueQrScannerActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 startCameraIfReady()
             } else {
-                Toast.makeText(this, getString(R.string.qr_camera_denied), Toast.LENGTH_LONG).show()
+                val showRationale = shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+                if (!showRationale && !isFinishing && !isDestroyed) {
+                    vn.tp.yue.ui.YueDialogs.showConfirm(
+                        ctx = this,
+                        title = getString(R.string.qr_scanner),
+                        message = getString(R.string.qr_camera_denied),
+                        positiveText = getString(R.string.qr_open_settings),
+                        negativeText = getString(R.string.cancel),
+                        iconPath = YueIcons.QR,
+                        onPositive = {
+                            try {
+                                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", packageName, null)
+                                })
+                            } catch (_: Exception) {
+                            }
+                        }
+                    )
+                } else {
+                    Toast.makeText(this, getString(R.string.qr_camera_denied), Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -271,12 +304,20 @@ class YueQrScannerActivity : Activity() {
         } catch (_: CameraAccessException) {
             null
         } ?: return
+        hasFlashHardware = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        runOnUiThread {
+            if (::flashPill.isInitialized) flashPill.visibility = if (hasFlashHardware) View.VISIBLE else View.GONE
+        }
         selectOptimalSizes(chars)
         runOnUiThread { configurePreviewTransform(previewView.width, previewView.height) }
 
         try {
             cm.openCamera(camId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
+                    if (!isResumedActive || isFinishing || isDestroyed) {
+                        try { camera.close() } catch (_: Exception) {}
+                        return
+                    }
                     cameraDevice = camera
                     createPreviewSession(camera, chars)
                 }
@@ -324,22 +365,22 @@ class YueQrScannerActivity : Activity() {
                     val pixelStride = plane.pixelStride
                     val w = img.width
                     val h = img.height
-                    val (luma, usedStride) = if (pixelStride == 1 && buf.remaining() >= (h - 1) * rowStride + w) {
-                        val raw = ByteArray(buf.remaining())
-                        buf.get(raw)
-                        raw to rowStride
+                    val rem = buf.remaining()
+                    if (reusableRaw.size != rem) reusableRaw = ByteArray(rem)
+                    buf.get(reusableRaw)
+                    val (luma, usedStride) = if (pixelStride == 1 && rem >= (h - 1) * rowStride + w) {
+                        reusableRaw to rowStride
                     } else {
-                        val raw = ByteArray(buf.remaining())
-                        buf.get(raw)
-                        val compact = ByteArray(w * h)
+                        val compactLen = w * h
+                        if (reusableCompact.size != compactLen) reusableCompact = ByteArray(compactLen)
                         for (y in 0 until h) {
                             val rowBase = y * rowStride
                             for (x in 0 until w) {
                                 val srcIdx = rowBase + x * pixelStride
-                                if (srcIdx < raw.size) compact[y * w + x] = raw[srcIdx]
+                                if (srcIdx < rem) reusableCompact[y * w + x] = reusableRaw[srcIdx]
                             }
                         }
-                        compact to w
+                        reusableCompact to w
                     }
                     val res = YueNative.nativeDecodeQrLuma(luma, w, h, usedStride)
                     if (res.isNotEmpty() && decoded.compareAndSet(false, true)) {
@@ -367,6 +408,10 @@ class YueQrScannerActivity : Activity() {
                 listOf(previewSurface, reader.surface),
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(session: CameraCaptureSession) {
+                        if (!isResumedActive || isFinishing || isDestroyed) {
+                            try { session.close() } catch (_: Exception) {}
+                            return
+                        }
                         captureSession = session
                         try {
                             session.setRepeatingRequest(req.build(), null, cameraHandler)
@@ -385,6 +430,8 @@ class YueQrScannerActivity : Activity() {
         val builder = previewRequestBuilder ?: return
         val session = captureSession ?: return
         try {
+            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_CANCEL)
+            session.capture(builder.build(), null, cameraHandler)
             builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
             session.capture(builder.build(), null, cameraHandler)
             builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE)
@@ -394,6 +441,7 @@ class YueQrScannerActivity : Activity() {
     }
 
     private fun toggleTorch() {
+        if (!hasFlashHardware) return
         val builder = previewRequestBuilder ?: return
         val session = captureSession ?: return
         torchEnabled = !torchEnabled
@@ -403,6 +451,15 @@ class YueQrScannerActivity : Activity() {
         )
         try {
             session.setRepeatingRequest(builder.build(), null, cameraHandler)
+            if (::flashPill.isInitialized) {
+                val activeFill = YueTheme.resolve(this, false).accent
+                val fg = if (torchEnabled) YueTheme.contrastOn(activeFill) else Color.WHITE
+                flashPill.background = YueTheme.ripple(this, if (torchEnabled) activeFill else 0x77202124, 24f, true)
+                (flashPill.getChildAt(0) as? ImageView)?.setImageDrawable(
+                    YueIcons.stroke(this, YueIcons.FLASH, fg, 18f)
+                )
+                (flashPill.getChildAt(1) as? android.widget.TextView)?.setTextColor(fg)
+            }
         } catch (_: CameraAccessException) {
         }
     }
@@ -453,9 +510,9 @@ class YueQrScannerActivity : Activity() {
             }
             val result = YueNative.nativeDecodeQrLuma(luma, w, h, w)
             runOnUiThread {
-                if (result.isNotEmpty()) {
+                if (result.isNotEmpty() && decoded.compareAndSet(false, true)) {
                     deliverResult(result)
-                } else {
+                } else if (result.isEmpty()) {
                     Toast.makeText(this, getString(R.string.qr_no_code_found), Toast.LENGTH_SHORT).show()
                 }
             }
@@ -470,6 +527,14 @@ class YueQrScannerActivity : Activity() {
     }
 
     private fun stopCamera() {
+        torchEnabled = false
+        if (::flashPill.isInitialized) {
+            flashPill.background = YueTheme.ripple(this, 0x77202124, 24f, true)
+            (flashPill.getChildAt(0) as? ImageView)?.setImageDrawable(
+                YueIcons.stroke(this, YueIcons.FLASH, Color.WHITE, 18f)
+            )
+            (flashPill.getChildAt(1) as? android.widget.TextView)?.setTextColor(Color.WHITE)
+        }
         try { captureSession?.close() } catch (_: Exception) {}
         captureSession = null
         try { cameraDevice?.close() } catch (_: Exception) {}

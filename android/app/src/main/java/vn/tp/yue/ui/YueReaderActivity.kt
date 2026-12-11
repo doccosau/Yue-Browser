@@ -53,6 +53,8 @@ class YueReaderActivity : Activity() {
         pageUrl = intent?.getStringExtra(EXTRA_URL) ?: ""
         readerTheme = YuePrefsClient.getInt(this, YuePrefsClient.KEY_READER_THEME, 0)
         fontSizeSp = YuePrefsClient.getInt(this, YuePrefsClient.KEY_READER_FONT_SIZE, 17).coerceIn(14, 24).toFloat()
+        useSerif = YuePrefsClient.getBool(this, YuePrefsClient.KEY_READER_SERIF, false)
+        lineSpacingMult = YuePrefsClient.getInt(this, YuePrefsClient.KEY_READER_LINE_SPACING, 165).coerceIn(130, 210) / 100f
         val filePayload = intent?.getStringExtra(EXTRA_PAYLOAD_FILE)?.let { path ->
             val f = java.io.File(path)
             val txt = runCatching { if (f.isFile) f.readText(Charsets.UTF_8) else "" }.getOrDefault("")
@@ -74,13 +76,21 @@ class YueReaderActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(YueTheme.dp(this@YueReaderActivity, 22f), YueTheme.dp(this@YueReaderActivity, 14f), YueTheme.dp(this@YueReaderActivity, 22f), YueTheme.dp(this@YueReaderActivity, 36f))
         }
-        scrollView = ScrollView(this).apply {
-            addView(articleCol, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
+        scrollView = YueTheme.createScrollView(this, articleCol)
         rootCol.addView(topBar)
         rootCol.addView(scrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(rootCol)
         render()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (readerTheme == 0) render()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (readerTheme == 0) render()
     }
 
     private fun parsePayload(jsonStr: String) {
@@ -102,8 +112,11 @@ class YueReaderActivity : Activity() {
     private data class ReaderColors(val bg: Int, val surface: Int, val text: Int, val sub: Int, val accent: Int, val dark: Boolean)
 
     private fun resolveColors(): ReaderColors {
-        val sysDark = YueTheme.resolve(this, false).isDark
-        val mode = if (readerTheme == 0) (if (sysDark) 3 else 1) else readerTheme
+        val incog = intent?.getBooleanExtra(EXTRA_INCOGNITO, false) == true
+        val appPal = YueTheme.resolve(this, incog)
+        val mode = if (readerTheme == 0) (if (appPal.isDark) 3 else 1) else readerTheme
+        val lightAccent = if (incog) 0xFF1A6E7A.toInt() else YueTheme.accentColor(this, false)
+        val darkAccent = if (incog) appPal.accent else YueTheme.accentColor(this, true)
         return when (mode) {
             2 -> ReaderColors(
                 bg = Color.parseColor("#F4ECD8"),
@@ -118,7 +131,7 @@ class YueReaderActivity : Activity() {
                 surface = Color.parseColor("#1B1F24"),
                 text = Color.parseColor("#E3E7EE"),
                 sub = Color.parseColor("#9BA3AE"),
-                accent = Color.parseColor("#7FB3D5"),
+                accent = darkAccent,
                 dark = true
             )
             4 -> ReaderColors(
@@ -126,7 +139,7 @@ class YueReaderActivity : Activity() {
                 surface = Color.parseColor("#0D0E10"),
                 text = Color.parseColor("#E5E7EB"),
                 sub = Color.parseColor("#94A3B8"),
-                accent = Color.parseColor("#7FB3D5"),
+                accent = darkAccent,
                 dark = true
             )
             else -> ReaderColors(
@@ -134,7 +147,7 @@ class YueReaderActivity : Activity() {
                 surface = Color.parseColor("#EFECE6"),
                 text = Color.parseColor("#1D2024"),
                 sub = Color.parseColor("#5C636E"),
-                accent = Color.parseColor("#2B6A6C"),
+                accent = lightAccent,
                 dark = false
             )
         }
@@ -145,73 +158,49 @@ class YueReaderActivity : Activity() {
         rootCol.setBackgroundColor(c.bg)
         topBar.setBackgroundColor(c.surface)
 
-        @Suppress("DEPRECATION")
-        window.statusBarColor = c.surface
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = c.bg
+        YueTheme.applySystemBars(
+            this,
+            YueTheme.Palette(
+                isDark = c.dark,
+                bg = c.surface,
+                toolbarBg = c.bg,
+                surface = c.surface,
+                pillBg = c.bg,
+                divider = c.surface,
+                textPrimary = c.text,
+                textSecondary = c.sub,
+                accent = c.accent,
+                accentSoft = c.surface,
+                danger = c.accent
+            )
+        )
 
         topBar.removeAllViews()
         fun navBtn(icon: String, desc: String, onClick: () -> Unit): ImageView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = desc
-            setImageDrawable(YueIcons.stroke(this@YueReaderActivity, icon, c.text, 19f))
-            background = YueTheme.ripple(this@YueReaderActivity, 0, 18f, c.dark)
-            layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueReaderActivity, 40f), YueTheme.dp(this@YueReaderActivity, 40f))
+            setImageDrawable(YueIcons.stroke(this@YueReaderActivity, icon, c.text, 20f))
+            background = YueTheme.ripple(this@YueReaderActivity, Color.TRANSPARENT, 22f, c.dark)
+            layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueReaderActivity, 44f), YueTheme.dp(this@YueReaderActivity, 44f))
             setOnClickListener { onClick() }
         }
         topBar.addView(navBtn(YueIcons.BACK, getString(R.string.back)) { finish() })
-        topBar.addView(YueTheme.text(this, parsedSite.ifEmpty { getString(R.string.reader_mode) }, 14f, c.text, medium = true).apply {
+        topBar.addView(YueTheme.text(this, parsedSite.ifEmpty { getString(R.string.reader_mode) }, 14.5f, c.text, medium = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(YueTheme.dp(this@YueReaderActivity, 6f), 0, YueTheme.dp(this@YueReaderActivity, 6f), 0)
+            setPadding(YueTheme.dp(this@YueReaderActivity, 6f), 0, YueTheme.dp(this@YueReaderActivity, 8f), 0)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        fun chipBtn(label: String, onClick: () -> Unit): TextView = YueTheme.text(this, label, 13f, c.text, medium = true).apply {
+        val aaBtn = YueTheme.text(this, "Aa", 13.5f, c.accent, medium = true).apply {
             gravity = Gravity.CENTER
             background = YueTheme.ripple(this@YueReaderActivity, c.bg, 14f, c.dark)
-            setPadding(YueTheme.dp(this@YueReaderActivity, 10f), YueTheme.dp(this@YueReaderActivity, 6f), YueTheme.dp(this@YueReaderActivity, 10f), YueTheme.dp(this@YueReaderActivity, 6f))
-            setOnClickListener { onClick() }
+            setPadding(YueTheme.dp(this@YueReaderActivity, 12f), YueTheme.dp(this@YueReaderActivity, 7f), YueTheme.dp(this@YueReaderActivity, 12f), YueTheme.dp(this@YueReaderActivity, 7f))
+            setOnClickListener { showAppearanceSheet() }
         }
-        topBar.addView(chipBtn("A-") {
-            fontSizeSp = (fontSizeSp - 1.5f).coerceAtLeast(14f)
-            YuePrefsClient.putInt(this, YuePrefsClient.KEY_READER_FONT_SIZE, fontSizeSp.toInt())
-            render()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = YueTheme.dp(this@YueReaderActivity, 4f) })
-        topBar.addView(chipBtn("A+") {
-            fontSizeSp = (fontSizeSp + 1.5f).coerceAtMost(24f)
-            YuePrefsClient.putInt(this, YuePrefsClient.KEY_READER_FONT_SIZE, fontSizeSp.toInt())
-            render()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = YueTheme.dp(this@YueReaderActivity, 4f) })
-        topBar.addView(chipBtn(if (useSerif) "Sans" else "Serif") {
-            useSerif = !useSerif
-            render()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = YueTheme.dp(this@YueReaderActivity, 4f) })
-        val spacingLabel = when {
-            lineSpacingMult < 1.5f -> "1.4x"
-            lineSpacingMult > 1.75f -> "1.9x"
-            else -> "1.6x"
-        }
-        topBar.addView(chipBtn(spacingLabel) {
-            lineSpacingMult = when {
-                lineSpacingMult < 1.5f -> 1.65f
-                lineSpacingMult > 1.75f -> 1.4f
-                else -> 1.9f
-            }
-            render()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = YueTheme.dp(this@YueReaderActivity, 4f) })
-        val themeTag = when (readerTheme) {
-            1 -> getString(R.string.reader_theme_paper)
-            2 -> getString(R.string.reader_theme_sepia)
-            3 -> getString(R.string.reader_theme_night)
-            4 -> getString(R.string.theme_amoled)
-            else -> getString(R.string.theme_system)
-        }
-        topBar.addView(chipBtn(themeTag) {
-            readerTheme = (readerTheme + 1) % 5
-            YuePrefsClient.putInt(this, YuePrefsClient.KEY_READER_THEME, readerTheme)
-            render()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = YueTheme.dp(this@YueReaderActivity, 4f) })
-        topBar.addView(navBtn(YueIcons.COPY, getString(R.string.copy_link)) {
+        topBar.addView(aaBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = YueTheme.dp(this@YueReaderActivity, 4f)
+        })
+        topBar.addView(navBtn(YueIcons.COPY, getString(R.string.copy)) {
             val allText = buildString {
                 if (parsedTitle.isNotEmpty()) append(parsedTitle).append("\n\n")
                 for ((t, body, _) in parsedBlocks) {
@@ -255,7 +244,18 @@ class YueReaderActivity : Activity() {
         })
 
         if (parsedBlocks.isEmpty()) {
-            articleCol.addView(YueTheme.text(this, getString(R.string.reader_empty), fontSizeSp, c.sub))
+            val emptyPal = YueTheme.Palette(
+                isDark = c.dark, bg = c.bg, toolbarBg = c.surface, surface = c.surface,
+                pillBg = c.surface, divider = c.surface, textPrimary = c.text, textSecondary = c.sub,
+                accent = c.accent, accentSoft = YueTheme.withAlpha(c.accent, 34), danger = c.accent
+            )
+            articleCol.addView(View(this).apply {
+                background = YueIllustrations.heroIllustration(this@YueReaderActivity, YueIllustrations.HeroType.READER, emptyPal)
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(this, 96f)))
+            articleCol.addView(YueTheme.text(this, getString(R.string.reader_empty), fontSizeSp, c.sub).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, YueTheme.dp(this@YueReaderActivity, 10f), 0, 0)
+            })
         } else {
             for ((kind, content, alt) in parsedBlocks) {
                 when (kind) {
@@ -327,16 +327,154 @@ class YueReaderActivity : Activity() {
             }
         }
         if (pageUrl.isNotEmpty()) {
-            articleCol.addView(TextView(this).apply {
-                text = pageUrl
-                textSize = 12f
-                setTextColor(c.accent)
-                setPadding(0, YueTheme.dp(this@YueReaderActivity, 18f), 0, 0)
+            articleCol.addView(YueTheme.text(this, pageUrl, 12.5f, c.accent, medium = true).apply {
+                background = YueTheme.ripple(this@YueReaderActivity, Color.TRANSPARENT, 10f, c.dark)
+                setPadding(YueTheme.dp(this@YueReaderActivity, 8f), YueTheme.dp(this@YueReaderActivity, 12f), YueTheme.dp(this@YueReaderActivity, 8f), YueTheme.dp(this@YueReaderActivity, 8f))
                 setOnClickListener {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pageUrl)))
+                    if (pageUrl.startsWith("http://") || pageUrl.startsWith("https://")) {
+                        if (!vn.tp.yue.core.ExternalAppLauncher.openUrlInNativeApp(this@YueReaderActivity, pageUrl)) {
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(pageUrl)))
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
                 }
             })
         }
+    }
+
+    private fun showAppearanceSheet() {
+        val pal = YueTheme.resolve(this, intent?.getBooleanExtra(EXTRA_INCOGNITO, false) == true)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        fun applyPillStyle(tv: TextView, selected: Boolean) {
+            tv.setTextColor(if (selected) pal.accent else pal.textPrimary)
+            tv.typeface = if (selected) YueTheme.typefaceMedium() else YueTheme.typefaceRegular()
+            tv.background = YueTheme.ripple(this@YueReaderActivity, if (selected) pal.accentSoft else pal.pillBg, 14f, pal.isDark)
+        }
+
+        fun pill(label: String, selected: Boolean, onClick: (TextView) -> Unit): TextView {
+            return YueTheme.text(this, label, 12.5f, if (selected) pal.accent else pal.textPrimary, medium = selected).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                applyPillStyle(this, selected)
+                setPadding(YueTheme.dp(this@YueReaderActivity, 12f), YueTheme.dp(this@YueReaderActivity, 9f), YueTheme.dp(this@YueReaderActivity, 12f), YueTheme.dp(this@YueReaderActivity, 9f))
+                setOnClickListener { onClick(this) }
+            }
+        }
+
+        col.addView(YueTheme.text(this, getString(R.string.reader_text_size), 12f, pal.textSecondary, medium = true).apply {
+            setPadding(0, 0, 0, YueTheme.dp(this@YueReaderActivity, 6f))
+        })
+        val sizeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val sizeLabel = YueTheme.text(this, "${fontSizeSp.toInt()} sp", 13.5f, pal.textPrimary, medium = true).apply { gravity = Gravity.CENTER }
+        sizeRow.addView(pill("A-", false) {
+            fontSizeSp = (fontSizeSp - 1.5f).coerceAtLeast(14f)
+            YuePrefsClient.putInt(this, YuePrefsClient.KEY_READER_FONT_SIZE, fontSizeSp.toInt())
+            sizeLabel.text = "${fontSizeSp.toInt()} sp"
+            render()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        sizeRow.addView(sizeLabel, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        sizeRow.addView(pill("A+", false) {
+            fontSizeSp = (fontSizeSp + 1.5f).coerceAtMost(24f)
+            YuePrefsClient.putInt(this, YuePrefsClient.KEY_READER_FONT_SIZE, fontSizeSp.toInt())
+            sizeLabel.text = "${fontSizeSp.toInt()} sp"
+            render()
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(sizeRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = YueTheme.dp(this@YueReaderActivity, 12f)
+        })
+
+        col.addView(YueTheme.text(this, getString(R.string.reader_font), 12f, pal.textSecondary, medium = true).apply {
+            setPadding(0, 0, 0, YueTheme.dp(this@YueReaderActivity, 6f))
+        })
+        val fontRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        lateinit var sansBtn: TextView
+        lateinit var serifBtn: TextView
+        sansBtn = pill("Sans", !useSerif) {
+            useSerif = false
+            YuePrefsClient.putBool(this, YuePrefsClient.KEY_READER_SERIF, false)
+            applyPillStyle(sansBtn, true)
+            applyPillStyle(serifBtn, false)
+            render()
+        }
+        serifBtn = pill("Serif", useSerif) {
+            useSerif = true
+            YuePrefsClient.putBool(this, YuePrefsClient.KEY_READER_SERIF, true)
+            applyPillStyle(sansBtn, false)
+            applyPillStyle(serifBtn, true)
+            render()
+        }
+        fontRow.addView(sansBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(this@YueReaderActivity, 8f) })
+        fontRow.addView(serifBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(fontRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = YueTheme.dp(this@YueReaderActivity, 12f)
+        })
+
+        col.addView(YueTheme.text(this, getString(R.string.reader_spacing), 12f, pal.textSecondary, medium = true).apply {
+            setPadding(0, 0, 0, YueTheme.dp(this@YueReaderActivity, 6f))
+        })
+        val spRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val spOpts = listOf(140 to "1.4x", 165 to "1.65x", 190 to "1.9x")
+        val curSpPct = (lineSpacingMult * 100f).toInt()
+        val spBtns = mutableListOf<Pair<Int, TextView>>()
+        spOpts.forEachIndexed { idx, (pct, label) ->
+            val active = kotlin.math.abs(curSpPct - pct) <= 10
+            val b = pill(label, active) {
+                lineSpacingMult = pct / 100f
+                YuePrefsClient.putInt(this, YuePrefsClient.KEY_READER_LINE_SPACING, pct)
+                spBtns.forEach { (p, v) -> applyPillStyle(v, p == pct) }
+                render()
+            }
+            spBtns.add(pct to b)
+            spRow.addView(b, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (idx < spOpts.lastIndex) marginEnd = YueTheme.dp(this@YueReaderActivity, 6f)
+            })
+        }
+        col.addView(spRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = YueTheme.dp(this@YueReaderActivity, 12f)
+        })
+
+        col.addView(YueTheme.text(this, getString(R.string.theme_mode), 12f, pal.textSecondary, medium = true).apply {
+            setPadding(0, 0, 0, YueTheme.dp(this@YueReaderActivity, 6f))
+        })
+        val themeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val themes = listOf(
+            0 to getString(R.string.theme_system),
+            1 to getString(R.string.reader_theme_paper),
+            2 to getString(R.string.reader_theme_sepia),
+            3 to getString(R.string.reader_theme_night),
+            4 to getString(R.string.theme_amoled)
+        )
+        val themeBtns = mutableListOf<Pair<Int, TextView>>()
+        themes.forEachIndexed { idx, (mode, label) ->
+            val b = pill(label, readerTheme == mode) {
+                readerTheme = mode
+                YuePrefsClient.putInt(this, YuePrefsClient.KEY_READER_THEME, mode)
+                themeBtns.forEach { (m, v) -> applyPillStyle(v, m == mode) }
+                render()
+            }
+            themeBtns.add(mode to b)
+            themeRow.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                if (idx < themes.lastIndex) marginEnd = YueTheme.dp(this@YueReaderActivity, 6f)
+            })
+        }
+        col.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(themeRow)
+        })
+
+        YueDialogs.showStyledDialog(
+            ctx = this,
+            palette = pal,
+            title = getString(R.string.reader_appearance),
+            iconPath = YueIcons.SLIDERS,
+            asBottomSheet = true,
+            body = col
+        )
     }
 
     companion object {

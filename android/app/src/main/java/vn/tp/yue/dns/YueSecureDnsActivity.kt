@@ -6,13 +6,12 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
@@ -36,6 +35,7 @@ class YueSecureDnsActivity : Activity() {
     private lateinit var customUrlEt: EditText
     private lateinit var privateDnsBanner: LinearLayout
     private lateinit var privateDnsTitleTv: android.widget.TextView
+    private var syncingSwitch: Boolean = false
 
     private val providers = listOf(
         "auto" to "Cloudflare (1.1.1.1)",
@@ -46,6 +46,17 @@ class YueSecureDnsActivity : Activity() {
         "cleanbrowsing" to "CleanBrowsing",
         "custom" to "Custom"
     )
+
+    private fun isValidCustomDohUrl(raw: String): Boolean {
+        val u = raw.trim()
+        if (!u.startsWith("https://") || YueNative.nativeIsLoopbackOrPrivate(u)) return false
+        return try {
+            val parsed = java.net.URI(u)
+            !parsed.host.isNullOrBlank()
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(YueLocaleHelper.wrap(newBase))
@@ -63,33 +74,12 @@ class YueSecureDnsActivity : Activity() {
         }
         WindowInsetsControllerCompat.applySystemInsets(root, applyTop = true, applyBottom = true)
 
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(canvasBg)
-            setPadding(YueTheme.dp(this@YueSecureDnsActivity, 8f), YueTheme.dp(this@YueSecureDnsActivity, 8f),
-                YueTheme.dp(this@YueSecureDnsActivity, 14f), YueTheme.dp(this@YueSecureDnsActivity, 8f))
-        }
-        topBar.addView(ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(this@YueSecureDnsActivity, YueIcons.BACK, palette.textPrimary, 20f))
-            background = YueTheme.ripple(this@YueSecureDnsActivity, 0, 22f, palette.isDark)
-            layoutParams = LinearLayout.LayoutParams(YueTheme.dp(this@YueSecureDnsActivity, 44f), YueTheme.dp(this@YueSecureDnsActivity, 44f))
-            setOnClickListener { finish() }
-        })
-        topBar.addView(YueTheme.text(this, getString(R.string.secure_dns), 18f, palette.textPrimary, medium = true).apply {
-            setPadding(YueTheme.dp(this@YueSecureDnsActivity, 8f), 0, 0, 0)
-        })
-        root.addView(topBar)
-        root.addView(View(this).apply {
-            setBackgroundColor(palette.divider)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
-        })
+        root.addView(YueTheme.buildPageHeader(this, palette, getString(R.string.secure_dns), { finish() }))
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val p = YueTheme.dp(this@YueSecureDnsActivity, 16f)
-            setPadding(p, p, p, p)
+            val hPad = YueTheme.dp(this@YueSecureDnsActivity, 16f)
+            setPadding(hPad, YueTheme.dp(this@YueSecureDnsActivity, 4f), hPad, YueTheme.dp(this@YueSecureDnsActivity, 24f))
         }
 
         val bannerCard = LinearLayout(this).apply {
@@ -107,9 +97,10 @@ class YueSecureDnsActivity : Activity() {
         val toggleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = YueTheme.rounded(YueTheme.settingsCard(palette), 18f, this@YueSecureDnsActivity)
-            setPadding(YueTheme.dp(this@YueSecureDnsActivity, 14f), YueTheme.dp(this@YueSecureDnsActivity, 12f),
-                YueTheme.dp(this@YueSecureDnsActivity, 14f), YueTheme.dp(this@YueSecureDnsActivity, 12f))
+            background = YueTheme.rounded(YueTheme.settingsCard(palette), 20f, this@YueSecureDnsActivity)
+            clipToOutline = true
+            setPadding(YueTheme.dp(this@YueSecureDnsActivity, 16f), YueTheme.dp(this@YueSecureDnsActivity, 13f),
+                YueTheme.dp(this@YueSecureDnsActivity, 14f), YueTheme.dp(this@YueSecureDnsActivity, 13f))
         }
         val infoCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -119,9 +110,11 @@ class YueSecureDnsActivity : Activity() {
         toggleRow.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         enableSwitch = Switch(this).apply {
             isChecked = YuePrefsClient.getBool(this@YueSecureDnsActivity, YuePrefsClient.KEY_DNS_ENABLED, false)
+            YueTheme.tintSwitch(this, palette)
             setOnCheckedChangeListener { _, checked -> onToggleDns(checked) }
         }
         toggleRow.addView(enableSwitch)
+        toggleRow.setOnClickListener { enableSwitch.toggle() }
         body.addView(toggleRow)
 
         statusTv = YueTheme.text(this, "", 12.5f, palette.textSecondary).apply {
@@ -160,48 +153,84 @@ class YueSecureDnsActivity : Activity() {
             topMargin = YueTheme.dp(this@YueSecureDnsActivity, 10f)
         })
 
-        val curProvider = YuePrefsClient.getString(this, YuePrefsClient.KEY_DNS_PROVIDER, "auto")
-        val rg = RadioGroup(this).apply {
+        var curProvider = YuePrefsClient.getString(this, YuePrefsClient.KEY_DNS_PROVIDER, "auto")
+        val providersCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             background = YueTheme.rounded(YueTheme.settingsCard(palette), 20f, this@YueSecureDnsActivity)
-            setPadding(YueTheme.dp(this@YueSecureDnsActivity, 12f), YueTheme.dp(this@YueSecureDnsActivity, 8f),
-                YueTheme.dp(this@YueSecureDnsActivity, 12f), YueTheme.dp(this@YueSecureDnsActivity, 8f))
+            clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = YueTheme.dp(this@YueSecureDnsActivity, 12f)
                 bottomMargin = YueTheme.dp(this@YueSecureDnsActivity, 12f)
             }
         }
-        providers.forEachIndexed { idx, (key, label) ->
-            val displayLabel = if (key == "custom") getString(R.string.dns_custom_url) else label
-            val rb = RadioButton(this).apply {
-                id = 5000 + idx
-                text = displayLabel
-                setTextColor(palette.textPrimary)
-                isChecked = key == curProvider
-                setPadding(YueTheme.dp(this@YueSecureDnsActivity, 8f), YueTheme.dp(this@YueSecureDnsActivity, 10f),
-                    YueTheme.dp(this@YueSecureDnsActivity, 8f), YueTheme.dp(this@YueSecureDnsActivity, 10f))
+        lateinit var rebuildProviders: () -> Unit
+        rebuildProviders = {
+            providersCard.removeAllViews()
+            providers.forEachIndexed { idx, (key, label) ->
+                if (idx > 0) {
+                    providersCard.addView(View(this).apply {
+                        setBackgroundColor(palette.divider)
+                        alpha = 0.5f
+                        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+                            marginStart = YueTheme.dp(this@YueSecureDnsActivity, 16f)
+                            marginEnd = YueTheme.dp(this@YueSecureDnsActivity, 16f)
+                        }
+                    })
+                }
+                val selected = key == curProvider
+                val displayLabel = if (key == "custom") getString(R.string.dns_custom_url) else label
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = YueTheme.ripple(this@YueSecureDnsActivity, android.graphics.Color.TRANSPARENT, 0f, palette.isDark)
+                    setPadding(
+                        YueTheme.dp(this@YueSecureDnsActivity, 16f),
+                        YueTheme.dp(this@YueSecureDnsActivity, 13f),
+                        YueTheme.dp(this@YueSecureDnsActivity, 16f),
+                        YueTheme.dp(this@YueSecureDnsActivity, 13f)
+                    )
+                    addView(
+                        YueTheme.text(
+                            this@YueSecureDnsActivity,
+                            displayLabel,
+                            14.5f,
+                            if (selected) palette.accent else palette.textPrimary,
+                            medium = selected
+                        ),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    if (selected) {
+                        addView(YueIcons.iconView(this@YueSecureDnsActivity, YueIcons.CHECK, palette.accent, 19f, 24f))
+                    }
+                    setOnClickListener {
+                        curProvider = key
+                        YuePrefsClient.putString(this@YueSecureDnsActivity, YuePrefsClient.KEY_DNS_PROVIDER, key)
+                        customUrlEt.visibility = if (key == "custom") View.VISIBLE else View.GONE
+                        if (key == "custom") {
+                            val curCustom = customUrlEt.text?.toString()?.trim().orEmpty()
+                            if (isValidCustomDohUrl(curCustom)) {
+                                YuePrefsClient.putString(this@YueSecureDnsActivity, YuePrefsClient.KEY_DNS_CUSTOM_URL, curCustom)
+                            }
+                        }
+                        rebuildProviders()
+                        if (enableSwitch.isChecked) YueDnsVpnService.ensureStartedIfForeground(this@YueSecureDnsActivity)
+                    }
+                }
+                providersCard.addView(row)
             }
-            rg.addView(rb)
         }
-        rg.setOnCheckedChangeListener { _, checkedId ->
-            val idx = checkedId - 5000
-            if (idx in providers.indices) {
-                val key = providers[idx].first
-                YuePrefsClient.putString(this, YuePrefsClient.KEY_DNS_PROVIDER, key)
-                customUrlEt.visibility = if (key == "custom") View.VISIBLE else View.GONE
-                if (enableSwitch.isChecked) YueDnsVpnService.ensureStartedIfForeground(this)
-            }
-        }
-        body.addView(rg)
+        rebuildProviders()
+        body.addView(providersCard)
 
-        customUrlEt = EditText(this).apply {
-            hint = getString(R.string.dns_custom_url)
-            setText(YuePrefsClient.getString(this@YueSecureDnsActivity, YuePrefsClient.KEY_DNS_CUSTOM_URL, "https://doh.familyshield.opendns.com/dns-query"))
-            setTextColor(palette.textPrimary)
-            setHintTextColor(palette.textSecondary)
-            background = YueTheme.rounded(palette.surface, 12f, this@YueSecureDnsActivity, palette.divider, 1f)
-            setPadding(YueTheme.dp(this@YueSecureDnsActivity, 12f), YueTheme.dp(this@YueSecureDnsActivity, 10f),
-                YueTheme.dp(this@YueSecureDnsActivity, 12f), YueTheme.dp(this@YueSecureDnsActivity, 10f))
-            isSingleLine = true
+        customUrlEt = YueDialogs.styledEditText(
+            ctx = this,
+            palette = palette,
+            hint = getString(R.string.dns_custom_url),
+            initialValue = YuePrefsClient.getString(this@YueSecureDnsActivity, YuePrefsClient.KEY_DNS_CUSTOM_URL, "https://doh.familyshield.opendns.com/dns-query"),
+            singleLine = true,
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        ).apply {
+            background = YueTheme.rounded(YueTheme.settingsCard(palette), 14f, this@YueSecureDnsActivity, palette.divider, 1f)
             visibility = if (curProvider == "custom") View.VISIBLE else View.GONE
         }
         body.addView(customUrlEt)
@@ -211,7 +240,15 @@ class YueSecureDnsActivity : Activity() {
             background = YueTheme.ripple(this@YueSecureDnsActivity, palette.accentSoft, 14f, palette.isDark)
             setPadding(0, YueTheme.dp(this@YueSecureDnsActivity, 12f), 0, YueTheme.dp(this@YueSecureDnsActivity, 12f))
             setOnClickListener {
-                YuePrefsClient.putString(this@YueSecureDnsActivity, YuePrefsClient.KEY_DNS_CUSTOM_URL, customUrlEt.text?.toString()?.trim() ?: "")
+                val chosen = YuePrefsClient.getString(this@YueSecureDnsActivity, YuePrefsClient.KEY_DNS_PROVIDER, "auto")
+                val u = customUrlEt.text?.toString()?.trim().orEmpty()
+                if (chosen == "custom" && !isValidCustomDohUrl(u)) {
+                    Toast.makeText(this@YueSecureDnsActivity, getString(R.string.dns_test_fail), Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                if (u.isNotEmpty()) {
+                    YuePrefsClient.putString(this@YueSecureDnsActivity, YuePrefsClient.KEY_DNS_CUSTOM_URL, u)
+                }
                 if (enableSwitch.isChecked) YueDnsVpnService.ensureStartedIfForeground(this@YueSecureDnsActivity)
                 Toast.makeText(this@YueSecureDnsActivity, getString(R.string.save), Toast.LENGTH_SHORT).show()
             }
@@ -220,16 +257,35 @@ class YueSecureDnsActivity : Activity() {
             topMargin = YueTheme.dp(this@YueSecureDnsActivity, 12f)
         })
 
-        root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(YueTheme.createScrollView(this, body), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val live = YueTheme.resolve(this, false, newConfig.uiMode)
+        if (live != palette) recreate()
+    }
+
     private fun onToggleDns(enabled: Boolean) {
+        if (syncingSwitch) return
         if (!enabled) {
             YuePrefsClient.putBool(this, YuePrefsClient.KEY_DNS_ENABLED, false)
             YueDnsVpnService.stopCleanly(this)
             refreshStatusSoon()
             return
+        }
+        val provider = YuePrefsClient.getString(this, YuePrefsClient.KEY_DNS_PROVIDER, "auto")
+        if (provider == "custom") {
+            val u = customUrlEt.text?.toString()?.trim().orEmpty()
+            if (!isValidCustomDohUrl(u)) {
+                syncingSwitch = true
+                enableSwitch.isChecked = false
+                syncingSwitch = false
+                Toast.makeText(this, getString(R.string.dns_test_fail), Toast.LENGTH_SHORT).show()
+                return
+            }
+            YuePrefsClient.putString(this, YuePrefsClient.KEY_DNS_CUSTOM_URL, u)
         }
         val strictHost = YueDnsVpnService.getStrictPrivateDnsHost(this)
         if (strictHost != null) {
@@ -289,6 +345,12 @@ class YueSecureDnsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        val live = YueTheme.resolve(this, false)
+        if (live != palette) {
+            recreate()
+            return
+        }
+        YueTheme.applySystemBars(this, palette)
         uiHandler.post(statusTicker)
     }
 
@@ -306,7 +368,15 @@ class YueSecureDnsActivity : Activity() {
     private fun renderStatus() {
         if (!::statusTv.isInitialized) return
         val enabled = YuePrefsClient.getBool(this, YuePrefsClient.KEY_DNS_ENABLED, false)
-        val running = YueDnsVpnService.RUNNING.get()
+        if (::enableSwitch.isInitialized && enableSwitch.isChecked != enabled) {
+            syncingSwitch = true
+            enableSwitch.isChecked = enabled
+            syncingSwitch = false
+        }
+        val running = YueDnsVpnService.RUNNING.get() && YueNative.nativeDnsIsTunnelRunning()
+        if (YueDnsVpnService.RUNNING.get() && !running) {
+            YueDnsVpnService.RUNNING.set(false)
+        }
         val stats = try { YueNative.nativeDnsGetStats().split('\t') } catch (_: Throwable) { listOf("0", "0") }
         val ok = stats.getOrNull(0) ?: "0"
         val fail = stats.getOrNull(1) ?: "0"

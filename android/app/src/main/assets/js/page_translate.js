@@ -6,8 +6,11 @@
     active: false,
     targetLang: '',
     sourceLang: 'auto',
+    showOriginal: false,
     reqSeq: 0,
-    inflight: {}
+    inflight: {},
+    observer: null,
+    dynTimer: 0
   });
 
   function postMsg(obj) {
@@ -103,6 +106,34 @@
     pump();
   }
 
+  function stopObserver() {
+    if (state.dynTimer) {
+      clearTimeout(state.dynTimer);
+      state.dynTimer = 0;
+    }
+    if (state.observer) {
+      try { state.observer.disconnect(); } catch (_) {}
+      state.observer = null;
+    }
+  }
+
+  function startObserver() {
+    stopObserver();
+    if (!window.MutationObserver || !document.body) return;
+    state.observer = new MutationObserver(function () {
+      if (!state.active || state.showOriginal || state.dynTimer) return;
+      state.dynTimer = setTimeout(function () {
+        state.dynTimer = 0;
+        if (state.active && !state.showOriginal && window.__yueTranslateApi) {
+          window.__yueTranslateApi.translateMoreDynamic();
+        }
+      }, 550);
+    });
+    try {
+      state.observer.observe(document.body, { childList: true, subtree: true });
+    } catch (_) {}
+  }
+
   window.__yueTranslateApi = {
     start: function (targetLang, sourceLang) {
       if (!targetLang) return;
@@ -110,6 +141,7 @@
       var seq = state.reqSeq;
       state.targetLang = targetLang;
       state.sourceLang = sourceLang || 'auto';
+      state.showOriginal = false;
       state.active = true;
       for (var k = 0; k < state.nodes.length; k++) {
         try {
@@ -123,6 +155,7 @@
       var items = collectNewNodes();
       postMsg({ type: 'TRANSLATE_PROGRESS', seq: seq, total: items.length, done: 0 });
       sendPendingChunks(items, seq);
+      startObserver();
     },
     applyBatch: function (seq, batchId, results) {
       if (!state.active || state.reqSeq !== seq) return;
@@ -143,7 +176,9 @@
     },
     restoreOriginal: function () {
       state.active = false;
+      state.showOriginal = true;
       state.reqSeq += 1;
+      stopObserver();
       for (var i = 0; i < state.nodes.length; i++) {
         try {
           state.nodes[i].nodeValue = state.originals[i];

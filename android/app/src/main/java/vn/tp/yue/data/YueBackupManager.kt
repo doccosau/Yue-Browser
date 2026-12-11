@@ -2,8 +2,11 @@ package vn.tp.yue.data
 
 import android.content.Context
 import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import vn.tp.yue.nativecore.YueNative
 import vn.tp.yue.userscripts.YueUserscriptEngine
 
 /**
@@ -81,6 +84,10 @@ object YueBackupManager {
                 put("code", u.code)
                 put("source_url", u.sourceUrl)
                 put("enabled", u.enabled)
+                put("namespace", u.namespace)
+                put("author", u.author)
+                put("update_url", u.updateUrl)
+                put("meta_json", u.metaJson)
             })
         }
         root.put("extensions", extArr)
@@ -92,21 +99,26 @@ object YueBackupManager {
         true
     }.getOrDefault(false)
 
-    fun importBackupJson(ctx: Context, uri: Uri): Pair<Boolean, Int> {
+    suspend fun importBackupJson(ctx: Context, uri: Uri): Pair<Boolean, Int> = withContext(Dispatchers.IO) {
         val raw = runCatching {
             ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
         }.getOrDefault("")
-        if (raw.isBlank()) return false to 0
-        return runCatching {
+        if (raw.isBlank()) return@withContext false to 0
+        runCatching {
             val root = JSONObject(raw)
-            if (!root.optString("format", "").startsWith("yue_backup")) return false to 0
+            if (!root.optString("format", "").startsWith("yue_backup")) return@withContext false to 0
             var count = 0
 
+            val skippedKeys = setOf(
+                YuePrefsClient.KEY_NTP_WALLPAPER,
+                YuePrefsClient.KEY_SHIELDS_SNAPSHOT_VER
+            )
             val settingsObj = root.optJSONObject("settings")
             if (settingsObj != null) {
                 val keys = settingsObj.keys()
                 while (keys.hasNext()) {
                     val k = keys.next()
+                    if (k in skippedKeys) continue
                     YuePrefsClient.putString(ctx, k, settingsObj.optString(k, ""))
                     count++
                 }
@@ -164,25 +176,60 @@ object YueBackupManager {
             }
             val extArr = root.optJSONArray("extensions")
             if (extArr != null) {
+                val existingScripts = YuePrefsClient.loadUserscripts(ctx)
+                val contentKeys = existingScripts.map { "${it.name}|${it.code.hashCode()}|${it.code}" }.toHashSet()
                 for (i in 0 until extArr.length()) {
                     val o = extArr.optJSONObject(i) ?: continue
                     val code = o.optString("code", "")
                     if (code.isNotBlank()) {
-                        YuePrefsClient.saveUserscript(
-                            ctx,
-                            YuePrefsClient.UserscriptEntry(
+                        val srcUrl = o.optString("source_url", "")
+                        val meta = YueNative.parseUserscriptMeta(code)
+                            ?: YueNative.UserscriptMeta(
                                 name = o.optString("name", "Script"),
                                 version = o.optString("version", "1.0"),
                                 description = o.optString("description", ""),
-                                matchRules = o.optString("match_rules", "*://*/*"),
-                                includeRules = o.optString("include_rules", ""),
-                                excludeRules = o.optString("exclude_rules", ""),
+                                runAtStart = o.optString("run_at", "document-end") == "document-start",
+                                matches = o.optString("match_rules", "*://*/*"),
+                                includes = o.optString("include_rules", ""),
+                                excludes = o.optString("exclude_rules", ""),
                                 runAt = o.optString("run_at", "document-end"),
+                                namespace = o.optString("namespace", ""),
+                                author = o.optString("author", ""),
+                                updateUrl = o.optString("update_url", "")
+                            )
+                        val name = o.optString("name", meta.name).ifBlank { meta.name }
+                        val cKey = "$name|${code.hashCode()}|$code"
+                        val matched = vn.tp.yue.userscripts.UserscriptAssetStore.findMatchingInstalledScript(
+                            existingScripts,
+                            meta,
+                            srcUrl
+                        )
+                        val existingId = matched?.id ?: 0L
+                        if (existingId == 0L && cKey in contentKeys) continue
+                        val deps = vn.tp.yue.userscripts.UserscriptAssetStore.prepareAndCacheDependencies(ctx, meta)
+                        val savedMetaJson = o.optString("meta_json", "").takeIf { it.startsWith("{") && it != "{}" }
+                            ?: deps.metaJson
+                        YuePrefsClient.saveUserscript(
+                            ctx,
+                            YuePrefsClient.UserscriptEntry(
+                                id = existingId,
+                                name = name,
+                                version = o.optString("version", meta.version),
+                                description = o.optString("description", meta.description),
+                                matchRules = o.optString("match_rules", meta.matches.ifBlank { "*://*/*" }),
+                                includeRules = o.optString("include_rules", meta.includes),
+                                excludeRules = o.optString("exclude_rules", meta.excludes),
+                                runAt = o.optString("run_at", meta.runAt),
                                 code = code,
-                                sourceUrl = o.optString("source_url", ""),
-                                enabled = o.optBoolean("enabled", true)
+                                sourceUrl = srcUrl,
+                                enabled = o.optBoolean("enabled", true),
+                                namespace = o.optString("namespace", meta.namespace),
+                                author = o.optString("author", meta.author),
+                                updateUrl = o.optString("update_url", meta.updateUrl),
+                                metaJson = savedMetaJson
                             )
                         )
+                        contentKeys.add(cKey)
                         count++
                     }
                 }
@@ -190,9 +237,7 @@ object YueBackupManager {
             }
             val customRules = root.optString("custom_rules", "")
             if (customRules.isNotBlank()) {
-                kotlinx.coroutines.runBlocking {
-                    vn.tp.yue.shields.ShieldsManager.saveCustomRulesAndRebuild(ctx, customRules)
-                }
+                vn.tp.yue.shields.ShieldsManager.saveCustomRulesAndRebuild(ctx, customRules)
                 count++
             }
             true to count

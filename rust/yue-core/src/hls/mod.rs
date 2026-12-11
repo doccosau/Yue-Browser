@@ -23,14 +23,59 @@ static CANCEL_FLAGS: Lazy<Mutex<HashMap<i64, Arc<AtomicBool>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 pub fn cancel_task(task_id: i64) {
-    if let Ok(map) = CANCEL_FLAGS.lock() {
+    if let Ok(mut map) = CANCEL_FLAGS.lock() {
         if let Some(flag) = map.get(&task_id) {
             flag.store(true, Ordering::SeqCst);
+        } else {
+            let pre = Arc::new(AtomicBool::new(true));
+            map.insert(task_id, pre);
         }
     }
 }
 
-/// Download & decrypt an HLS stream directly into `out_fd` (MediaStore ParcelFileDescriptor).
+/// Inspect an HLS master playlist for resolution variants & demuxed audio tracks (returns TSV or "SINGLE").
+pub fn inspect_master_tsv(
+    playlist_url: &str,
+    referer_url: &str,
+    same_origin_cookie: &str,
+    user_agent: &str,
+) -> String {
+    let cancel = AtomicBool::new(false);
+    let allow_private = url_engine::is_loopback_or_private(referer_url)
+        || url_engine::is_loopback_or_private(playlist_url);
+    let page_origin = url_engine::extract_origin(referer_url);
+    let Ok(bytes) = fetch_url_bytes(
+        &cancel,
+        playlist_url,
+        referer_url,
+        &page_origin,
+        same_origin_cookie,
+        user_agent,
+        None,
+        allow_private,
+        1024 * 1024,
+    ) else {
+        return "SINGLE".to_string();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let variants = m3u8::parse_master_variants(&text, playlist_url);
+    if variants.is_empty() {
+        return "SINGLE".to_string();
+    }
+    let mut out = String::new();
+    for v in variants {
+        out.push_str(&format!(
+            "{}\t{}\t{}\t{}\n",
+            v.label.replace(['\t', '\n', '\r'], " "),
+            v.bandwidth,
+            v.video_url,
+            v.audio_url.unwrap_or_default()
+        ));
+    }
+    out
+}
+
+/// Download & decrypt an HLS stream directly into `out_fd` (MediaStore ParcelFileDescriptor or temp file).
 /// Enforces:
 /// - SSRF guard (blocks loopback/private IPs when source page is public internet)
 /// - Strict same-origin cookie policy (never leaks cookies to third-party CDNs or HTTP!)
@@ -49,10 +94,18 @@ pub fn download_hls_to_fd<P>(
 where
     P: Fn(u32, u64),
 {
-    let cancel = Arc::new(AtomicBool::new(false));
-    if let Ok(mut map) = CANCEL_FLAGS.lock() {
-        map.insert(task_id, cancel.clone());
-    }
+    let cancel = {
+        let mut map = CANCEL_FLAGS.lock().map_err(|_| "Lock error".to_string())?;
+        if let Some(existing) = map.get(&task_id) {
+            if existing.load(Ordering::SeqCst) {
+                map.remove(&task_id);
+                return Err("Cancelled".into());
+            }
+        }
+        let c = Arc::new(AtomicBool::new(false));
+        map.insert(task_id, c.clone());
+        c
+    };
     let result = download_hls_inner(
         &cancel,
         playlist_url,
@@ -85,6 +138,7 @@ where
     let page_origin = url_engine::extract_origin(referer_url);
 
     let first_bytes = fetch_url_bytes(
+        cancel,
         playlist_url,
         referer_url,
         &page_origin,
@@ -98,6 +152,7 @@ where
 
     let (media_url, media_text) = if let Some(sel) = m3u8::select_best_variant(&first_text, playlist_url) {
         let bytes = fetch_url_bytes(
+            cancel,
             &sel.video_url,
             referer_url,
             &page_origin,
@@ -115,6 +170,9 @@ where
     let parsed = m3u8::parse_media_playlist(&media_text, &media_url);
     if parsed.has_unsupported_drm {
         return Err("Encrypted DRM stream (SAMPLE-AES) is not supported".into());
+    }
+    if parsed.is_live {
+        return Err("Live HLS stream is not supported for offline download".into());
     }
     if parsed.segments.is_empty() {
         return Err("Empty HLS media playlist".into());
@@ -140,6 +198,7 @@ where
         if let Some(ref map_url) = seg.map_url {
             if written_map.as_deref() != Some(map_url.as_str()) {
                 let map_bytes = fetch_with_retry(
+                    cancel,
                     map_url,
                     referer_url,
                     &page_origin,
@@ -156,6 +215,7 @@ where
         }
 
         let mut seg_bytes = fetch_with_retry(
+            cancel,
             &seg.url,
             referer_url,
             &page_origin,
@@ -175,6 +235,7 @@ where
                 *k
             } else {
                 let raw_key = fetch_with_retry(
+                    cancel,
                     key_uri,
                     referer_url,
                     &page_origin,
@@ -217,6 +278,7 @@ where
 
 #[allow(clippy::too_many_arguments)]
 fn fetch_with_retry(
+    cancel: &AtomicBool,
     url_str: &str,
     referer: &str,
     page_origin: &str,
@@ -228,7 +290,11 @@ fn fetch_with_retry(
 ) -> Result<Vec<u8>, String> {
     let mut last_err = String::new();
     for _ in 0..3 {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Cancelled".into());
+        }
         match fetch_url_bytes(
+            cancel,
             url_str,
             referer,
             page_origin,
@@ -247,6 +313,7 @@ fn fetch_with_retry(
 
 #[allow(clippy::too_many_arguments)]
 fn fetch_url_bytes(
+    cancel: &AtomicBool,
     initial_url: &str,
     referer: &str,
     page_origin: &str,
@@ -258,6 +325,9 @@ fn fetch_url_bytes(
 ) -> Result<Vec<u8>, String> {
     let mut cur_url = initial_url.to_string();
     for _hop in 0..5 {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Cancelled".into());
+        }
         let parsed = Url::parse(&cur_url).map_err(|e| e.to_string())?;
         let is_https = match parsed.scheme() {
             "https" => true,
@@ -265,7 +335,13 @@ fn fetch_url_bytes(
             other => return Err(format!("Unsupported scheme: {other}")),
         };
         let host = parsed.host_str().ok_or("Missing host")?.to_string();
-        let port = parsed.port_or_known_default().unwrap_or(if is_https { 443 } else { 80 });
+        let default_port = if is_https { 443 } else { 80 };
+        let port = parsed.port().unwrap_or(default_port);
+        let host_header = if parsed.port().is_some() && port != default_port {
+            format!("{host}:{port}")
+        } else {
+            host.clone()
+        };
 
         // SSRF check on resolved socket addresses!
         let addrs: Vec<_> = (host.as_str(), port)
@@ -287,7 +363,7 @@ fn fetch_url_bytes(
             None => parsed.path().to_string(),
         };
         let mut req = format!(
-            "GET {path_q} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: {user_agent}\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
+            "GET {path_q} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: {user_agent}\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
         );
         if !referer.is_empty() {
             req.push_str(&format!("Referer: {referer}\r\n"));
@@ -307,12 +383,12 @@ fn fetch_url_bytes(
             let mut tls = StreamOwned::new(conn, tcp);
             tls.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
             tls.flush().map_err(|e| e.to_string())?;
-            read_http_body(&mut tls, max_bytes)?
+            read_http_body(cancel, &mut tls, max_bytes)?
         } else {
             let mut plain = tcp;
             plain.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
             plain.flush().map_err(|e| e.to_string())?;
-            read_http_body(&mut plain, max_bytes)?
+            read_http_body(cancel, &mut plain, max_bytes)?
         };
 
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
@@ -328,7 +404,7 @@ fn fetch_url_bytes(
     Err("Too many redirects".into())
 }
 
-fn read_http_body<R: Read>(stream: &mut R, max_bytes: usize) -> Result<(u16, Option<String>, Vec<u8>), String> {
+fn read_http_body<R: Read>(cancel: &AtomicBool, stream: &mut R, max_bytes: usize) -> Result<(u16, Option<String>, Vec<u8>), String> {
     let mut reader = BufReader::new(stream);
     let mut status_line = String::new();
     reader.read_line(&mut status_line).map_err(|e| e.to_string())?;
@@ -341,6 +417,9 @@ fn read_http_body<R: Read>(stream: &mut R, max_bytes: usize) -> Result<(u16, Opt
     let mut location: Option<String> = None;
     let mut chunked = false;
     loop {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Cancelled".into());
+        }
         let mut line = String::new();
         let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
         if n == 0 || line == "\r\n" || line == "\n" {
@@ -363,6 +442,9 @@ fn read_http_body<R: Read>(stream: &mut R, max_bytes: usize) -> Result<(u16, Opt
     let mut body = Vec::new();
     if chunked {
         loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err("Cancelled".into());
+            }
             let mut sz_line = String::new();
             reader.read_line(&mut sz_line).map_err(|e| e.to_string())?;
             let hex = sz_line.split(';').next().unwrap_or("").trim();
@@ -380,12 +462,19 @@ fn read_http_body<R: Read>(stream: &mut R, max_bytes: usize) -> Result<(u16, Opt
             let _ = reader.read_exact(&mut crlf);
         }
     } else {
-        reader
-            .take((max_bytes + 1) as u64)
-            .read_to_end(&mut body)
-            .map_err(|e| e.to_string())?;
-        if body.len() > max_bytes {
-            return Err("Response exceeded size limit".into());
+        let mut buf = [0u8; 16 * 1024];
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err("Cancelled".into());
+            }
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            if body.len() + n > max_bytes {
+                return Err("Response exceeded size limit".into());
+            }
+            body.extend_from_slice(&buf[..n]);
         }
     }
     Ok((status, location, body))

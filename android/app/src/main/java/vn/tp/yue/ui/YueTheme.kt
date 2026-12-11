@@ -16,10 +16,23 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsetsController
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
+import vn.tp.yue.R
 import vn.tp.yue.data.YuePrefsClient
 
 /**
@@ -60,6 +73,24 @@ object YueTheme {
         val danger: Int
     )
 
+    fun accentColor(ctx: Context, dark: Boolean): Int {
+        val accentId = YuePrefsClient.getInt(ctx, YuePrefsClient.KEY_ACCENT_PALETTE, ACCENT_TP_TEAL)
+        return accentPair(accentId, dark).first
+    }
+
+    private fun accentPair(accentId: Int, dark: Boolean): Pair<Int, Int> = when (accentId) {
+        ACCENT_BLUE -> // Nguyệt Lam (MagicOS 11 / Browser Blue)
+            if (dark) 0xFF82B4FF.toInt() to 0xFF1B3459.toInt() else 0xFF1E6CE5.toInt() to 0xFFE5EFFD.toInt()
+        ACCENT_CRIMSON -> // Chu Sa (Cinnabar Vermilion / Brave Warmth)
+            if (dark) 0xFFF28B82.toInt() to 0xFF4A2022.toInt() else 0xFFC23B3B.toInt() to 0xFFFDEBEB.toInt()
+        ACCENT_JADE -> // Phỉ Thúy (Jade Emerald)
+            if (dark) 0xFF6FD0A5.toInt() to 0xFF143B2B.toInt() else 0xFF1C7C59.toInt() to 0xFFE3F5EE.toInt()
+        ACCENT_VIOLET -> // Tử Đằng (Wisteria Dusk)
+            if (dark) 0xFFC4B5F4.toInt() to 0xFF2D254A.toInt() else 0xFF63559B.toInt() to 0xFFEEEAF9.toInt()
+        else -> // Thiên Thanh (Celadon Moon — signature Tịch Phong)
+            if (dark) 0xFF7BD1D8.toInt() to 0xFF173A3F.toInt() else 0xFF1A6E7A.toInt() to 0xFFE2F2F4.toInt()
+    }
+
     fun resolve(ctx: Context, incognito: Boolean, overrideUiMode: Int? = null): Palette {
         if (incognito) {
             // Standard Chrome/Brave Incognito surface tokens with subtle Moonlit Celadon accent
@@ -89,18 +120,7 @@ object YueTheme {
             MODE_DARK, MODE_AMOLED, MODE_TP_INK -> true
             else -> systemDark
         }
-        val (accent, accentSoft) = when (accentId) {
-            ACCENT_BLUE -> // Nguyệt Lam (MagicOS 11 / Browser Blue)
-                if (dark) 0xFF82B4FF.toInt() to 0xFF1B3459.toInt() else 0xFF1E6CE5.toInt() to 0xFFE5EFFD.toInt()
-            ACCENT_CRIMSON -> // Chu Sa (Cinnabar Vermilion / Brave Warmth)
-                if (dark) 0xFFF28B82.toInt() to 0xFF4A2022.toInt() else 0xFFC23B3B.toInt() to 0xFFFDEBEB.toInt()
-            ACCENT_JADE -> // Phỉ Thúy (Jade Emerald)
-                if (dark) 0xFF6FD0A5.toInt() to 0xFF143B2B.toInt() else 0xFF1C7C59.toInt() to 0xFFE3F5EE.toInt()
-            ACCENT_VIOLET -> // Tử Đằng (Wisteria Dusk)
-                if (dark) 0xFFC4B5F4.toInt() to 0xFF2D254A.toInt() else 0xFF63559B.toInt() to 0xFFEEEAF9.toInt()
-            else -> // Thiên Thanh (Celadon Moon — signature Tịch Phong)
-                if (dark) 0xFF7BD1D8.toInt() to 0xFF173A3F.toInt() else 0xFF1A6E7A.toInt() to 0xFFE2F2F4.toInt()
-        }
+        val (accent, accentSoft) = accentPair(accentId, dark)
 
         return when {
             mode == MODE_AMOLED -> Palette(
@@ -403,5 +423,152 @@ object YueTheme {
             setTextColor(color)
             typeface = if (medium) sansMedium else sansRegular
         }
+    }
+
+    fun typefaceRegular(): Typeface = sansRegular
+    fun typefaceMedium(): Typeface = sansMedium
+
+    /** Returns dark ink on bright backgrounds and crisp white on dark backgrounds. */
+    fun contrastOn(bgColor: Int): Int =
+        if (perceivedBrightness(bgColor) >= 0.54f) 0xFF11161C.toInt() else Color.WHITE
+
+    fun onAccent(palette: Palette): Int = contrastOn(palette.accent)
+    fun onDanger(palette: Palette): Int = contrastOn(palette.danger)
+
+    @Suppress("DEPRECATION")
+    fun tintSwitch(sw: Switch, palette: Palette) {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val thumbOff = if (palette.isDark) 0xFFD4DBE4.toInt() else Color.WHITE
+        val trackOff = withAlpha(palette.textSecondary, if (palette.isDark) 82 else 68)
+        sw.thumbTintList = ColorStateList(states, intArrayOf(palette.accent, thumbOff))
+        sw.trackTintList = ColorStateList(states, intArrayOf(withAlpha(palette.accent, 118), trackOff))
+    }
+
+    fun tintCheckBox(cb: CheckBox, palette: Palette) {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        cb.buttonTintList = ColorStateList(states, intArrayOf(palette.accent, palette.textSecondary))
+    }
+
+    fun tintSeekBar(sb: SeekBar, palette: Palette) {
+        sb.progressTintList = ColorStateList.valueOf(palette.accent)
+        sb.thumbTintList = ColorStateList.valueOf(palette.accent)
+        sb.progressBackgroundTintList = ColorStateList.valueOf(palette.pillBg)
+    }
+
+    fun tintProgress(pb: ProgressBar, palette: Palette) {
+        pb.indeterminateTintList = ColorStateList.valueOf(palette.accent)
+        pb.progressTintList = ColorStateList.valueOf(palette.accent)
+        pb.progressBackgroundTintList = ColorStateList.valueOf(palette.pillBg)
+    }
+
+    fun createScrollView(ctx: Context, content: View? = null): ScrollView {
+        return ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            if (content != null) {
+                addView(
+                    content,
+                    android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                    )
+                )
+            }
+        }
+    }
+
+    fun buildPageHeader(
+        ctx: Context,
+        palette: Palette,
+        title: String,
+        onBack: () -> Unit,
+        rightActions: List<View> = emptyList()
+    ): LinearLayout {
+        val bar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(settingsCanvas(palette))
+            setPadding(dp(ctx, 8f), dp(ctx, 10f), dp(ctx, 12f), dp(ctx, 10f))
+        }
+        val backBtn = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = ctx.getString(R.string.back)
+            setImageDrawable(YueIcons.stroke(ctx, YueIcons.BACK, palette.textPrimary, 21f))
+            background = ripple(ctx, Color.TRANSPARENT, 22f, palette.isDark)
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 44f), dp(ctx, 44f))
+            setOnClickListener { onBack() }
+        }
+        bar.addView(backBtn)
+        bar.addView(
+            text(ctx, title, 20f, palette.textPrimary, medium = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(ctx, 6f), 0, dp(ctx, 8f), 0)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        rightActions.forEach { actView ->
+            if (actView.layoutParams == null) {
+                actView.layoutParams = LinearLayout.LayoutParams(dp(ctx, 44f), dp(ctx, 44f)).apply {
+                    marginStart = dp(ctx, 4f)
+                }
+            }
+            bar.addView(actView)
+        }
+        return bar
+    }
+
+    fun buildSearchBar(
+        ctx: Context,
+        palette: Palette,
+        hint: String,
+        initialText: String = "",
+        onQueryChanged: (String) -> Unit
+    ): Pair<LinearLayout, EditText> {
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(palette.pillBg, 22f, ctx)
+            setPadding(dp(ctx, 14f), 0, dp(ctx, 6f), 0)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 44f)).apply {
+                leftMargin = dp(ctx, 16f)
+                rightMargin = dp(ctx, 16f)
+                topMargin = dp(ctx, 2f)
+                bottomMargin = dp(ctx, 10f)
+            }
+        }
+        box.addView(YueIcons.iconView(ctx, YueIcons.SEARCH, palette.textSecondary, 17f, 20f))
+        lateinit var clearBtn: ImageView
+        val input = EditText(ctx).apply {
+            this.hint = hint
+            if (initialText.isNotEmpty()) setText(initialText)
+            setTextColor(palette.textPrimary)
+            setHintTextColor(palette.textSecondary)
+            typeface = sansRegular
+            textSize = 14f
+            background = null
+            isSingleLine = true
+            setPadding(dp(ctx, 10f), 0, dp(ctx, 4f), 0)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val q = s?.toString() ?: ""
+                    clearBtn.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE
+                    onQueryChanged(q)
+                }
+            })
+        }
+        clearBtn = ImageView(ctx).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = ctx.getString(R.string.close)
+            setImageDrawable(YueIcons.stroke(ctx, YueIcons.CLOSE, palette.textSecondary, 15f))
+            background = ripple(ctx, Color.TRANSPARENT, 18f, palette.isDark)
+            visibility = if (initialText.isEmpty()) View.GONE else View.VISIBLE
+            setOnClickListener { input.setText("") }
+        }
+        box.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        box.addView(clearBtn, LinearLayout.LayoutParams(dp(ctx, 36f), dp(ctx, 36f)))
+        return box to input
     }
 }

@@ -29,20 +29,31 @@ class YueIncognitoActivity : YueBrowserActivity() {
                 suffixSet = true
             }
         }
+        // Purge leftover artifacts from any prior OS-killed session BEFORE creating a WebView on a fresh start
+        if (!preSessionCleaned) {
+            preSessionCleaned = true
+            if (savedInstanceState == null) {
+                scrubIncognitoProcessArtifacts(deleteProfileDir = Build.VERSION.SDK_INT >= 28)
+            }
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
+    }
+
+    override fun finish() {
+        super.finishAndRemoveTask()
     }
 
     override fun onDestroy() {
         val finishingNow = isFinishing
         // Destroy all live WebViews FIRST so nothing writes back to disk during cleanup
         super.onDestroy()
-        if (finishingNow && Build.VERSION.SDK_INT >= 28) {
-            scrubIncognitoProcessArtifacts()
+        if (finishingNow) {
+            scrubIncognitoProcessArtifacts(deleteProfileDir = Build.VERSION.SDK_INT >= 28)
         }
     }
 
-    private fun scrubIncognitoProcessArtifacts() {
+    private fun scrubIncognitoProcessArtifacts(deleteProfileDir: Boolean) {
         try {
             val cm = CookieManager.getInstance()
             cm.removeAllCookies { cm.flush() }
@@ -52,16 +63,25 @@ class YueIncognitoActivity : YueBrowserActivity() {
             WebViewDatabase.getInstance(this).clearFormData()
         } catch (_: RuntimeException) {
         }
-        // Scrub `app_webview_yue_incognito` directory (removes TransportSecurity/HSTS & HTTP cache)
-        val dataDir = applicationInfo?.dataDir ?: return
-        val profileDir = File(dataDir, "app_webview_yue_incognito")
-        if (profileDir.exists()) {
-            profileDir.deleteRecursively()
+        if (deleteProfileDir) {
+            // Scrub `app_webview_yue_incognito` directory (removes TransportSecurity/HSTS & HTTP cache)
+            val dataDir = applicationInfo?.dataDir ?: return
+            val profileDir = File(dataDir, "app_webview_yue_incognito")
+            if (profileDir.exists()) {
+                profileDir.deleteRecursively()
+            }
+        } else {
+            runCatching {
+                File(cacheDir, "WebView").deleteRecursively()
+                File(cacheDir, "org.chromium.android_webview").deleteRecursively()
+            }
         }
     }
 
     companion object {
         @Volatile
         private var suffixSet = false
+        @Volatile
+        private var preSessionCleaned = false
     }
 }

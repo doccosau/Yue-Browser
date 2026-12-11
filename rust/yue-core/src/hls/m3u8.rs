@@ -24,6 +24,14 @@ pub struct MasterSelection {
     pub audio_url: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MasterVariant {
+    pub label: String,
+    pub bandwidth: u64,
+    pub video_url: String,
+    pub audio_url: Option<String>,
+}
+
 /// Tokenize an HLS attribute list (`KEY=VALUE,KEY2="VAL,2"`) with exact key boundaries
 /// (never confuses `AVERAGE-BANDWIDTH` with `BANDWIDTH`!).
 pub fn parse_attr_list(attr_str: &str) -> Vec<(String, String)> {
@@ -80,15 +88,13 @@ pub fn resolve_uri(base_url: &str, relative: &str) -> Option<String> {
     }
 }
 
-/// Select the highest-bandwidth video variant AND its matching `#EXT-X-MEDIA:TYPE=AUDIO` rendition (if demuxed).
-pub fn select_best_variant(master_text: &str, base_url: &str) -> Option<MasterSelection> {
+/// Parse all variants in a master playlist ordered highest bandwidth -> lowest (used by quality picker & auto selector).
+pub fn parse_master_variants(master_text: &str, base_url: &str) -> Vec<MasterVariant> {
     if !master_text.contains("#EXT-X-STREAM-INF") {
-        return None;
+        return Vec::new();
     }
     let mut audio_groups: Vec<(String, bool, String)> = Vec::new(); // (group_id, is_default, uri)
-    let mut best_bw: u64 = 0;
-    let mut best_video: Option<String> = None;
-    let mut best_audio_group: Option<String> = None;
+    let mut raw_variants: Vec<(u64, String, String, Option<String>)> = Vec::new();
 
     let lines: Vec<&str> = master_text.lines().map(str::trim).collect();
     let mut i = 0;
@@ -110,19 +116,16 @@ pub fn select_best_variant(master_text: &str, base_url: &str) -> Option<MasterSe
                 .and_then(|v| v.parse::<u64>().ok())
                 .or_else(|| find_attr(&attrs, "AVERAGE-BANDWIDTH").and_then(|v| v.parse::<u64>().ok()))
                 .unwrap_or(0);
+            let res_str = find_attr(&attrs, "RESOLUTION").unwrap_or("");
+            let label = format_variant_label(res_str, bw);
             let audio_gid = find_attr(&attrs, "AUDIO").map(str::to_string);
-            // Next non-comment line is variant URI
             let mut j = i + 1;
             while j < lines.len() && (lines[j].is_empty() || lines[j].starts_with('#')) {
                 j += 1;
             }
             if j < lines.len() {
                 if let Some(resolved) = resolve_uri(base_url, lines[j]) {
-                    if best_video.is_none() || bw >= best_bw {
-                        best_bw = bw;
-                        best_video = Some(resolved);
-                        best_audio_group = audio_gid;
-                    }
+                    raw_variants.push((bw, label, resolved, audio_gid));
                 }
             }
             i = j;
@@ -130,18 +133,51 @@ pub fn select_best_variant(master_text: &str, base_url: &str) -> Option<MasterSe
         i += 1;
     }
 
-    let video_url = best_video?;
-    let audio_url = best_audio_group.and_then(|gid| {
-        audio_groups
-            .iter()
-            .find(|(g, def, _)| g == &gid && *def)
-            .or_else(|| audio_groups.iter().find(|(g, _, _)| g == &gid))
-            .map(|(_, _, u)| u.clone())
-    });
+    raw_variants.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut out = Vec::new();
+    let mut seen: Vec<(String, Option<String>)> = Vec::new();
+    for (bw, label, video_url, audio_gid) in raw_variants {
+        let audio_url = audio_gid.and_then(|gid| {
+            audio_groups
+                .iter()
+                .find(|(g, def, _)| g == &gid && *def)
+                .or_else(|| audio_groups.iter().find(|(g, _, _)| g == &gid))
+                .map(|(_, _, u)| u.clone())
+        });
+        let key = (video_url.clone(), audio_url.clone());
+        if !seen.contains(&key) {
+            seen.push(key);
+            out.push(MasterVariant {
+                label,
+                bandwidth: bw,
+                video_url,
+                audio_url,
+            });
+        }
+    }
+    out
+}
 
-    Some(MasterSelection {
-        video_url,
-        audio_url,
+fn format_variant_label(res: &str, bw: u64) -> String {
+    if let Some((_, h_str)) = res.split_once('x') {
+        if let Ok(h) = h_str.trim().parse::<u32>() {
+            return format!("{h}p");
+        }
+    }
+    if bw >= 1_000_000 {
+        format!("{:.1} Mbps", bw as f64 / 1_000_000.0)
+    } else if bw > 0 {
+        format!("{} kbps", bw / 1000)
+    } else {
+        "Video".to_string()
+    }
+}
+
+/// Select the highest-bandwidth video variant AND its matching `#EXT-X-MEDIA:TYPE=AUDIO` rendition (if demuxed).
+pub fn select_best_variant(master_text: &str, base_url: &str) -> Option<MasterSelection> {
+    parse_master_variants(master_text, base_url).into_iter().next().map(|v| MasterSelection {
+        video_url: v.video_url,
+        audio_url: v.audio_url,
     })
 }
 

@@ -28,10 +28,7 @@ class YueVideoGestureOverlay(
     var gesturesEnabled = true
 
     private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop.coerceAtLeast(YueTheme.dp(activity, 14f))
-    private val hudTv: TextView = TextView(activity).apply {
-        setTextColor(Color.WHITE)
-        textSize = 15f
-        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    private val hudTv: TextView = YueTheme.text(activity, "", 15f, Color.WHITE, medium = true).apply {
         gravity = Gravity.CENTER
         background = YueTheme.rounded(Color.parseColor("#B8121418"), 20f, activity)
         setPadding(YueTheme.dp(activity, 18f), YueTheme.dp(activity, 10f), YueTheme.dp(activity, 18f), YueTheme.dp(activity, 10f))
@@ -61,7 +58,11 @@ class YueVideoGestureOverlay(
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (!gesturesEnabled || ev.pointerCount > 1) return false
+        if (!gesturesEnabled) return false
+        if (ev.pointerCount > 1) {
+            mode = Mode.NONE
+            return false
+        }
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
         when (ev.actionMasked) {
@@ -72,35 +73,58 @@ class YueVideoGestureOverlay(
                 pendingSeekSec = 0
             }
             MotionEvent.ACTION_MOVE -> {
-                // Keep safe border margins so OS back-swipe and bottom seek bar still work
-                val safeBand = startY in (h * 0.14f)..(h * 0.84f) && startX in (w * 0.07f)..(w * 0.93f)
-                if (!safeBand) return false
-                val dx = ev.x - startX
-                val dy = ev.y - startY
-                if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.5f) {
-                    mode = Mode.SEEK
-                    return true
-                }
-                if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.5f) {
-                    mode = if (startX < w * 0.5f) Mode.BRIGHTNESS else Mode.VOLUME
-                    if (mode == Mode.BRIGHTNESS) {
-                        val b = activity.window.attributes.screenBrightness
-                        startBrightness = if (b < 0f) 0.5f else b.coerceIn(0.05f, 1f)
-                    } else {
-                        maxVolume = audioMgr?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
-                        startVolume = audioMgr?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 5
-                    }
-                    return true
-                }
+                if (detectAndStartGesture(ev, w, h)) return true
             }
         }
         return false
     }
 
+    private fun detectAndStartGesture(ev: MotionEvent, w: Int, h: Int): Boolean {
+        val safeBand = startY in (h * 0.14f)..(h * 0.84f) && startX in (w * 0.07f)..(w * 0.93f)
+        if (!safeBand) return false
+        val dx = ev.x - startX
+        val dy = ev.y - startY
+        if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.5f) {
+            mode = Mode.SEEK
+            return true
+        }
+        if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.5f) {
+            mode = if (startX < w * 0.5f) Mode.BRIGHTNESS else Mode.VOLUME
+            if (mode == Mode.BRIGHTNESS) {
+                val b = activity.window.attributes.screenBrightness
+                startBrightness = if (b < 0f) 0.5f else b.coerceIn(0.05f, 1f)
+            } else {
+                maxVolume = audioMgr?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 15
+                startVolume = audioMgr?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 5
+            }
+            return true
+        }
+        return false
+    }
+
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (mode == Mode.NONE) return super.onTouchEvent(ev)
+        if (!gesturesEnabled || ev.pointerCount > 1) {
+            mode = Mode.NONE
+            return false
+        }
         val h = height.coerceAtLeast(1).toFloat()
         val w = width.coerceAtLeast(1).toFloat()
+        if (mode == Mode.NONE) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = ev.x
+                    startY = ev.y
+                    pendingSeekSec = 0
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!detectAndStartGesture(ev, width.coerceAtLeast(1), height.coerceAtLeast(1))) {
+                        return true
+                    }
+                }
+                else -> return super.onTouchEvent(ev)
+            }
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
                 ensureHudOnTop()

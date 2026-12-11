@@ -83,6 +83,18 @@ pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeExtractOrigin<'
 }
 
 #[no_mangle]
+pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeExtractRegistrableDomain<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    raw: JString<'a>,
+) -> JString<'a> {
+    safe_string(&mut env, "", |e| {
+        let r = read_jstring(e, raw);
+        url_engine::extract_registrable_domain(&r)
+    })
+}
+
+#[no_mangle]
 pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeIsLoopbackOrPrivate<'a>(
     mut env: JNIEnv<'a>,
     _class: JClass<'a>,
@@ -356,6 +368,15 @@ pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeDnsStopTunnel<'
 }
 
 #[no_mangle]
+pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeDnsIsTunnelRunning<'a>(
+    _env: JNIEnv<'a>,
+    _class: JClass<'a>,
+) -> jboolean {
+    let active = catch_unwind(AssertUnwindSafe(dns_vpn::is_tunnel_running)).unwrap_or(false);
+    if active { 1 } else { 0 }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeDnsNotifyNetworkChanged<'a>(
     _env: JNIEnv<'a>,
     _class: JClass<'a>,
@@ -430,6 +451,24 @@ pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeHlsDownloadToFd
             Ok((total_bytes, is_fmp4)) => format!("OK\t{total_bytes}\t{}", if is_fmp4 { 1 } else { 0 }),
             Err(msg) => format!("ERR\t{msg}"),
         }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_vn_tp_yue_nativecore_YueNative_nativeHlsInspectMaster<'a>(
+    mut env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    playlist_url: JString<'a>,
+    referer_url: JString<'a>,
+    cookie: JString<'a>,
+    user_agent: JString<'a>,
+) -> JString<'a> {
+    safe_string(&mut env, "SINGLE", |e| {
+        let pl = read_jstring(e, playlist_url);
+        let rf = read_jstring(e, referer_url);
+        let ck = read_jstring(e, cookie);
+        let ua = read_jstring(e, user_agent);
+        hls::inspect_master_tsv(&pl, &rf, &ck, &ua)
     })
 }
 

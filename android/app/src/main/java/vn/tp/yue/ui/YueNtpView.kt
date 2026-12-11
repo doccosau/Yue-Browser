@@ -52,6 +52,12 @@ class YueNtpView(
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
     }
+    private val scrollView = ScrollView(context).apply {
+        isFillViewport = true
+        isVerticalScrollBarEnabled = false
+        clipToPadding = false
+        addView(contentCol, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
     private var palette = YueTheme.resolve(context, incognito)
     private var cachedWpPath: String = ""
     private var cachedWpModified: Long = 0L
@@ -60,12 +66,13 @@ class YueNtpView(
     init {
         addView(wallpaperIv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(scrimView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        val scroll = ScrollView(context).apply {
-            isFillViewport = true
-            isVerticalScrollBarEnabled = false
-            addView(contentCol, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(scrollView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    fun setContentPadding(topPx: Int, bottomPx: Int) {
+        if (scrollView.paddingTop != topPx || scrollView.paddingBottom != bottomPx) {
+            scrollView.setPadding(0, topPx, 0, bottomPx)
         }
-        addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
     fun render(newPalette: YueTheme.Palette, shortcuts: List<YuePrefsClient.ShortcutEntry>, blockedTotal: Long, dnsLabel: String) {
@@ -82,6 +89,9 @@ class YueNtpView(
             setBackgroundColor(palette.bg)
         }
         loadWallpaperIfConfigured()
+        val hasWallpaper = wallpaperIv.visibility == View.VISIBLE
+        val wpPrimary = if (hasWallpaper) 0xFFF8FAFC.toInt() else palette.textPrimary
+        val wpSecondary = if (hasWallpaper) 0xFFDDE5EE.toInt() else palette.textSecondary
 
         contentCol.removeAllViews()
         val padH = YueTheme.dp(context, 18f)
@@ -100,9 +110,9 @@ class YueNtpView(
         }
         val customizeBtn = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(context, YueIcons.SETTINGS, palette.textSecondary, 18f))
-            background = YueTheme.ripple(context, Color.TRANSPARENT, 18f, palette.isDark)
-            alpha = 0.65f
+            setImageDrawable(YueIcons.stroke(context, YueIcons.SETTINGS, wpSecondary, 18f))
+            background = YueTheme.ripple(context, Color.TRANSPARENT, 18f, hasWallpaper || palette.isDark)
+            alpha = if (hasWallpaper) 0.9f else 0.65f
             contentDescription = context.getString(R.string.ntp_customize)
             setOnClickListener { callbacks.onCustomizeClicked() }
         }
@@ -147,15 +157,17 @@ class YueNtpView(
                 }
                 brandCol.addView(crest, LinearLayout.LayoutParams(YueTheme.dp(context, 56f), YueTheme.dp(context, 56f)))
 
-                brandCol.addView(YueTheme.text(context, context.getString(R.string.app_name), 28f, palette.textPrimary, medium = true).apply {
+                brandCol.addView(YueTheme.text(context, context.getString(R.string.app_name), 28f, wpPrimary, medium = true).apply {
                     letterSpacing = 0.06f
                     gravity = Gravity.CENTER
+                    if (hasWallpaper) setShadowLayer(6f, 0f, 2f, 0x80000000.toInt())
                     setPadding(0, YueTheme.dp(context, 12f), 0, YueTheme.dp(context, 2f))
                 })
-                brandCol.addView(YueTheme.text(context, context.getString(R.string.app_subtitle).uppercase(), 10.5f, palette.textSecondary, medium = true).apply {
+                brandCol.addView(YueTheme.text(context, context.getString(R.string.app_subtitle).uppercase(), 10.5f, wpSecondary, medium = true).apply {
                     letterSpacing = 0.22f
-                    alpha = 0.78f
+                    alpha = if (hasWallpaper) 0.92f else 0.78f
                     gravity = Gravity.CENTER
+                    if (hasWallpaper) setShadowLayer(4f, 0f, 1f, 0x80000000.toInt())
                     setPadding(0, 0, 0, YueTheme.dp(context, 24f))
                 })
             }
@@ -167,10 +179,11 @@ class YueNtpView(
             val searchPill = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = YueTheme.rounded(palette.surface, 26f, context, palette.divider, 0.75f)
+                background = YueTheme.ripple(context, palette.surface, 26f, palette.isDark, palette.divider, 0.75f)
                 elevation = YueTheme.dpF(context, if (palette.isDark) 2f else 3f)
                 setPadding(YueTheme.dp(context, 16f), 0, YueTheme.dp(context, 6f), 0)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(context, 52f))
+                setOnClickListener { callbacks.onSearchClicked() }
             }
             val searchIc = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER
@@ -181,7 +194,6 @@ class YueNtpView(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(YueTheme.dp(context, 11f), 0, YueTheme.dp(context, 6f), 0)
-                setOnClickListener { callbacks.onSearchClicked() }
             }
             val qrBtn = ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER
@@ -349,6 +361,14 @@ class YueNtpView(
         BitmapFactory.decodeFile(path, opts)
     }.getOrNull()
 
+    override fun onDetachedFromWindow() {
+        wallpaperIv.setImageDrawable(null)
+        cachedWpBitmap = null
+        cachedWpPath = ""
+        cachedWpModified = 0L
+        super.onDetachedFromWindow()
+    }
+
     private fun shortcutAccentFor(url: String, idx: Int): Int {
         val lower = url.lowercase()
         val dark = palette.isDark
@@ -431,11 +451,6 @@ class YueNtpView(
     }
 
     private fun showEditShortcutDialog(existing: YuePrefsClient.ShortcutEntry?, blockedTotal: Long, dnsLabel: String) {
-        val col = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            val p = YueTheme.dp(context, 18f)
-            setPadding(p, p, p, p)
-        }
         YueDialogs.showDualInput(
             ctx = context,
             title = if (existing == null) context.getString(R.string.add_shortcut) else context.getString(R.string.edit),
@@ -455,9 +470,11 @@ class YueNtpView(
             palette = palette
         ) { rawTitle, rawUrl ->
             val t = rawTitle.trim()
-            val u = rawUrl.trim()
+            val rawU = rawUrl.trim()
+            val u = if (rawU.equals("https://", ignoreCase = true) || rawU.equals("http://", ignoreCase = true)) "" else rawU
             if (t.isNotEmpty() && u.isNotEmpty()) {
-                YuePrefsClient.saveShortcut(context, existing?.id ?: -1L, t, u)
+                val normalized = if (u.contains("://")) u else "https://$u"
+                YuePrefsClient.saveShortcut(context, existing?.id ?: -1L, t, normalized)
                 render(palette, YuePrefsClient.loadShortcuts(context), blockedTotal, dnsLabel)
             }
         }

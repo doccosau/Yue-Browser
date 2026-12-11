@@ -160,6 +160,14 @@ class YueDataProvider : ContentProvider() {
                 out.putStringArrayList("desktops", desktops)
                 out.putStringArrayList("locs", locs)
             }
+            METHOD_DELETE_SITE_SETTING -> {
+                if (arg.isNullOrEmpty()) {
+                    db.delete("site_settings", null, null)
+                } else {
+                    db.delete("site_settings", "host = ?", arrayOf(arg.lowercase()))
+                }
+                out.putBoolean("ok", true)
+            }
             METHOD_RECORD_HISTORY -> {
                 val url = extras?.getString("url") ?: return out
                 val title = extras.getString("title") ?: url
@@ -226,8 +234,8 @@ class YueDataProvider : ContentProvider() {
             }
             METHOD_DELETE_BOOKMARK -> {
                 val url = extras?.getString("url") ?: return out
-                db.delete("bookmarks", "url = ?", arrayOf(url))
-                out.putBoolean("ok", true)
+                val rows = db.delete("bookmarks", "url = ?", arrayOf(url))
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_TOGGLE_BOOKMARK -> {
                 val url = extras?.getString("url") ?: return out
@@ -287,12 +295,12 @@ class YueDataProvider : ContentProvider() {
                 val title = extras?.getString("title")?.trim() ?: return out
                 val url = extras.getString("url")?.trim() ?: return out
                 if (title.isEmpty() || url.isEmpty()) return out
-                if (id > 0L) {
+                val ok = if (id > 0L) {
                     val cv = ContentValues().apply {
                         put("title", title)
                         put("url", url)
                     }
-                    db.update("shortcuts", cv, "id = ?", arrayOf(id.toString()))
+                    db.update("shortcuts", cv, "id = ?", arrayOf(id.toString())) > 0
                 } else {
                     var nextPos = 0
                     db.rawQuery("SELECT COALESCE(MAX(position), -1) + 1 FROM shortcuts", null).use { c ->
@@ -303,16 +311,14 @@ class YueDataProvider : ContentProvider() {
                         put("url", url)
                         put("position", nextPos)
                     }
-                    db.insert("shortcuts", null, cv)
+                    db.insert("shortcuts", null, cv) >= 0L
                 }
-                out.putBoolean("ok", true)
+                out.putBoolean("ok", ok)
             }
             METHOD_DELETE_SHORTCUT -> {
                 val id = extras?.getLong("id", -1L) ?: -1L
-                if (id > 0L) {
-                    db.delete("shortcuts", "id = ?", arrayOf(id.toString()))
-                }
-                out.putBoolean("ok", true)
+                val rows = if (id > 0L) db.delete("shortcuts", "id = ?", arrayOf(id.toString())) else 0
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_SAVE_TABS -> {
                 val urls = extras?.getStringArrayList("urls") ?: arrayListOf()
@@ -393,42 +399,54 @@ class YueDataProvider : ContentProvider() {
                 val name = extras?.getString("name")?.trim() ?: return out
                 val url = extras.getString("url")?.trim() ?: return out
                 val isEnabled = extras.getBoolean("enabled", true)
-                val cv = ContentValues().apply {
-                    put("name", name)
-                    put("url", url)
-                    put("enabled", if (isEnabled) 1 else 0)
-                    put("builtin", 0)
+                var existingId = -1L
+                db.rawQuery("SELECT id FROM adblock_subscriptions WHERE url = ?", arrayOf(url)).use { c ->
+                    if (c.moveToFirst()) existingId = c.getLong(0)
                 }
-                db.insertWithOnConflict("adblock_subscriptions", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
+                if (existingId > 0L) {
+                    val cv = ContentValues().apply {
+                        put("name", name)
+                        put("enabled", if (isEnabled) 1 else 0)
+                    }
+                    db.update("adblock_subscriptions", cv, "id = ?", arrayOf(existingId.toString()))
+                } else {
+                    val cv = ContentValues().apply {
+                        put("name", name)
+                        put("url", url)
+                        put("enabled", if (isEnabled) 1 else 0)
+                        put("builtin", 0)
+                    }
+                    db.insert("adblock_subscriptions", null, cv)
+                }
                 out.putBoolean("ok", true)
             }
             METHOD_TOGGLE_SUBSCRIPTION -> {
                 val id = extras?.getLong("id", -1L) ?: -1L
                 val isEnabled = extras?.getBoolean("enabled", true) ?: true
-                if (id > 0L) {
+                val rows = if (id > 0L) {
                     val cv = ContentValues().apply { put("enabled", if (isEnabled) 1 else 0) }
                     db.update("adblock_subscriptions", cv, "id = ?", arrayOf(id.toString()))
-                }
-                out.putBoolean("ok", true)
+                } else 0
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_UPDATE_SUBSCRIPTION_STATS -> {
                 val id = extras?.getLong("id", -1L) ?: -1L
                 val count = extras?.getInt("rule_count", 0) ?: 0
-                if (id > 0L) {
+                val rows = if (id > 0L) {
                     val cv = ContentValues().apply {
                         put("rule_count", count)
                         put("last_updated_ms", System.currentTimeMillis())
                     }
                     db.update("adblock_subscriptions", cv, "id = ?", arrayOf(id.toString()))
-                }
-                out.putBoolean("ok", true)
+                } else 0
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_DELETE_SUBSCRIPTION -> {
                 val id = extras?.getLong("id", -1L) ?: -1L
-                if (id > 0L) {
+                val rows = if (id > 0L) {
                     db.delete("adblock_subscriptions", "id = ? AND builtin = 0", arrayOf(id.toString()))
-                }
-                out.putBoolean("ok", true)
+                } else 0
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_UPSERT_DOWNLOAD -> {
                 val extId = extras?.getLong("external_id", 0L) ?: 0L
@@ -442,10 +460,12 @@ class YueDataProvider : ContentProvider() {
                     put("downloaded_bytes", extras?.getLong("downloaded_bytes", 0L) ?: 0L)
                     put("status", extras?.getInt("status", 0) ?: 0)
                     put("is_hls", if (extras?.getBoolean("is_hls", false) == true) 1 else 0)
-                    put("created_ms", System.currentTimeMillis())
+                    put("referer_url", extras?.getString("referer_url") ?: "")
+                    put("part_path", extras?.getString("part_path") ?: "")
                 }
                 val updated = db.update("downloads", cv, "external_id = ?", arrayOf(extId.toString()))
                 if (updated == 0) {
+                    cv.put("created_ms", System.currentTimeMillis())
                     db.insert("downloads", null, cv)
                     db.execSQL("DELETE FROM downloads WHERE id NOT IN (SELECT id FROM downloads ORDER BY created_ms DESC LIMIT 300)")
                 }
@@ -461,8 +481,10 @@ class YueDataProvider : ContentProvider() {
                 val done = ArrayList<String>()
                 val statuses = ArrayList<String>()
                 val hlsFlags = ArrayList<String>()
+                val referers = ArrayList<String>()
+                val partPaths = ArrayList<String>()
                 db.rawQuery(
-                    "SELECT external_id, filename, url, local_uri, mime_type, total_bytes, downloaded_bytes, status, is_hls FROM downloads ORDER BY created_ms DESC LIMIT 200",
+                    "SELECT external_id, filename, url, local_uri, mime_type, total_bytes, downloaded_bytes, status, is_hls, referer_url, part_path FROM downloads ORDER BY created_ms DESC LIMIT 200",
                     null
                 ).use { c ->
                     while (c.moveToNext()) {
@@ -475,6 +497,8 @@ class YueDataProvider : ContentProvider() {
                         done.add(c.getLong(6).toString())
                         statuses.add(c.getInt(7).toString())
                         hlsFlags.add(c.getInt(8).toString())
+                        referers.add(c.getString(9))
+                        partPaths.add(c.getString(10))
                     }
                 }
                 out.putStringArrayList("external_ids", extIds)
@@ -486,11 +510,13 @@ class YueDataProvider : ContentProvider() {
                 out.putStringArrayList("downloaded_bytes", done)
                 out.putStringArrayList("statuses", statuses)
                 out.putStringArrayList("is_hls", hlsFlags)
+                out.putStringArrayList("referer_urls", referers)
+                out.putStringArrayList("part_paths", partPaths)
             }
             METHOD_DELETE_DOWNLOAD -> {
                 val extId = extras?.getLong("external_id", 0L) ?: 0L
-                db.delete("downloads", "external_id = ?", arrayOf(extId.toString()))
-                out.putBoolean("ok", true)
+                val rows = db.delete("downloads", "external_id = ?", arrayOf(extId.toString()))
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_LOAD_USERSCRIPTS -> {
                 val ids = ArrayList<String>()
@@ -505,10 +531,19 @@ class YueDataProvider : ContentProvider() {
                 val sources = ArrayList<String>()
                 val enableds = ArrayList<String>()
                 val updateds = ArrayList<String>()
-                db.rawQuery(
-                    "SELECT id, name, version, description, match_rules, include_rules, exclude_rules, run_at, code, source_url, enabled, updated_ms FROM userscripts ORDER BY id DESC",
-                    null
-                ).use { c ->
+                val namespaces = ArrayList<String>()
+                val authors = ArrayList<String>()
+                val updateUrls = ArrayList<String>()
+                val metaJsons = ArrayList<String>()
+                val afterId = extras?.getLong("after_id", Long.MAX_VALUE) ?: Long.MAX_VALUE
+                val limit = extras?.getInt("limit", 0) ?: 0
+                val sql = if (limit > 0) {
+                    "SELECT id, name, version, description, match_rules, include_rules, exclude_rules, run_at, code, source_url, enabled, updated_ms, namespace, author, update_url, meta_json FROM userscripts WHERE id < ? ORDER BY id DESC LIMIT ?"
+                } else {
+                    "SELECT id, name, version, description, match_rules, include_rules, exclude_rules, run_at, code, source_url, enabled, updated_ms, namespace, author, update_url, meta_json FROM userscripts ORDER BY id DESC"
+                }
+                val args = if (limit > 0) arrayOf(afterId.toString(), limit.toString()) else null
+                db.rawQuery(sql, args).use { c ->
                     while (c.moveToNext()) {
                         ids.add(c.getLong(0).toString())
                         names.add(c.getString(1))
@@ -522,6 +557,10 @@ class YueDataProvider : ContentProvider() {
                         sources.add(c.getString(9))
                         enableds.add(c.getInt(10).toString())
                         updateds.add(c.getLong(11).toString())
+                        namespaces.add(c.getString(12) ?: "")
+                        authors.add(c.getString(13) ?: "")
+                        updateUrls.add(c.getString(14) ?: "")
+                        metaJsons.add(c.getString(15) ?: "{}")
                     }
                 }
                 out.putStringArrayList("ids", ids)
@@ -536,6 +575,10 @@ class YueDataProvider : ContentProvider() {
                 out.putStringArrayList("source_urls", sources)
                 out.putStringArrayList("enableds", enableds)
                 out.putStringArrayList("updated_mss", updateds)
+                out.putStringArrayList("namespaces", namespaces)
+                out.putStringArrayList("authors", authors)
+                out.putStringArrayList("update_urls", updateUrls)
+                out.putStringArrayList("meta_jsons", metaJsons)
             }
             METHOD_SAVE_USERSCRIPT -> {
                 val id = extras?.getLong("id", 0L) ?: 0L
@@ -552,10 +595,14 @@ class YueDataProvider : ContentProvider() {
                     put("source_url", extras?.getString("source_url") ?: "")
                     put("enabled", if (extras?.getBoolean("enabled", true) != false) 1 else 0)
                     put("updated_ms", System.currentTimeMillis())
+                    put("namespace", extras?.getString("namespace") ?: "")
+                    put("author", extras?.getString("author") ?: "")
+                    put("update_url", extras?.getString("update_url") ?: "")
+                    put("meta_json", extras?.getString("meta_json") ?: "{}")
                 }
                 val newId = if (id > 0L) {
-                    db.update("userscripts", cv, "id = ?", arrayOf(id.toString()))
-                    id
+                    val rows = db.update("userscripts", cv, "id = ?", arrayOf(id.toString()))
+                    if (rows > 0) id else -1L
                 } else {
                     db.insert("userscripts", null, cv)
                 }
@@ -566,13 +613,13 @@ class YueDataProvider : ContentProvider() {
                 val id = extras?.getLong("id", 0L) ?: 0L
                 val enabled = if (extras?.getBoolean("enabled", true) == true) 1 else 0
                 val cv = ContentValues().apply { put("enabled", enabled) }
-                db.update("userscripts", cv, "id = ?", arrayOf(id.toString()))
-                out.putBoolean("ok", true)
+                val rows = db.update("userscripts", cv, "id = ?", arrayOf(id.toString()))
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_DELETE_USERSCRIPT -> {
                 val id = extras?.getLong("id", 0L) ?: 0L
-                db.delete("userscripts", "id = ?", arrayOf(id.toString()))
-                out.putBoolean("ok", true)
+                val rows = db.delete("userscripts", "id = ?", arrayOf(id.toString()))
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_LOAD_CREDENTIALS -> {
                 val hostFilter = (arg ?: "").lowercase()
@@ -619,8 +666,8 @@ class YueDataProvider : ContentProvider() {
             }
             METHOD_DELETE_CREDENTIAL -> {
                 val id = extras?.getLong("id", 0L) ?: 0L
-                db.delete("credentials", "id = ?", arrayOf(id.toString()))
-                out.putBoolean("ok", true)
+                val rows = db.delete("credentials", "id = ?", arrayOf(id.toString()))
+                out.putBoolean("ok", rows > 0)
             }
             METHOD_CLEAR_CREDENTIALS -> {
                 db.delete("credentials", null, null)
@@ -676,6 +723,7 @@ class YueDataProvider : ContentProvider() {
         const val METHOD_LOAD_DOWNLOADS = "load_downloads"
         const val METHOD_DELETE_DOWNLOAD = "delete_download"
         const val METHOD_LOAD_ALL_SITE_SETTINGS = "load_all_site_settings"
+        const val METHOD_DELETE_SITE_SETTING = "delete_site_setting"
         const val METHOD_LOAD_USERSCRIPTS = "load_userscripts"
         const val METHOD_SAVE_USERSCRIPT = "save_userscript"
         const val METHOD_TOGGLE_USERSCRIPT = "toggle_userscript"

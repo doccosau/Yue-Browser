@@ -79,12 +79,27 @@ object BankingAppDetector {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLinkUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            val probeBrowser = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+            val browserPkgs = context.packageManager
+                .queryIntentActivities(probeBrowser, PackageManager.MATCH_DEFAULT_ONLY)
+                .map { it.activityInfo.packageName }
+                .toHashSet()
             val resolved = context.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            if (resolved.isNotEmpty()) {
+            val nativeHandlers = resolved.filter {
+                val pkg = it.activityInfo.packageName
+                pkg != context.packageName && (pkg == bankApp.packageName || pkg !in browserPkgs)
+            }
+            if (nativeHandlers.isNotEmpty()) {
                 context.startActivity(intent)
                 return
             }
-            context.startActivity(intent)
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(bankApp.packageName)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launchIntent)
+            } else {
+                Toast.makeText(context, context.getString(R.string.bank_app_cannot_open, bankApp.appName), Toast.LENGTH_SHORT).show()
+            }
         } catch (_: Throwable) {
             try {
                 val launchIntent = context.packageManager.getLaunchIntentForPackage(bankApp.packageName)

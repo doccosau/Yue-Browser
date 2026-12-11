@@ -75,7 +75,7 @@ object YueDonatePage {
                 topMargin = YueTheme.dp(act, 14f)
             }
         }
-        val qrStatusTv = YueTheme.text(act, act.getString(R.string.donate_qr_generating), 12f, Color.GRAY).apply {
+        val qrStatusTv = YueTheme.text(act, act.getString(R.string.donate_qr_generating), 12f, 0xFF4B5563.toInt()).apply {
             gravity = Gravity.CENTER
         }
         val qrIv = ImageView(act).apply {
@@ -83,14 +83,36 @@ object YueDonatePage {
             contentDescription = act.getString(R.string.donate_qr_content_desc)
             visibility = View.GONE
             setOnClickListener {
-                copyToClipboard(act, VietQrGenerator.DEFAULT_ACCOUNT_NUMBER, act.getString(R.string.donate_copy_account_number))
-                if (installedBanks.isNotEmpty()) {
-                    BankingAppDetector.launchBankTransfer(
-                        context = act,
-                        bankApp = installedBanks.first(),
-                        memo = VietQrGenerator.DEFAULT_MEMO
-                    )
+                val zoomCard = LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
                 }
+                val bigBox = LinearLayout(act).apply {
+                    gravity = Gravity.CENTER
+                    background = YueTheme.rounded(Color.WHITE, 16f, act, palette.divider, 0.8f)
+                    setPadding(YueTheme.dp(act, 14f), YueTheme.dp(act, 14f), YueTheme.dp(act, 14f), YueTheme.dp(act, 14f))
+                }
+                val bigSize = (act.resources.displayMetrics.widthPixels * 0.65f).toInt().coerceAtMost(YueTheme.dp(act, 300f))
+                val bigIv = ImageView(act).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setImageDrawable(drawable)
+                }
+                bigBox.addView(bigIv, LinearLayout.LayoutParams(bigSize, bigSize))
+                zoomCard.addView(bigBox)
+                vn.tp.yue.ui.YueDialogs.showStyledDialog(
+                    ctx = act,
+                    palette = palette,
+                    title = "VietQR \u2022 ${VietQrGenerator.TPBANK_NAME}",
+                    subtitle = "${VietQrGenerator.DEFAULT_ACCOUNT_NUMBER} \u2022 ${VietQrGenerator.DEFAULT_ACCOUNT_NAME}",
+                    iconPath = YueIcons.QR,
+                    body = zoomCard,
+                    actions = listOf(
+                        vn.tp.yue.ui.YueDialogs.DialogAction(act.getString(R.string.donate_copy_account_number), vn.tp.yue.ui.YueDialogs.ActionRole.SECONDARY) {
+                            copyToClipboard(act, VietQrGenerator.DEFAULT_ACCOUNT_NUMBER, act.getString(R.string.donate_copy_account_number))
+                        },
+                        vn.tp.yue.ui.YueDialogs.DialogAction(act.getString(R.string.close), vn.tp.yue.ui.YueDialogs.ActionRole.PRIMARY)
+                    )
+                )
             }
         }
         qrFrame.addView(qrStatusTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -108,10 +130,14 @@ object YueDonatePage {
                     )
                 }.getOrNull()
             }
-            if (!act.isFinishing && !act.isDestroyed && bmp != null) {
-                qrStatusTv.visibility = View.GONE
-                qrIv.visibility = View.VISIBLE
-                qrIv.setImageBitmap(bmp)
+            if (!act.isFinishing && !act.isDestroyed) {
+                if (bmp != null) {
+                    qrStatusTv.visibility = View.GONE
+                    qrIv.visibility = View.VISIBLE
+                    qrIv.setImageBitmap(bmp)
+                } else {
+                    qrStatusTv.text = act.getString(R.string.export_failed)
+                }
             }
         }
 
@@ -336,7 +362,7 @@ object YueDonatePage {
                 scaleType = ImageView.ScaleType.CENTER
                 setImageDrawable(YueIcons.stroke(act, YueIcons.COPY, fgTint, 16.5f))
                 background = YueTheme.ripple(act, Color.TRANSPARENT, 16f, palette.isDark)
-                contentDescription = act.getString(R.string.copy_link)
+                contentDescription = label
                 setOnClickListener { onCopy() }
             }, LinearLayout.LayoutParams(YueTheme.dp(act, 34f), YueTheme.dp(act, 34f)))
 

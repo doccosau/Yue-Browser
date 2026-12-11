@@ -8,6 +8,7 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.FileNotFoundException
 
@@ -28,7 +29,9 @@ class YueDownloadsFileProvider : ContentProvider() {
             2 -> if (segs[0] == "ota" || segs[0] == "downloads") segs[0] to segs[1] else return null
             else -> return null
         }
-        if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\') || fileName.contains("..")) return null
+        if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\') ||
+            fileName == ".." || fileName.contains("../") || fileName.contains("..\\")
+        ) return null
         val baseDir = File(ctx.filesDir, subDir).canonicalFile
         val target = File(baseDir, fileName).canonicalFile
         if (!target.path.startsWith(baseDir.path + File.separator)) return null
@@ -76,7 +79,11 @@ class YueDownloadsFileProvider : ContentProvider() {
             lower.endsWith(".png") -> "image/png"
             lower.endsWith(".webp") -> "image/webp"
             lower.endsWith(".apk") -> "application/vnd.android.package-archive"
-            else -> "application/octet-stream"
+            else -> {
+                val ext = lower.substringAfterLast('.', "")
+                if (ext.isNotEmpty()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                else "application/octet-stream"
+            }
         }
     }
 

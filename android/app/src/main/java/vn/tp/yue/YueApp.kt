@@ -67,7 +67,7 @@ class YueApp : Application(), Application.ActivityLifecycleCallbacks {
             }
         } else {
             mainStartedCount = (mainStartedCount - 1).coerceAtLeast(0)
-            if (!isAnyProcessForeground()) {
+            if (!isAnyProcessForeground(applicationContext)) {
                 scheduleBgStop(applicationContext, if (activity.isChangingConfigurations) 1500L else 750L)
             }
         }
@@ -100,18 +100,37 @@ class YueApp : Application(), Application.ActivityLifecycleCallbacks {
         var onBackgroundSettled: ((Context) -> Unit)? = null
 
         private val mainHandler = Handler(Looper.getMainLooper())
+        @Volatile
         private var pendingStopRunnable: Runnable? = null
 
-        fun isAnyProcessForeground(): Boolean = mainStartedCount > 0 || remoteIncognitoForeground
+        fun isAnyProcessForeground(ctx: Context? = null): Boolean {
+            if (mainStartedCount > 0) return true
+            if (remoteIncognitoForeground && ctx != null && !isIncognitoProcess && !isRemoteIncognitoAlive(ctx)) {
+                remoteIncognitoForeground = false
+            }
+            return remoteIncognitoForeground
+        }
+
+        private fun isRemoteIncognitoAlive(ctx: Context): Boolean {
+            return try {
+                val am = ctx.getSystemService(ACTIVITY_SERVICE) as? ActivityManager ?: return false
+                val targetName = "${ctx.packageName}:incognito"
+                am.runningAppProcesses?.any { it.processName == targetName } == true
+            } catch (_: RuntimeException) {
+                true
+            }
+        }
 
         fun onIncognitoForegroundChanged(ctx: Context?, foreground: Boolean) {
-            remoteIncognitoForeground = foreground
             val appCtx = ctx?.applicationContext ?: return
-            if (foreground) {
-                cancelBgStop()
-                onForegroundEntered?.invoke(appCtx)
-            } else if (!isAnyProcessForeground()) {
-                scheduleBgStop(appCtx, 750L)
+            mainHandler.post {
+                remoteIncognitoForeground = foreground
+                if (foreground) {
+                    cancelBgStop()
+                    onForegroundEntered?.invoke(appCtx)
+                } else if (!isAnyProcessForeground(appCtx)) {
+                    scheduleBgStop(appCtx, 750L)
+                }
             }
         }
 
@@ -123,7 +142,8 @@ class YueApp : Application(), Application.ActivityLifecycleCallbacks {
         private fun scheduleBgStop(appCtx: Context, delayMs: Long) {
             cancelBgStop()
             val r = Runnable {
-                if (!isAnyProcessForeground()) {
+                pendingStopRunnable = null
+                if (!isAnyProcessForeground(appCtx)) {
                     onBackgroundSettled?.invoke(appCtx)
                 }
             }

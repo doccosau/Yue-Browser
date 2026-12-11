@@ -24,6 +24,9 @@ class MediaSnifferRegistry {
 
     private val byTab = ConcurrentHashMap<Int, LinkedHashMap<String, MediaItem>>()
 
+    @Volatile
+    var onChangedListener: ((Int) -> Unit)? = null
+
     fun record(
         tabId: Int,
         pageUrl: String,
@@ -51,8 +54,9 @@ class MediaSnifferRegistry {
                 val oldestKey = map.entries.firstOrNull()?.key ?: break
                 map.remove(oldestKey)
             }
-            return true
         }
+        onChangedListener?.invoke(tabId)
+        return true
     }
 
     fun listForTab(tabId: Int, categoryFilter: Int = 0): List<MediaItem> {
@@ -71,6 +75,7 @@ class MediaSnifferRegistry {
 
     fun clearTab(tabId: Int) {
         byTab.remove(tabId)
+        onChangedListener?.invoke(tabId)
     }
 
     companion object {

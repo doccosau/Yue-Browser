@@ -74,23 +74,51 @@ fn parse_ipv6_udp(pkt: &[u8]) -> Option<ParsedDnsQuery> {
     if payload_len < 20 || 40 + payload_len > pkt.len() {
         return None;
     }
-    if pkt[6] != 17 {
-        return None; // Next Header == UDP
+    let mut next_hdr = pkt[6];
+    let mut offset = 40usize;
+    let end_limit = 40 + payload_len;
+    // Skip standard IPv6 extension headers (Hop-by-Hop=0, Routing=43, Fragment=44, DestOpts=60)
+    for _ in 0..4 {
+        match next_hdr {
+            17 => break,
+            0 | 43 | 60 => {
+                if offset + 2 > end_limit {
+                    return None;
+                }
+                next_hdr = pkt[offset];
+                let ext_len = (pkt[offset + 1] as usize + 1) * 8;
+                offset += ext_len;
+                if offset > end_limit {
+                    return None;
+                }
+            }
+            44 => {
+                if offset + 8 > end_limit {
+                    return None;
+                }
+                next_hdr = pkt[offset];
+                offset += 8;
+            }
+            _ => return None,
+        }
+    }
+    if next_hdr != 17 || offset + 8 > end_limit {
+        return None;
     }
     let mut src_bytes = [0u8; 16];
     let mut dst_bytes = [0u8; 16];
     src_bytes.copy_from_slice(&pkt[8..24]);
     dst_bytes.copy_from_slice(&pkt[24..40]);
-    let src_port = u16::from_be_bytes([pkt[40], pkt[41]]);
-    let dst_port = u16::from_be_bytes([pkt[42], pkt[43]]);
+    let src_port = u16::from_be_bytes([pkt[offset], pkt[offset + 1]]);
+    let dst_port = u16::from_be_bytes([pkt[offset + 2], pkt[offset + 3]]);
     if dst_port != 53 {
         return None;
     }
-    let udp_len = u16::from_be_bytes([pkt[44], pkt[45]]) as usize;
-    if udp_len < 20 || 40 + udp_len > 40 + payload_len {
+    let udp_len = u16::from_be_bytes([pkt[offset + 4], pkt[offset + 5]]) as usize;
+    if udp_len < 20 || offset + udp_len > end_limit {
         return None;
     }
-    let payload = pkt[48..40 + udp_len].to_vec();
+    let payload = pkt[offset + 8..offset + udp_len].to_vec();
     Some(ParsedDnsQuery {
         is_ipv6: true,
         src_ip: IpAddr::V6(Ipv6Addr::from(src_bytes)),
@@ -347,7 +375,7 @@ pub fn build_servfail_reply(dns_query: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Extract canonical cache key (lowercase QNAME + QTYPE + QCLASS) for single-question DNS queries.
+/// Extract canonical cache key (lowercase QNAME + QTYPE + QCLASS + RD/EDNS flags) for single-question DNS queries.
 pub fn extract_cache_key(dns_query: &[u8]) -> Option<Vec<u8>> {
     if dns_query.len() < 17 {
         return None;
@@ -377,7 +405,35 @@ pub fn extract_cache_key(dns_query: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     key.extend_from_slice(&dns_query[pos..pos + 4]); // QTYPE + QCLASS
+    key.push(dns_query[2] & 0x01); // RD flag
+    key.push(if u16::from_be_bytes([dns_query[10], dns_query[11]]) > 0 { 1 } else { 0 }); // EDNS/OPT present
     Some(key)
+}
+
+/// Extract lowercase domain QNAME (e.g. `router.local`) so LAN/mDNS suffixes can be handled cleanly.
+pub fn extract_qname_lower(dns_query: &[u8]) -> Option<String> {
+    if dns_query.len() < 17 {
+        return None;
+    }
+    let mut pos = 12usize;
+    let mut labels = Vec::new();
+    while pos < dns_query.len() {
+        let len = dns_query[pos] as usize;
+        pos += 1;
+        if len == 0 {
+            break;
+        }
+        if len > 63 || pos + len > dns_query.len() {
+            return None;
+        }
+        if let Ok(s) = std::str::from_utf8(&dns_query[pos..pos + len]) {
+            labels.push(s.to_ascii_lowercase());
+        } else {
+            return None;
+        }
+        pos += len;
+    }
+    if labels.is_empty() { None } else { Some(labels.join(".")) }
 }
 
 /// Rewrite DNS Transaction ID on a cloned cached response.
@@ -526,5 +582,37 @@ mod tests {
         assert_eq!(u16::from_be_bytes([rst6[40], rst6[41]]), 853);
         assert_eq!(u32::from_be_bytes([rst6[48], rst6[49], rst6[50], rst6[51]]), 2001);
         assert_eq!(rst6[53], 0x14);
+    }
+
+    #[test]
+    fn parses_ipv6_hop_by_hop_extension_header_dns() {
+        let dns = vec![
+            0xab, 0xcd, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            7, b'e', b'x', b'a', b'm', b'p', b'l', b'e', 3, b'o', b'r', b'g', 0,
+            0x00, 0x01, 0x00, 0x01,
+        ];
+        let udp_len = (8 + dns.len()) as u16;
+        let payload_len = 8u16 + udp_len; // 8-byte Hop-by-Hop + UDP + DNS
+        let mut pkt = vec![0u8; 40 + payload_len as usize];
+        pkt[0] = 0x60;
+        pkt[4..6].copy_from_slice(&payload_len.to_be_bytes());
+        pkt[6] = 0; // Hop-by-Hop Options
+        pkt[7] = 64;
+        pkt[8..24].copy_from_slice(&"fd00:7975:65::1".parse::<Ipv6Addr>().unwrap().octets());
+        pkt[24..40].copy_from_slice(&"fd00:7975:65::2".parse::<Ipv6Addr>().unwrap().octets());
+        // Hop-by-Hop extension header: next_hdr=17 (UDP), hdr_ext_len=0 -> 8 bytes total
+        pkt[40] = 17;
+        pkt[41] = 0;
+        // UDP header at offset 48
+        pkt[48..50].copy_from_slice(&55555u16.to_be_bytes());
+        pkt[50..52].copy_from_slice(&53u16.to_be_bytes());
+        pkt[52..54].copy_from_slice(&udp_len.to_be_bytes());
+        pkt[56..].copy_from_slice(&dns);
+
+        let parsed = parse_tun_dns_query(&pkt).expect("must skip IPv6 Hop-by-Hop extension header");
+        assert!(parsed.is_ipv6);
+        assert_eq!(parsed.src_port, 55555);
+        assert_eq!(parsed.dst_port, 53);
+        assert_eq!(parsed.payload, dns);
     }
 }

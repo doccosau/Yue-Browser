@@ -32,6 +32,7 @@ class YueBookmarksActivity : Activity() {
 
     private lateinit var palette: YueTheme.Palette
     private lateinit var listCol: LinearLayout
+    private var isIncognito: Boolean = false
     private var allBookmarks: List<YuePrefsClient.BookmarkEntry> = emptyList()
     private var currentQuery: String = ""
 
@@ -41,8 +42,8 @@ class YueBookmarksActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val incognito = intent.getBooleanExtra(EXTRA_INCOGNITO, false)
-        palette = YueTheme.resolve(this, incognito)
+        isIncognito = intent.getBooleanExtra(EXTRA_INCOGNITO, false)
+        palette = YueTheme.resolve(this, isIncognito)
         YueTheme.applySystemBars(this, palette)
         val canvasBg = YueTheme.settingsCanvas(palette)
 
@@ -52,86 +53,23 @@ class YueBookmarksActivity : Activity() {
         }
         WindowInsetsControllerCompat.applySystemInsets(root, applyTop = true, applyBottom = true)
 
-        // Top Bar
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(canvasBg)
-            setPadding(
-                YueTheme.dp(this@YueBookmarksActivity, 8f),
-                YueTheme.dp(this@YueBookmarksActivity, 10f),
-                YueTheme.dp(this@YueBookmarksActivity, 10f),
-                YueTheme.dp(this@YueBookmarksActivity, 8f)
-            )
-        }
-        topBar.addView(ImageView(this).apply {
+        val addBtn = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(this@YueBookmarksActivity, YueIcons.BACK, palette.textPrimary, 20f))
-            background = YueTheme.ripple(this@YueBookmarksActivity, Color.TRANSPARENT, 22f, palette.isDark)
-            contentDescription = getString(R.string.back)
+            setImageDrawable(YueIcons.stroke(this@YueBookmarksActivity, YueIcons.PLUS, palette.accent, 21f))
+            background = YueTheme.ripple(this@YueBookmarksActivity, palette.accentSoft, 22f, palette.isDark)
+            contentDescription = getString(R.string.bookmarks_add)
             layoutParams = LinearLayout.LayoutParams(
                 YueTheme.dp(this@YueBookmarksActivity, 44f),
                 YueTheme.dp(this@YueBookmarksActivity, 44f)
             )
-            setOnClickListener { finish() }
-        })
-        topBar.addView(YueTheme.text(this, getString(R.string.bookmarks), 20f, palette.textPrimary, medium = true).apply {
-            setPadding(YueTheme.dp(this@YueBookmarksActivity, 6f), 0, 0, 0)
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        topBar.addView(ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(this@YueBookmarksActivity, YueIcons.PLUS, palette.accent, 21f))
-            background = YueTheme.ripple(this@YueBookmarksActivity, palette.accentSoft, 20f, palette.isDark)
-            contentDescription = getString(R.string.bookmarks_add)
-            layoutParams = LinearLayout.LayoutParams(
-                YueTheme.dp(this@YueBookmarksActivity, 40f),
-                YueTheme.dp(this@YueBookmarksActivity, 40f)
-            )
             setOnClickListener { showAddOrEditDialog(null) }
-        })
-        root.addView(topBar)
-
-        // Elevated MagicOS 11 Search Capsule
-        val searchBox = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = YueTheme.rounded(YueTheme.settingsCard(palette), 22f, this@YueBookmarksActivity, palette.divider, 0.7f)
-            setPadding(
-                YueTheme.dp(this@YueBookmarksActivity, 14f),
-                0,
-                YueTheme.dp(this@YueBookmarksActivity, 12f),
-                0
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                YueTheme.dp(this@YueBookmarksActivity, 44f)
-            ).apply {
-                marginStart = YueTheme.dp(this@YueBookmarksActivity, 16f)
-                marginEnd = YueTheme.dp(this@YueBookmarksActivity, 16f)
-                bottomMargin = YueTheme.dp(this@YueBookmarksActivity, 10f)
-            }
         }
-        searchBox.addView(ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setImageDrawable(YueIcons.stroke(this@YueBookmarksActivity, YueIcons.SEARCH, palette.textSecondary, 17f))
-        }, LinearLayout.LayoutParams(YueTheme.dp(this, 22f), YueTheme.dp(this, 22f)))
-        searchBox.addView(EditText(this).apply {
-            hint = getString(R.string.bookmarks_search_hint)
-            setTextColor(palette.textPrimary)
-            setHintTextColor(palette.textSecondary)
-            background = null
-            textSize = 14f
-            isSingleLine = true
-            setPadding(YueTheme.dp(this@YueBookmarksActivity, 10f), 0, 0, 0)
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    currentQuery = s?.toString()?.trim() ?: ""
-                    renderList()
-                }
-            })
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(YueTheme.buildPageHeader(this, palette, getString(R.string.bookmarks), { finish() }, listOf(addBtn)))
+
+        val (searchBox, _) = YueTheme.buildSearchBar(this, palette, getString(R.string.bookmarks_search_hint)) { q ->
+            currentQuery = q.trim()
+            renderList()
+        }
         root.addView(searchBox)
 
         listCol = LinearLayout(this).apply {
@@ -139,13 +77,27 @@ class YueBookmarksActivity : Activity() {
             val hPad = YueTheme.dp(this@YueBookmarksActivity, 16f)
             setPadding(hPad, YueTheme.dp(this@YueBookmarksActivity, 2f), hPad, YueTheme.dp(this@YueBookmarksActivity, 24f))
         }
-        root.addView(ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(listCol)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(YueTheme.createScrollView(this, listCol), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(root)
         reloadData()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val live = YueTheme.resolve(this, isIncognito)
+        if (live != palette) {
+            recreate()
+            return
+        }
+        YueTheme.applySystemBars(this, palette)
+        if (::listCol.isInitialized) reloadData()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val live = YueTheme.resolve(this, isIncognito, newConfig.uiMode)
+        if (live != palette) recreate()
     }
 
     private fun reloadData() {
@@ -249,10 +201,11 @@ class YueBookmarksActivity : Activity() {
 
             addView(ImageView(this@YueBookmarksActivity).apply {
                 scaleType = ImageView.ScaleType.CENTER
+                contentDescription = getString(R.string.menu_expand_more)
                 setImageDrawable(YueIcons.stroke(this@YueBookmarksActivity, YueIcons.MORE_VERT, palette.textSecondary, 18f))
-                background = YueTheme.ripple(this@YueBookmarksActivity, Color.TRANSPARENT, 18f, palette.isDark)
+                background = YueTheme.ripple(this@YueBookmarksActivity, Color.TRANSPARENT, 22f, palette.isDark)
                 setOnClickListener { showItemMenu(bm) }
-            }, LinearLayout.LayoutParams(YueTheme.dp(this@YueBookmarksActivity, 38f), YueTheme.dp(this@YueBookmarksActivity, 38f)))
+            }, LinearLayout.LayoutParams(YueTheme.dp(this@YueBookmarksActivity, 44f), YueTheme.dp(this@YueBookmarksActivity, 44f)))
 
             setOnClickListener { deliverOpen(bm.url, newTab = false) }
             setOnLongClickListener {
@@ -302,9 +255,11 @@ class YueBookmarksActivity : Activity() {
             palette = palette
         ) { rawTitle, rawUrl ->
             val t = rawTitle.trim()
-            val u = rawUrl.trim()
+            val rawU = rawUrl.trim()
+            val u = if (rawU.equals("https://", ignoreCase = true) || rawU.equals("http://", ignoreCase = true)) "" else rawU
             if (u.isNotEmpty()) {
-                YuePrefsClient.saveBookmark(this, existing?.url ?: "", u, t.ifEmpty { u })
+                val normalized = if (u.contains("://")) u else "https://$u"
+                YuePrefsClient.saveBookmark(this, existing?.url ?: "", normalized, t.ifEmpty { normalized })
                 reloadData()
             }
         }

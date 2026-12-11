@@ -90,6 +90,8 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
                 downloaded_bytes INTEGER NOT NULL DEFAULT 0,
                 status INTEGER NOT NULL DEFAULT 0,
                 is_hls INTEGER NOT NULL DEFAULT 0,
+                referer_url TEXT NOT NULL DEFAULT '',
+                part_path TEXT NOT NULL DEFAULT '',
                 created_ms INTEGER NOT NULL
             )
             """.trimIndent()
@@ -127,7 +129,11 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
                 code TEXT NOT NULL,
                 source_url TEXT NOT NULL DEFAULT '',
                 enabled INTEGER NOT NULL DEFAULT 1,
-                updated_ms INTEGER NOT NULL DEFAULT 0
+                updated_ms INTEGER NOT NULL DEFAULT 0,
+                namespace TEXT NOT NULL DEFAULT '',
+                author TEXT NOT NULL DEFAULT '',
+                update_url TEXT NOT NULL DEFAULT '',
+                meta_json TEXT NOT NULL DEFAULT '{}'
             )
             """.trimIndent()
         )
@@ -177,6 +183,31 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
             }
             createV3Tables(db)
         }
+        if (oldVersion < 4) {
+            val v4Cols = arrayOf(
+                "ALTER TABLE downloads ADD COLUMN referer_url TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE downloads ADD COLUMN part_path TEXT NOT NULL DEFAULT ''"
+            )
+            for (sql in v4Cols) {
+                runCatching { db.execSQL(sql) }
+            }
+        }
+        if (oldVersion < 5) {
+            val v5Cols = arrayOf(
+                "ALTER TABLE userscripts ADD COLUMN namespace TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE userscripts ADD COLUMN author TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE userscripts ADD COLUMN update_url TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE userscripts ADD COLUMN meta_json TEXT NOT NULL DEFAULT '{}'"
+            )
+            for (sql in v5Cols) {
+                runCatching { db.execSQL(sql) }
+            }
+        }
+        if (oldVersion < 6) {
+            runCatching {
+                db.execSQL("UPDATE adblock_subscriptions SET name = 'AdGuard Mobile Ads' WHERE name = 'AdGuard Mobile Ads (Via)'")
+            }
+        }
     }
 
     private fun seedDefaultShortcuts(db: SQLiteDatabase) {
@@ -211,7 +242,7 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
             Sub("uBlock Unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", 1),
             Sub("ABPVN (Vietnam Ads)", "https://easylist-downloads.adblockplus.org/abpvn.txt", 1),
             Sub("Peter Lowe AdServers", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext", 1),
-            Sub("AdGuard Mobile Ads (Via)", "https://filters.adtidy.org/extension/ublock/filters/11.txt", 1),
+            Sub("AdGuard Mobile Ads", "https://filters.adtidy.org/extension/ublock/filters/11.txt", 1),
             Sub("Cookie Notices (EasyList)", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", 1),
             Sub("EasyList (Global Ads)", "https://easylist.to/easylist/easylist.txt", 0),
             Sub("EasyPrivacy (Trackers)", "https://easylist.to/easylist/easyprivacy.txt", 0),
@@ -233,6 +264,6 @@ class YueDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, D
 
     companion object {
         private const val DB_NAME = "yue_browser.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 6
     }
 }

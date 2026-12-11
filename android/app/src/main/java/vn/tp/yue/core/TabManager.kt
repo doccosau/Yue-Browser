@@ -31,7 +31,15 @@ class TabManager(
         var lastVideoPlayingMs: Long = 0L,
         var lastUsedSeq: Long = 0L,
         var thumbnail: Bitmap? = null,
-        var themeColor: Int? = null
+        var themeColor: Int? = null,
+        var savedStateBundle: android.os.Bundle? = null,
+        var translateActive: Boolean = false,
+        var translateShowOriginal: Boolean = false,
+        var translateFailed: Boolean = false,
+        var findActive: Boolean = false,
+        var findQuery: String = "",
+        var loadErrorDesc: String? = null,
+        var pendingFoldBackParentId: Int = -1
     ) {
         val isNtp: Boolean get() = url.equals("yue://newtab", ignoreCase = true) || url.isBlank()
         fun isMediaProtected(): Boolean = isMediaPlaying || (System.currentTimeMillis() - lastMediaPlayingMs) < 5_000L
@@ -115,8 +123,27 @@ class TabManager(
         activeIndex = 0
     }
 
-    fun destroyTabWebView(tab: BrowserTab, onWebViewDestroy: (BrowserTab) -> Unit) {
+    fun destroyTabWebView(tab: BrowserTab, onWebViewDestroy: (BrowserTab) -> Unit) =
+        destroyTabWebView(tab, false, onWebViewDestroy)
+
+    fun destroyTabWebView(
+        tab: BrowserTab,
+        saveState: Boolean,
+        onWebViewDestroy: (BrowserTab) -> Unit
+    ) {
         val wv = tab.webView ?: return
+        if (saveState && !tab.isNtp) {
+            try {
+                val bundle = android.os.Bundle()
+                wv.saveState(bundle)
+                if (!bundle.isEmpty) {
+                    tab.savedStateBundle = bundle
+                }
+            } catch (_: Exception) {
+            }
+        } else {
+            tab.savedStateBundle = null
+        }
         onWebViewDestroy(tab)
         tab.webView = null
         (wv.parent as? ViewGroup)?.removeView(wv)
@@ -138,7 +165,7 @@ class TabManager(
                 }
                 .minByOrNull { it.lastUsedSeq }
                 ?: return
-            destroyTabWebView(victim, onWebViewDestroy)
+            destroyTabWebView(victim, true, onWebViewDestroy)
         }
     }
 

@@ -122,11 +122,15 @@
             pruneAds(parsed, 0);
             var headers = new Headers(resp.headers);
             headers.delete('content-length');
-            return new Response(JSON.stringify(parsed), {
+            var wrapped = new Response(JSON.stringify(parsed), {
               status: resp.status,
               statusText: resp.statusText,
               headers: headers
             });
+            try {
+              if (resp.url) Object.defineProperty(wrapped, 'url', { value: resp.url });
+            } catch (_) {}
+            return wrapped;
           }).catch(function () { return resp; });
         } catch (_) {
           return resp;
@@ -171,6 +175,7 @@
   }
 
   var prevMuted = null;
+  var adPollTimer = null;
   function skipActiveAdIfAny() {
     if (!isEnabled()) return;
     dismissEnforcementPopups();
@@ -198,9 +203,34 @@
     }
   }
 
+  var videoWatchObs = null;
+
+  function syncAdPollTimer() {
+    var hasVid = !!document.querySelector('video');
+    if (isEnabled() && hasVid) {
+      if (!adPollTimer) adPollTimer = setInterval(skipActiveAdIfAny, 300);
+      if (videoWatchObs) {
+        try { videoWatchObs.disconnect(); } catch (_) {}
+        videoWatchObs = null;
+      }
+    } else {
+      if (adPollTimer) {
+        clearInterval(adPollTimer);
+        adPollTimer = null;
+      }
+      if (isEnabled() && !videoWatchObs && window.MutationObserver && document.documentElement) {
+        videoWatchObs = new MutationObserver(function () {
+          if (document.querySelector('video')) syncAdPollTimer();
+        });
+        try { videoWatchObs.observe(document.documentElement, { childList: true, subtree: true }); } catch (_) {}
+      }
+    }
+  }
+
   window.__yueSetYtShields = function (enabled) {
     window.__yueShieldsDisabled = !enabled;
     ensureCss();
+    syncAdPollTimer();
   };
 
   if (document.documentElement) {
@@ -208,5 +238,5 @@
   } else {
     document.addEventListener('DOMContentLoaded', ensureCss, { once: true });
   }
-  setInterval(skipActiveAdIfAny, 300);
+  syncAdPollTimer();
 })();

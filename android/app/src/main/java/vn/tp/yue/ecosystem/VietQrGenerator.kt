@@ -3,6 +3,7 @@ package vn.tp.yue.ecosystem
 import android.graphics.Bitmap
 import android.graphics.Color
 import vn.tp.yue.qr.QrMatrixEncoder
+import java.util.Locale
 
 /**
  * Offline EMVCo / NAPAS 247 VietQR payload builder & bitmap renderer.
@@ -26,19 +27,21 @@ object VietQrGenerator {
         val tag01 = "010212"
 
         val aid = "0010A000000727"
-        val binSub = String.format("0006%s01%02d%s", bankBin, accountNumber.length, accountNumber)
-        val subTag01 = String.format("01%02d%s", binSub.length, binSub)
+        val acctBytes = accountNumber.toByteArray(Charsets.UTF_8).size
+        val binSub = String.format(Locale.US, "0006%s01%02d%s", bankBin, acctBytes, accountNumber)
+        val subTag01 = String.format(Locale.US, "01%02d%s", binSub.toByteArray(Charsets.UTF_8).size, binSub)
         val subTag02 = "0208QRIBFTTA"
 
         val tag38Val = aid + subTag01 + subTag02
-        val tag38 = String.format("38%02d%s", tag38Val.length, tag38Val)
+        val tag38 = String.format(Locale.US, "38%02d%s", tag38Val.toByteArray(Charsets.UTF_8).size, tag38Val)
 
         val tag53 = "5303704"
         val tag58 = "5802VN"
 
         val cleanMemo = memo.take(25)
-        val subTag62 = String.format("08%02d%s", cleanMemo.length, cleanMemo)
-        val tag62 = String.format("62%02d%s", subTag62.length, subTag62)
+        val memoBytes = cleanMemo.toByteArray(Charsets.UTF_8).size
+        val subTag62 = String.format(Locale.US, "08%02d%s", memoBytes, cleanMemo)
+        val tag62 = String.format(Locale.US, "62%02d%s", subTag62.toByteArray(Charsets.UTF_8).size, subTag62)
 
         val payloadWithoutCrc = tag00 + tag01 + tag38 + tag53 + tag58 + tag62 + "6304"
         val crc = calculateCrc16Ccitt(payloadWithoutCrc)
@@ -58,7 +61,7 @@ object VietQrGenerator {
                 }
             }
         }
-        return String.format("%04X", crc)
+        return String.format(Locale.US, "%04X", crc)
     }
 
     fun generateVietQrBitmap(
