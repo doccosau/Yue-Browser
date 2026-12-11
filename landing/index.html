@@ -12,13 +12,103 @@
       }
     } catch (e) {}
   </script>
-  <title>Yue Browser — Lướt web nhẹ nhàng, không quảng cáo làm phiền</title>
-  <meta name="description" content="Trình duyệt Android siêu nhẹ chỉ 5.8 MB. Chặn quảng cáo & pop-up ngay từ gốc, bảo vệ riêng tư, hỗ trợ cả điện thoại, máy tính bảng và máy gập.">
+  <title>Yue Browser — Trình duyệt Android siêu nhẹ, chặn quảng cáo từ gốc</title>
+  <meta name="description" content="Trình duyệt Android siêu nhẹ chỉ 5.8 MB. Chặn quảng cáo & pop-up ngay từ gốc, không theo dõi người dùng, hỗ trợ cả điện thoại, máy tính bảng và máy gập.">
+  <meta name="keywords" content="Yue Browser, Yue Nguyệt Sắc, trình duyệt Android nhẹ, trình duyệt chặn quảng cáo, trình duyệt không theo dõi, adblock browser android, lightweight android browser">
+  <meta name="author" content="Tịch Phong (doccosau)">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <link rel="canonical" href="https://doccosau.github.io/Yue-Browser/">
   <meta name="theme-color" content="#2D6A70">
+
+  <!-- Open Graph / Facebook / Zalo -->
   <meta property="og:type" content="website">
+  <meta property="og:url" content="https://doccosau.github.io/Yue-Browser/">
+  <meta property="og:site_name" content="Yue Browser">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:locale:alternate" content="en_US">
   <meta property="og:title" content="Yue Browser — Lướt web nhẹ nhàng, không quảng cáo làm phiền">
   <meta property="og:description" content="Trình duyệt Android siêu nhẹ chỉ 5.8 MB. Chặn quảng cáo từ gốc, tôn trọng quyền riêng tư, thiết kế Cổ Phong tinh tế.">
-  <meta property="og:image" content="https://doccosau.github.io/Yue-Browser/assets/screen-desktop.webp">
+  <meta property="og:image" content="https://doccosau.github.io/Yue-Browser/assets/screen-ntp.webp">
+  <meta property="og:image:alt" content="Giao diện trang chủ Yue Browser trên Android">
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Yue Browser — Lướt web nhẹ nhàng, không quảng cáo làm phiền">
+  <meta name="twitter:description" content="Trình duyệt Android siêu nhẹ chỉ 5.8 MB. Chặn quảng cáo & pop-up từ gốc, mã nguồn mở, không theo dõi.">
+  <meta name="twitter:image" content="https://doccosau.github.io/Yue-Browser/assets/screen-ntp.webp">
+
+  <!-- Structured Data (SoftwareApplication + FAQPage) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Yue Browser (Nguyệt Sắc)",
+        "operatingSystem": "Android 8.0+",
+        "applicationCategory": "BrowserApplication",
+        "softwareVersion": "1.0.5",
+        "fileSize": "5.84MB",
+        "url": "https://doccosau.github.io/Yue-Browser/",
+        "downloadUrl": "https://github.com/doccosau/Yue-Browser/releases/latest",
+        "screenshot": [
+          "https://doccosau.github.io/Yue-Browser/assets/screen-ntp.webp",
+          "https://doccosau.github.io/Yue-Browser/assets/screen-tabs.webp",
+          "https://doccosau.github.io/Yue-Browser/assets/screen-menu.webp",
+          "https://doccosau.github.io/Yue-Browser/assets/screen-settings.webp"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Tịch Phong",
+          "url": "https://github.com/doccosau"
+        },
+        "description": "Trình duyệt Android siêu nhẹ chỉ 5.8 MB, tích hợp khiên chặn quảng cáo, DNS bảo mật, nghe nhạc nền & PiP, tối ưu cho điện thoại, máy tính bảng và máy gập."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Cài file APK từ ngoài CH Play có an toàn không?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Hoàn toàn an toàn. Yue Browser là phần mềm mã nguồn mở công khai trên GitHub, không chứa mã độc hay quảng cáo ẩn. Bạn có thể đối chiếu mã SHA-256 ở mục tải xuống."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Có chặn được quảng cáo trên trang đọc truyện, xem phim không?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Có. Khiên chặn quảng cáo được bật sẵn ngay từ khi cài đặt, giúp loại bỏ hầu hết banner nhấp nháy và pop-up nhảy tab trên các trang đọc truyện, báo mạng."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Tôi dùng máy tính bảng hoặc điện thoại màn hình gập thì sao?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yue tự động nhận diện kích thước màn hình: khi mở rộng sẽ hiện thanh tab ngang ở trên đỉnh và hiển thị trang web dạng máy tính để bạn làm việc thoải mái."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Khi có phiên bản mới có tự cập nhật được không?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Có. Ứng dụng sẽ tự kiểm tra phiên bản mới từ GitHub Releases và hiển thị thông báo cập nhật gọn gàng ngay trong app để bạn nâng cấp chỉ bằng một chạm."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1315,17 +1405,17 @@
       <div class="stage-wrap">
         <div class="stage-grid">
           <button type="button" class="device-frame device-frame--left" data-lightbox="assets/screen-tabs.webp" data-caption="Thẻ Tab 2 cột họa tiết trăng Yue">
-            <img src="assets/screen-tabs.webp" alt="Trình chuyển Tab 2 cột của Yue Browser" loading="eager">
+            <img src="assets/screen-tabs.webp" width="720" height="1568" alt="Trình chuyển Tab 2 cột của Yue Browser" loading="eager">
             <span class="device-caption"><span data-i18n="cap_tabs">Thẻ Tab 2 cột</span><span>+</span></span>
           </button>
 
           <button type="button" class="device-frame device-frame--center" data-lightbox="assets/screen-ntp.webp" data-caption="Màn hình Trang chủ gọn gàng">
-            <img src="assets/screen-ntp.webp" alt="Màn hình trang chủ Yue Browser gọn gàng" loading="eager">
+            <img src="assets/screen-ntp.webp" width="720" height="1568" fetchpriority="high" alt="Màn hình trang chủ Yue Browser gọn gàng" loading="eager">
             <span class="device-caption"><span data-i18n="cap_ntp">Trang chủ tối giản</span><span>+</span></span>
           </button>
 
           <button type="button" class="device-frame device-frame--right" data-lightbox="assets/screen-menu.webp" data-caption="Thanh công cụ một chạm">
-            <img src="assets/screen-menu.webp" alt="Menu công cụ nhanh của Yue Browser" loading="eager">
+            <img src="assets/screen-menu.webp" width="720" height="1568" alt="Menu công cụ nhanh của Yue Browser" loading="eager">
             <span class="device-caption"><span data-i18n="cap_menu">Menu thao tác nhanh</span><span>+</span></span>
           </button>
         </div>
@@ -1563,19 +1653,19 @@
       </div>
       <div class="gallery-grid reveal">
         <button type="button" class="shot-card" data-lightbox="assets/screen-ntp.webp" data-caption="Màn hình Trang chủ">
-          <img src="assets/screen-ntp.webp" alt="Trang chủ Yue Browser" loading="lazy">
+          <img src="assets/screen-ntp.webp" width="720" height="1568" alt="Trang chủ Yue Browser" loading="lazy">
           <div class="shot-meta" data-i18n="g_1">Trang chủ</div>
         </button>
         <button type="button" class="shot-card" data-lightbox="assets/screen-menu.webp" data-caption="Menu thao tác nhanh">
-          <img src="assets/screen-menu.webp" alt="Menu nhanh Yue Browser" loading="lazy">
+          <img src="assets/screen-menu.webp" width="720" height="1568" alt="Menu nhanh Yue Browser" loading="lazy">
           <div class="shot-meta" data-i18n="g_2">Menu công cụ</div>
         </button>
         <button type="button" class="shot-card" data-lightbox="assets/screen-tabs.webp" data-caption="Thẻ Tab 2 cột">
-          <img src="assets/screen-tabs.webp" alt="Thẻ Tab 2 cột Yue Browser" loading="lazy">
+          <img src="assets/screen-tabs.webp" width="720" height="1568" alt="Thẻ Tab 2 cột Yue Browser" loading="lazy">
           <div class="shot-meta" data-i18n="g_3">Thẻ Tab 2 cột</div>
         </button>
         <button type="button" class="shot-card" data-lightbox="assets/screen-settings.webp" data-caption="Cài đặt cá nhân hóa">
-          <img src="assets/screen-settings.webp" alt="Cài đặt Yue Browser" loading="lazy">
+          <img src="assets/screen-settings.webp" width="720" height="1568" alt="Cài đặt Yue Browser" loading="lazy">
           <div class="shot-meta" data-i18n="g_4">Cài đặt</div>
         </button>
       </div>

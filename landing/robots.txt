@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://doccosau.github.io/Yue-Browser/sitemap.xml
