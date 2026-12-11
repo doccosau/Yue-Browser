@@ -139,6 +139,13 @@ python3 -B scripts/verify_yue_apk.py
 
 ---
 
+## Nhật ký thay đổi — `v1.0.5`
+
+- Sửa lỗi không xóa được tiện ích mở rộng / dữ liệu tiện ích trong trang quản lý Tiện ích.
+- Cải tiến XHR cùng nguồn (giữ cookie WebView, không gắn header nhận diện WebView ngoài ý muốn, pin đúng chứng chỉ SSL đã chấp nhận) giúp tải chương ổn định trên các trang đọc truyện như `103.82.20.93`.
+
+---
+
 ## Nhật ký thay đổi — `v1.0.4`
 
 - Sửa lỗi hộp thoại cập nhật OTA bị tràn màn hình khi dùng font chữ lớn, đảm bảo nút **Cập nhật** luôn hiển thị.

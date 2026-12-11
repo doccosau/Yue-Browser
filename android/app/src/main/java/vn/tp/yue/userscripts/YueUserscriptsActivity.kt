@@ -466,12 +466,13 @@ class YueUserscriptsActivity : Activity() {
                     negativeText = getString(R.string.cancel),
                     danger = true,
                     iconPath = YueIcons.TRASH,
-                    palette = palette
-                ) {
-                    YueUserscriptEngine.clearGmStore(this, item.id)
-                    clearPill.visibility = View.GONE
-                    Toast.makeText(this, getString(R.string.extensions_data_cleared, item.name), Toast.LENGTH_SHORT).show()
-                }
+                    palette = palette,
+                    onPositive = {
+                        YueUserscriptEngine.clearGmStore(this, item.id)
+                        clearPill.visibility = View.GONE
+                        Toast.makeText(this, getString(R.string.extensions_data_cleared, item.name), Toast.LENGTH_SHORT).show()
+                    }
+                )
             }
             actions.addView(clearPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = YueTheme.dp(this@YueUserscriptsActivity, 6f)
@@ -489,20 +490,21 @@ class YueUserscriptsActivity : Activity() {
                 negativeText = getString(R.string.cancel),
                 danger = true,
                 iconPath = YueIcons.TRASH,
-                palette = palette
-            ) {
-                YuePrefsClient.deleteUserscript(this, item.id)
-                YueUserscriptEngine.clearGmStore(this, item.id)
-                YueUserscriptEngine.invalidate()
-                activityScope.launch(Dispatchers.IO) {
-                    UserscriptAssetStore.pruneUnusedAssets(
-                        this@YueUserscriptsActivity,
-                        YuePrefsClient.loadUserscripts(this@YueUserscriptsActivity)
-                    )
+                palette = palette,
+                onPositive = {
+                    YuePrefsClient.deleteUserscript(this, item.id)
+                    YueUserscriptEngine.clearGmStore(this, item.id)
+                    YueUserscriptEngine.invalidate()
+                    activityScope.launch(Dispatchers.IO) {
+                        UserscriptAssetStore.pruneUnusedAssets(
+                            this@YueUserscriptsActivity,
+                            YuePrefsClient.loadUserscripts(this@YueUserscriptsActivity)
+                        )
+                    }
+                    setResult(RESULT_OK)
+                    reloadList()
                 }
-                setResult(RESULT_OK)
-                reloadList()
-            }
+            )
         })
         actionsScroll.addView(actions)
         card.addView(actionsScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))

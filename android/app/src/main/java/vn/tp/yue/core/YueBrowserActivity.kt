@@ -153,6 +153,7 @@ open class YueBrowserActivity : Activity() {
     private val pendingSslHandlers = mutableListOf<SslErrorHandler>()
     private val mediaSnifferRegistry = MediaSnifferRegistry()
     private lateinit var bgMediaController: BackgroundMediaController
+    private val xhrBridge by lazy { YueSameOriginXhrBridge(this, isIncognito) }
     private var pipVideoW = 16
     private var pipVideoH = 9
     private var pipEnteringFromFullscreen = false
@@ -1563,6 +1564,7 @@ open class YueBrowserActivity : Activity() {
                     onPositive = {
                         tab.sslBypassedHost = errHost
                         sslAllowedHosts.add(errHost)
+                        YueSameOriginXhrBridge.trustBypassedCertificate(errHost, error.certificate)
                         val toProceed = pendingSslHandlers.toList()
                         pendingSslHandlers.clear()
                         activeSslDialogHost = null
@@ -2226,14 +2228,15 @@ open class YueBrowserActivity : Activity() {
                     positiveText = getString(R.string.reload),
                     negativeText = getString(R.string.cancel),
                     iconPath = YueIcons.RELOAD,
-                    palette = palette
-                ) {
-                    cur.webView?.let { wv ->
-                        YueUserscriptEngine.clearTabTelemetry(cur.id)
-                        YueUserscriptEngine.syncWebViewDocumentStartScripts(this, wv, cur, isIncognito)
-                        wv.reload()
+                    palette = palette,
+                    onPositive = {
+                        cur.webView?.let { wv ->
+                            YueUserscriptEngine.clearTabTelemetry(cur.id)
+                            YueUserscriptEngine.syncWebViewDocumentStartScripts(this, wv, cur, isIncognito)
+                            wv.reload()
+                        }
                     }
-                }
+                )
             }
         }
         if (transientPopupTab != null) {
@@ -2989,6 +2992,7 @@ open class YueBrowserActivity : Activity() {
             }
         }
         bgMediaController.attachToWebView(wv, tab)
+        xhrBridge.attachToWebView(wv, tab)
         installDocumentStartShields(wv)
         installYouTubeAdShield(wv)
         YueUserscriptEngine.syncWebViewDocumentStartScripts(this, wv, tab, isIncognito)
