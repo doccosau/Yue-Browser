@@ -139,6 +139,13 @@ python3 -B scripts/verify_yue_apk.py
 
 ---
 
+## Nhật ký thay đổi — `v1.0.4`
+
+- Sửa lỗi hộp thoại cập nhật OTA bị tràn màn hình khi dùng font chữ lớn, đảm bảo nút **Cập nhật** luôn hiển thị.
+- Nâng cấp xử lý popup chuẩn Chrome: chặn mặc định kèm thông báo cho phép 1 chạm theo từng trang.
+
+---
+
 ## Nhật ký thay đổi — `v1.0.3`
 
 - **Chế độ Tablet & Máy gập (`>= 600dp`):** Tự động bật thanh Tab ngang trên đỉnh, tự tải web bản Máy tính và chia Cài đặt 2 cột trên màn hình lớn; tự thu gọn về giao diện điện thoại khi gập lại.

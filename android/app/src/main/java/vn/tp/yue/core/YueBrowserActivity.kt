@@ -148,6 +148,7 @@ open class YueBrowserActivity : Activity() {
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private val httpAllowedHosts = mutableSetOf<String>()
     private val sslAllowedHosts = mutableSetOf<String>()
+    private val popupPromptedHosts = mutableSetOf<String>()
     private var activeSslDialogHost: String? = null
     private val pendingSslHandlers = mutableListOf<SslErrorHandler>()
     private val mediaSnifferRegistry = MediaSnifferRegistry()
@@ -1328,7 +1329,7 @@ open class YueBrowserActivity : Activity() {
             displayZoomControls = false
             textZoom = textZoomCache
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_POPUPS, false)
+            javaScriptCanOpenWindowsAutomatically = true
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -1622,8 +1623,33 @@ open class YueBrowserActivity : Activity() {
             }
 
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-                val site = YuePrefsClient.getSiteSetting(this@YueBrowserActivity, YueNative.nativeExtractHost(tab.url))
-                if (!isUserGesture && site.allowPopups != 1) return false
+                val host = YueNative.nativeExtractHost(tab.url)
+                val site = YuePrefsClient.getSiteSetting(this@YueBrowserActivity, host)
+                val globalPopups = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_POPUPS, false)
+                val siteAllowed = site.allowPopups == 1 || (site.allowPopups == 0 && globalPopups)
+                if (!isUserGesture && !siteAllowed) {
+                    if (site.allowPopups == 0 && host.isNotEmpty() && host !in popupPromptedHosts && !isFinishing && !isDestroyed) {
+                        popupPromptedHosts.add(host)
+                        YueDialogs.showConfirm(
+                            ctx = this@YueBrowserActivity,
+                            title = getString(R.string.popup_blocked_title),
+                            message = getString(R.string.popup_blocked_body, host),
+                            positiveText = getString(R.string.popup_allow_site),
+                            negativeText = getString(R.string.cancel),
+                            iconPath = YueIcons.EXTERNAL,
+                            palette = palette,
+                            onPositive = {
+                                YuePrefsClient.setSiteAllowPopups(this@YueBrowserActivity, host, 1)
+                                Toast.makeText(
+                                    this@YueBrowserActivity,
+                                    getString(R.string.popup_allowed_toast, host),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
+                    return false
+                }
                 val hitResult = view.hitTestResult
                 val hitAnchorUrl = hitResult?.extra
                 if (!hitAnchorUrl.isNullOrBlank() && UserscriptAssetStore.isUserscriptUrlCandidate(hitAnchorUrl)) {
@@ -1935,6 +1961,9 @@ open class YueBrowserActivity : Activity() {
             lower.contains("/authorize") ||
             lower.contains("/sso/") ||
             lower.contains("/checkout") ||
+            lower.contains("captcha") ||
+            lower.contains("challenge") ||
+            lower.contains("turnstile") ||
             lower.contains("id.zalo.me")
     }
 
@@ -2091,7 +2120,7 @@ open class YueBrowserActivity : Activity() {
             val globalJs = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_JS_ENABLED, true)
             val globalPopups = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_POPUPS, false)
             javaScriptEnabled = if (site.blockJs == 1) false else globalJs
-            javaScriptCanOpenWindowsAutomatically = (site.allowPopups == 1) || globalPopups
+            javaScriptCanOpenWindowsAutomatically = true
             loadsImagesAutomatically = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_LOAD_IMAGES, true)
             textZoom = textZoomCache
             userAgentString = UserAgentManager.resolveFor(this@YueBrowserActivity, tab.url, tab.desktopMode)
@@ -3256,7 +3285,7 @@ open class YueBrowserActivity : Activity() {
             val globalJs = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_JS_ENABLED, true)
             val globalPopups = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_POPUPS, false)
             javaScriptEnabled = if (site.blockJs == 1) false else globalJs
-            javaScriptCanOpenWindowsAutomatically = (site.allowPopups == 1) || globalPopups
+            javaScriptCanOpenWindowsAutomatically = true
             loadsImagesAutomatically = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_LOAD_IMAGES, true)
             textZoom = textZoomCache
             useWideViewPort = tab.desktopMode

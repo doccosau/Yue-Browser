@@ -200,24 +200,29 @@ object YueDialogs {
             } else {
                 YueTheme.createScrollView(ctx, body)
             }
-            card.addView(scrollWrap, LinearLayout.LayoutParams(
+            val maxBodyH = (ctx.resources.displayMetrics.heightPixels * 0.50f)
+                .toInt()
+                .coerceAtLeast(YueTheme.dp(ctx, 160f))
+            val bodyHost = object : android.widget.FrameLayout(ctx) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val mode = View.MeasureSpec.getMode(heightMeasureSpec)
+                    val size = View.MeasureSpec.getSize(heightMeasureSpec)
+                    val cappedSpec = if (mode == View.MeasureSpec.UNSPECIFIED || size > maxBodyH) {
+                        View.MeasureSpec.makeMeasureSpec(maxBodyH, View.MeasureSpec.AT_MOST)
+                    } else {
+                        heightMeasureSpec
+                    }
+                    super.onMeasure(widthMeasureSpec, cappedSpec)
+                }
+            }
+            bodyHost.addView(scrollWrap, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            ))
+            card.addView(bodyHost, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ))
-            val clampHeight = {
-                val avail = if (outer.height > 0) outer.height else ctx.resources.displayMetrics.heightPixels
-                val maxBodyH = (avail * 0.56f)
-                    .toInt()
-                    .coerceAtLeast(YueTheme.dp(ctx, 160f))
-                val lp = scrollWrap.layoutParams as LinearLayout.LayoutParams
-                if (scrollWrap.height > maxBodyH && lp.height != maxBodyH) {
-                    scrollWrap.layoutParams = lp.apply { height = maxBodyH }
-                } else if (lp.height > maxBodyH) {
-                    scrollWrap.layoutParams = lp.apply { height = LinearLayout.LayoutParams.WRAP_CONTENT }
-                }
-            }
-            scrollWrap.post(clampHeight)
-            scrollWrap.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> clampHeight() }
         }
 
         if (actions.isNotEmpty()) {

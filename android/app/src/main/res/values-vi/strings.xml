@@ -763,4 +763,8 @@
     <string name="add_to_home_screen_desc">Tạo lối tắt truy cập nhanh trang web này ngay ngoài màn hình chính</string>
     <string name="add_to_home_screen_done">Đã thêm lối tắt vào màn hình chính</string>
     <string name="add_to_home_screen_unsupported">Trình khởi chạy hiện tại chưa hỗ trợ ghim lối tắt</string>
+    <string name="popup_blocked_title">Cửa sổ bật lên bị chặn</string>
+    <string name="popup_blocked_body">%1$s muốn mở một cửa sổ bật lên. Cho phép trang web này mở cửa sổ bật lên?</string>
+    <string name="popup_allow_site">Cho phép</string>
+    <string name="popup_allowed_toast">Đã cho phép cửa sổ bật lên cho %1$s</string>
 </resources>

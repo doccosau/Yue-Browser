@@ -763,4 +763,8 @@
     <string name="add_to_home_screen_desc">Pin a quick-launch icon for this website to your Home screen</string>
     <string name="add_to_home_screen_done">Added shortcut to Home screen</string>
     <string name="add_to_home_screen_unsupported">Your launcher does not support pinning shortcuts</string>
+    <string name="popup_blocked_title">Popup blocked</string>
+    <string name="popup_blocked_body">%1$s tried to open a popup window. Allow popups for this site?</string>
+    <string name="popup_allow_site">Allow</string>
+    <string name="popup_allowed_toast">Popups allowed for %1$s</string>
 </resources>
