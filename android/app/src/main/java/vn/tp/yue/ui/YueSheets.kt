@@ -86,16 +86,25 @@ object YueSheets {
 
     private fun createBottomDialog(act: Activity, palette: YueTheme.Palette, content: View): Dialog? {
         if (act.isFinishing || act.isDestroyed) return null
-        val dialog = Dialog(act)
+        val dialog = Dialog(act, android.R.style.Theme_Translucent_NoTitleBar)
         dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
         val outer = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
             val m = YueTheme.dp(act, 10f)
             setPadding(m, 0, m, m)
+            setOnClickListener { dialog.dismiss() }
         }
         val cardBg = YueTheme.settingsCard(palette)
+        val wrapRadiusPx = YueTheme.dpF(act, 24f)
         val wrap = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
+            isClickable = true
+            isFocusable = true
             background = YueTheme.rounded(
                 cardBg,
                 24f,
@@ -103,10 +112,16 @@ object YueSheets {
                 if (palette.isDark) palette.divider else 0,
                 if (palette.isDark) 0.8f else 0f
             )
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, wrapRadiusPx)
+                }
+            }
             elevation = YueTheme.dpF(act, 10f)
             setPadding(0, YueTheme.dp(act, 10f), 0, YueTheme.dp(act, 12f))
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                YueTheme.responsiveWidthPx(act, 520f),
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
@@ -142,9 +157,12 @@ object YueSheets {
         dialog.setContentView(outer)
         dialog.window?.apply {
             decorView.setPadding(0, 0, 0, 0)
+            decorView.setBackgroundColor(Color.TRANSPARENT)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.48f)
             setGravity(Gravity.BOTTOM)
-            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dialog.show()
@@ -369,7 +387,7 @@ object YueSheets {
                 val allTiles = coreTiles + proTiles
                 val pagerFirst = allTiles.take(10)
                 val pagerSecond = allTiles.drop(10)
-                val pageWidth = (act.resources.displayMetrics.widthPixels - YueTheme.dp(act, 44f))
+                val pageWidth = (YueTheme.responsiveDialogWidthPx(act, 520f) - YueTheme.dp(act, 44f))
                     .coerceAtLeast(YueTheme.dp(act, 260f))
                 val pagesRow = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
                 pagesRow.addView(buildTileGrid(pagerFirst, columns = 5), LinearLayout.LayoutParams(pageWidth, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -1138,6 +1156,7 @@ object YueSheets {
         onOfflineMht: () -> Unit,
         onShotVisible: () -> Unit,
         onShotFull: () -> Unit,
+        onAddToHomeScreen: () -> Unit,
         onWebConsole: () -> Unit
     ) {
         if (act.isFinishing || act.isDestroyed) return
@@ -1163,6 +1182,7 @@ object YueSheets {
         row(YueIcons.DOWNLOAD, R.string.save_offline_mht, onOfflineMht)
         row(YueIcons.IMAGE, R.string.capture_screenshot, onShotVisible)
         row(YueIcons.LAYOUT, R.string.capture_full_page, onShotFull)
+        row(YueIcons.PLUS, R.string.add_to_home_screen, onAddToHomeScreen)
         row(YueIcons.TERMINAL, R.string.web_inspector_console, onWebConsole)
         dialog = createBottomDialog(act, palette, col)
     }

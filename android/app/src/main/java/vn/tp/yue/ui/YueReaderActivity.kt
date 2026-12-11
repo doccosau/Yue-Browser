@@ -76,7 +76,7 @@ class YueReaderActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(YueTheme.dp(this@YueReaderActivity, 22f), YueTheme.dp(this@YueReaderActivity, 14f), YueTheme.dp(this@YueReaderActivity, 22f), YueTheme.dp(this@YueReaderActivity, 36f))
         }
-        scrollView = YueTheme.createScrollView(this, articleCol)
+        scrollView = YueTheme.createScrollView(this, articleCol, maxWidthDp = 720f)
         rootCol.addView(topBar)
         rootCol.addView(scrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(rootCol)

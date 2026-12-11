@@ -147,6 +147,9 @@ open class YueBrowserActivity : Activity() {
     protected var activeCustomCallback: WebChromeClient.CustomViewCallback? = null
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private val httpAllowedHosts = mutableSetOf<String>()
+    private val sslAllowedHosts = mutableSetOf<String>()
+    private var activeSslDialogHost: String? = null
+    private val pendingSslHandlers = mutableListOf<SslErrorHandler>()
     private val mediaSnifferRegistry = MediaSnifferRegistry()
     private lateinit var bgMediaController: BackgroundMediaController
     private var pipVideoW = 16
@@ -283,9 +286,7 @@ open class YueBrowserActivity : Activity() {
                 }
             }
         }
-        currentPreset = BrowserLayoutPreset.fromId(
-            YuePrefsClient.getInt(this, YuePrefsClient.KEY_LAYOUT_PRESET, BrowserLayoutPreset.DEFAULT.id)
-        )
+        currentPreset = effectiveLayoutPreset()
         YueTheme.applySystemBars(this, palette)
 
         bgMediaController = BackgroundMediaController(
@@ -457,6 +458,11 @@ open class YueBrowserActivity : Activity() {
         restoreOrInitTabs(if (savedInstanceState == null) intent else null, savedInstanceState)
         refreshUi()
         if (!isIncognito) {
+            if (savedInstanceState == null && intent?.action != Intent.ACTION_VIEW) {
+                vn.tp.yue.ui.YueOnboardingDialog.showIfNeeded(this, palette) {
+                    applyLiveAppearance()
+                }
+            }
             vn.tp.yue.ota.YueOtaUpdater.checkSilentlyIfDue(this, activityScope)
         }
     }
@@ -635,6 +641,7 @@ open class YueBrowserActivity : Activity() {
             canStartRefresh = {
                 val tab = tabManager.activeTab()
                 activeCustomView == null && !isInPictureInPictureMode &&
+                    YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_PULL_TO_REFRESH, true) &&
                     tab != null && !tab.isNtp && !tab.isVideoProtected() && (tab.webView?.scrollY ?: 0) == 0
             }
             onRefreshListener = {
@@ -787,7 +794,7 @@ open class YueBrowserActivity : Activity() {
             }
         }
         errorCard.addView(errorHomeBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        wrap.addView(errorCard, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        wrap.addView(errorCard, FrameLayout.LayoutParams(YueTheme.responsiveWidthPx(this, 480f), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         return wrap
     }
 
@@ -1110,12 +1117,14 @@ open class YueBrowserActivity : Activity() {
     private fun restoreOrInitTabs(launchIntent: Intent?, savedInstanceState: Bundle?) {
         val incomingUrl = launchIntent?.let { handleIncomingIntent(it) }
         if (!isIncognito) {
-            val saved = YuePrefsClient.loadTabs(this)
-            for (i in saved.urls.indices) {
-                tabManager.createTab(saved.urls[i], saved.titles.getOrElse(i) { "" }, makeActive = false)
-            }
-            if (tabManager.tabs.isNotEmpty()) {
-                tabManager.selectTab(saved.activeIndex.coerceIn(0, tabManager.tabs.lastIndex))
+            if (YuePrefsClient.getBool(this, YuePrefsClient.KEY_RESTORE_TABS_ON_START, true)) {
+                val saved = YuePrefsClient.loadTabs(this)
+                for (i in saved.urls.indices) {
+                    tabManager.createTab(saved.urls[i], saved.titles.getOrElse(i) { "" }, makeActive = false)
+                }
+                if (tabManager.tabs.isNotEmpty()) {
+                    tabManager.selectTab(saved.activeIndex.coerceIn(0, tabManager.tabs.lastIndex))
+                }
             }
         } else if (savedInstanceState != null) {
             val urls = savedInstanceState.getStringArrayList("incog_urls").orEmpty()
@@ -1262,7 +1271,11 @@ open class YueBrowserActivity : Activity() {
         applySitePoliciesToWebView(tab, wv, cleaned)
         val restored = if (bundle != null) wv.restoreState(bundle) else null
         if (restored == null || restored.size == 0) {
-            wv.loadUrl(cleaned)
+            if (YuePrefsClient.getBool(this, YuePrefsClient.KEY_DO_NOT_TRACK, true)) {
+                wv.loadUrl(cleaned, mapOf("DNT" to "1"))
+            } else {
+                wv.loadUrl(cleaned)
+            }
         }
         tabManager.hibernateExcessBackgroundTabs { onBeforeWebViewDestroy(it) }
     }
@@ -1300,18 +1313,22 @@ open class YueBrowserActivity : Activity() {
     }
 
     private fun configureWebView(wv: WebView, tab: TabManager.BrowserTab) {
+        val initHost = YueNative.nativeExtractHost(tab.url)
+        val initSite = if (initHost.isNotEmpty()) YuePrefsClient.getSiteSetting(this, initHost) else YuePrefsClient.SiteSetting()
+        tab.desktopMode = resolveDesktopMode(initSite.rememberDesktop, tab.manualDesktopOverride)
         wv.settings.apply {
-            javaScriptEnabled = true
+            javaScriptEnabled = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_JS_ENABLED, true)
             domStorageEnabled = true
             databaseEnabled = !isIncognito
-            useWideViewPort = true
+            loadsImagesAutomatically = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_LOAD_IMAGES, true)
+            useWideViewPort = tab.desktopMode
             loadWithOverviewMode = tab.desktopMode
             layoutAlgorithm = if (tab.desktopMode) WebSettings.LayoutAlgorithm.NORMAL else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
             builtInZoomControls = true
             displayZoomControls = false
             textZoom = textZoomCache
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = false
+            javaScriptCanOpenWindowsAutomatically = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_POPUPS, false)
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -1321,7 +1338,8 @@ open class YueBrowserActivity : Activity() {
                 safeBrowsingEnabled = false
             }
             if (Build.VERSION.SDK_INT >= 33) {
-                isAlgorithmicDarkeningAllowed = palette.isDark
+                isAlgorithmicDarkeningAllowed = palette.isDark &&
+                    YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_FORCE_DARK_WEB, true)
             }
         }
         if (Build.VERSION.SDK_INT >= 26) {
@@ -1331,9 +1349,10 @@ open class YueBrowserActivity : Activity() {
         }
         attachWebViewScrollAndEdgeGestures(wv, tab)
         attachWebViewLongPressMenu(wv, tab)
+        val cookiePolicy = YuePrefsClient.getInt(this, YuePrefsClient.KEY_COOKIES_POLICY, 1)
         CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(wv, !isIncognito)
+            setAcceptCookie(cookiePolicy != 2)
+            setAcceptThirdPartyCookies(wv, !isIncognito && cookiePolicy == 0)
         }
         wv.setFindListener { active, total, _ ->
             findCountTv.text = if (total > 0) "${active + 1}/$total" else "0/0"
@@ -1487,11 +1506,19 @@ open class YueBrowserActivity : Activity() {
                     if (tab.id == tabManager.activeTab()?.id) refreshUi()
                 }
                 val host = YueNative.nativeExtractHost(failedUrl)
-                // Explicit warning before HTTPS -> HTTP fallback (never silent MITM downgrade!)
+                // Explicit warning before HTTPS -> HTTP fallback (never silent MITM downgrade when HTTPS-First is enabled)
                 if (failedUrl.startsWith("https://") && host.isNotEmpty() && host !in httpAllowedHosts &&
                     error.errorCode != ERROR_HOST_LOOKUP
                 ) {
-                    showHttpsFallbackDialog(host, failedUrl.replaceFirst("https://", "http://"), view)
+                    val httpUrl = failedUrl.replaceFirst("https://", "http://")
+                    if (YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_HTTPS_FIRST, true)) {
+                        showHttpsFallbackDialog(host, httpUrl, view)
+                    } else {
+                        httpAllowedHosts.add(host)
+                        tab.loadErrorDesc = null
+                        refreshUi()
+                        view.loadUrl(httpUrl)
+                    }
                 }
             }
 
@@ -1510,10 +1537,19 @@ open class YueBrowserActivity : Activity() {
                 val errUrl = error.url ?: tab.url
                 val errHost = YueNative.nativeExtractHost(errUrl)
                 val mainHost = YueNative.nativeExtractHost(tab.url)
+                if (errHost.isNotEmpty() && (tab.sslBypassedHost == errHost || errHost in sslAllowedHosts)) {
+                    handler.proceed()
+                    return
+                }
                 if (errHost != mainHost || isFinishing || isDestroyed) {
                     handler.cancel()
                     return
                 }
+                pendingSslHandlers.add(handler)
+                if (activeSslDialogHost == errHost) {
+                    return
+                }
+                activeSslDialogHost = errHost
                 YueDialogs.showConfirm(
                     ctx = this@YueBrowserActivity,
                     title = getString(R.string.ssl_warning_title),
@@ -1525,11 +1561,25 @@ open class YueBrowserActivity : Activity() {
                     palette = palette,
                     onPositive = {
                         tab.sslBypassedHost = errHost
-                        handler.proceed()
+                        sslAllowedHosts.add(errHost)
+                        val toProceed = pendingSslHandlers.toList()
+                        pendingSslHandlers.clear()
+                        activeSslDialogHost = null
+                        toProceed.forEach { it.proceed() }
                         refreshToolbarOnly()
                     },
-                    onNegative = { handler.cancel() },
-                    onCancel = { handler.cancel() }
+                    onNegative = {
+                        val toCancel = pendingSslHandlers.toList()
+                        pendingSslHandlers.clear()
+                        activeSslDialogHost = null
+                        toCancel.forEach { it.cancel() }
+                    },
+                    onCancel = {
+                        val toCancel = pendingSslHandlers.toList()
+                        pendingSslHandlers.clear()
+                        activeSslDialogHost = null
+                        toCancel.forEach { it.cancel() }
+                    }
                 )
             }
 
@@ -1632,6 +1682,10 @@ open class YueBrowserActivity : Activity() {
                     1 -> grantLocation()
                     2 -> callback.invoke(origin, false, false)
                     else -> {
+                        if (YuePrefsClient.getInt(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_LOCATION, 0) == 1) {
+                            callback.invoke(origin, false, false)
+                            return
+                        }
                         if (isFinishing || isDestroyed) {
                             callback.invoke(origin, false, false)
                             return
@@ -1717,10 +1771,14 @@ open class YueBrowserActivity : Activity() {
                 val res = request.resources ?: emptyArray()
                 val wantAudio = res.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
                 val wantVideo = res.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
-                val wantDrm = !isIncognito && res.contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID) &&
+                val wantDrm = !isIncognito &&
+                    YuePrefsClient.getInt(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_DRM, 0) == 0 &&
+                    res.contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID) &&
                     request.origin?.scheme == "https"
                 if (wantAudio || wantVideo) {
-                    if (isFinishing || isDestroyed) {
+                    if (isFinishing || isDestroyed ||
+                        YuePrefsClient.getInt(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_CAMERA_MIC, 0) == 1
+                    ) {
                         request.deny()
                         return
                     }
@@ -1925,6 +1983,12 @@ open class YueBrowserActivity : Activity() {
             palette = palette,
             onPositive = {
                 httpAllowedHosts.add(host)
+                tabManager.activeTab()?.let {
+                    if (YueNative.nativeExtractHost(it.url) == host) {
+                        it.loadErrorDesc = null
+                        refreshUi()
+                    }
+                }
                 view.loadUrl(httpUrl)
             }
         )
@@ -2018,12 +2082,20 @@ open class YueBrowserActivity : Activity() {
         wv.stopLoading()
         val host = YueNative.nativeExtractHost(tab.url)
         val site = if (host.isNotEmpty()) YuePrefsClient.getSiteSetting(this, host) else YuePrefsClient.SiteSetting()
+        val cookiePolicy = YuePrefsClient.getInt(this, YuePrefsClient.KEY_COOKIES_POLICY, 1)
+        CookieManager.getInstance().apply {
+            setAcceptCookie(cookiePolicy != 2)
+            setAcceptThirdPartyCookies(wv, !isIncognito && cookiePolicy == 0)
+        }
         wv.settings.apply {
-            javaScriptEnabled = site.blockJs == 0
-            javaScriptCanOpenWindowsAutomatically = site.allowPopups == 1
+            val globalJs = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_JS_ENABLED, true)
+            val globalPopups = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_POPUPS, false)
+            javaScriptEnabled = if (site.blockJs == 1) false else globalJs
+            javaScriptCanOpenWindowsAutomatically = (site.allowPopups == 1) || globalPopups
+            loadsImagesAutomatically = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_LOAD_IMAGES, true)
             textZoom = textZoomCache
             userAgentString = UserAgentManager.resolveFor(this@YueBrowserActivity, tab.url, tab.desktopMode)
-            useWideViewPort = true
+            useWideViewPort = tab.desktopMode
             loadWithOverviewMode = tab.desktopMode
             layoutAlgorithm = if (tab.desktopMode) WebSettings.LayoutAlgorithm.NORMAL else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
         }
@@ -2202,6 +2274,7 @@ open class YueBrowserActivity : Activity() {
                 },
                 onDesktopToggle = {
                     tab.desktopMode = !tab.desktopMode
+                    tab.manualDesktopOverride = tab.desktopMode
                     reloadActiveTabWithFreshUa()
                     Toast.makeText(
                         this,
@@ -2386,12 +2459,50 @@ open class YueBrowserActivity : Activity() {
         }
     }
 
+    private fun effectiveLayoutPreset(): BrowserLayoutPreset {
+        val chosen = BrowserLayoutPreset.fromId(
+            YuePrefsClient.getInt(this, YuePrefsClient.KEY_LAYOUT_PRESET, BrowserLayoutPreset.DEFAULT.id)
+        )
+        if (YueTheme.isWideScreen(this) && YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_TABLET_UI, true)) {
+            return BrowserLayoutPreset.VIVALDI_TABS
+        }
+        return chosen
+    }
+
+    private fun resolveDesktopMode(siteRememberDesktop: Int, manualOverride: Boolean?): Boolean {
+        return when (siteRememberDesktop) {
+            1 -> true
+            2 -> false
+            else -> manualOverride
+                ?: (YuePrefsClient.getBool(this, YuePrefsClient.KEY_GLOBAL_DESKTOP_DEFAULT, false)
+                    || (YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_DESKTOP_WIDE, true) && YueTheme.isWideScreen(this)))
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!isIncognito && ::toolbarHost.isInitialized) {
-            val nextBase = YueTheme.resolve(this, false, newConfig.uiMode)
-            if (nextBase != basePalette) {
+        if (::toolbarHost.isInitialized) {
+            val nextBase = YueTheme.resolve(this, isIncognito, newConfig.uiMode)
+            val nextPreset = effectiveLayoutPreset()
+            if (nextBase != basePalette || nextPreset != currentPreset) {
                 applyLiveAppearance(newConfig.uiMode)
+            }
+        }
+        if (::tabManager.isInitialized) {
+            val active = tabManager.activeTab()
+            if (active != null && active.isNtp) {
+                refreshUi()
+            } else if (active != null && active.manualDesktopOverride == null && active.url.startsWith("http")) {
+                val host = YueNative.nativeExtractHost(active.url)
+                val site = if (host.isNotEmpty()) YuePrefsClient.getSiteSetting(this, host) else YuePrefsClient.SiteSetting()
+                val nextDesktop = resolveDesktopMode(site.rememberDesktop, null)
+                if (nextDesktop != active.desktopMode) {
+                    active.desktopMode = nextDesktop
+                    reloadActiveTabWithFreshUa()
+                }
+            }
+            if (::tabSwitcher.isInitialized && tabSwitcher.visibility == View.VISIBLE) {
+                tabSwitcher.show(palette, tabManager.tabs, tabManager.activeIndex)
             }
         }
     }
@@ -2458,13 +2569,12 @@ open class YueBrowserActivity : Activity() {
 
     private fun applyLiveAppearance(overrideUiMode: Int? = null) {
         basePalette = YueTheme.resolve(this, isIncognito, overrideUiMode)
-        currentPreset = BrowserLayoutPreset.fromId(
-            YuePrefsClient.getInt(this, YuePrefsClient.KEY_LAYOUT_PRESET, BrowserLayoutPreset.DEFAULT.id)
-        )
+        currentPreset = effectiveLayoutPreset()
         applyResolvedPalette(computeEffectivePalette())
         if (Build.VERSION.SDK_INT >= 33) {
+            val forceDarkWeb = YuePrefsClient.getBool(this, YuePrefsClient.KEY_FORCE_DARK_WEB, true)
             for (t in tabManager.tabs) {
-                t.webView?.settings?.isAlgorithmicDarkeningAllowed = basePalette.isDark
+                t.webView?.settings?.isAlgorithmicDarkeningAllowed = basePalette.isDark && forceDarkWeb
             }
         }
         refreshUi()
@@ -2817,6 +2927,20 @@ open class YueBrowserActivity : Activity() {
         }
         if (!isIncognito) {
             YueUserscriptEngine.openTabCallback = null
+            if (!isChangingConfigurations) {
+                val exitClear = YuePrefsClient.getInt(this, YuePrefsClient.KEY_CLEAR_ON_EXIT, 0)
+                if (exitClear == 1 || exitClear == 3) {
+                    YuePrefsClient.clearHistory(this)
+                }
+                if (exitClear == 2 || exitClear == 3) {
+                    runCatching {
+                        CookieManager.getInstance().removeAllCookies(null)
+                        CookieManager.getInstance().flush()
+                        android.webkit.WebStorage.getInstance().deleteAllData()
+                        cacheDir?.deleteRecursively()
+                    }
+                }
+            }
         }
         activityScope.cancel()
         tabManager.closeAllTabs { onBeforeWebViewDestroy(it) }
@@ -3122,15 +3246,20 @@ open class YueBrowserActivity : Activity() {
     private fun applySitePoliciesToWebView(tab: TabManager.BrowserTab, wv: WebView, url: String) {
         val host = YueNative.nativeExtractHost(url)
         val site = if (host.isNotEmpty()) YuePrefsClient.getSiteSetting(this, host) else YuePrefsClient.SiteSetting()
-        when (site.rememberDesktop) {
-            1 -> tab.desktopMode = true
-            2 -> tab.desktopMode = false
+        tab.desktopMode = resolveDesktopMode(site.rememberDesktop, tab.manualDesktopOverride)
+        val cookiePolicy = YuePrefsClient.getInt(this, YuePrefsClient.KEY_COOKIES_POLICY, 1)
+        CookieManager.getInstance().apply {
+            setAcceptCookie(cookiePolicy != 2)
+            setAcceptThirdPartyCookies(wv, !isIncognito && cookiePolicy == 0)
         }
         wv.settings.apply {
-            javaScriptEnabled = site.blockJs == 0
-            javaScriptCanOpenWindowsAutomatically = site.allowPopups == 1
+            val globalJs = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_JS_ENABLED, true)
+            val globalPopups = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_GLOBAL_POPUPS, false)
+            javaScriptEnabled = if (site.blockJs == 1) false else globalJs
+            javaScriptCanOpenWindowsAutomatically = (site.allowPopups == 1) || globalPopups
+            loadsImagesAutomatically = YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_LOAD_IMAGES, true)
             textZoom = textZoomCache
-            useWideViewPort = true
+            useWideViewPort = tab.desktopMode
             loadWithOverviewMode = tab.desktopMode
             layoutAlgorithm = if (tab.desktopMode) WebSettings.LayoutAlgorithm.NORMAL else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
             userAgentString = UserAgentManager.resolveFor(this@YueBrowserActivity, url, tab.desktopMode)
@@ -3285,6 +3414,9 @@ open class YueBrowserActivity : Activity() {
                 YuePageExporter.captureScreenshot(this, wv, tab.title, fullPage = true, scope = activityScope) { hide ->
                     setChromeVisibleForCapture(!hide)
                 }
+            },
+            onAddToHomeScreen = {
+                YuePageExporter.addToHomeScreen(this, wv, tab.url, tab.title, palette, activityScope)
             },
             onWebConsole = { toggleWebConsole() }
         )

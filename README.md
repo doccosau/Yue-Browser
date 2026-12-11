@@ -139,6 +139,15 @@ python3 -B scripts/verify_yue_apk.py
 
 ---
 
+## Nhật ký thay đổi — `v1.0.3`
+
+- **Chế độ Tablet & Máy gập (`>= 600dp`):** Tự động bật thanh Tab ngang trên đỉnh, tự tải web bản Máy tính và chia Cài đặt 2 cột trên màn hình lớn; tự thu gọn về giao diện điện thoại khi gập lại.
+- **Thêm vào màn hình chính:** Ghim trực tiếp trang web ra màn hình chính Android từ **Lưu & Xuất trang** kèm nhận diện icon và đặt tên tùy chỉnh.
+- **Nâng cấp Trình chuyển Tab & Độ hoàn thiện UI:** Làm mới thẻ Tab theo mỹ cảm **Yue (Nguyệt Sắc)** hỗ trợ 2 cột dọc, sửa lỗi góc thừa trên hộp thoại/thẻ tab, chạm ngoài để đóng thanh công cụ và thêm màn hình chào mừng lần đầu.
+- **Cấu hình trang web & Tốc độ tải:** Bổ sung đầy đủ tùy chọn chuẩn trình duyệt (JavaScript, Pop-up, Bản máy tính mặc định, Do Not Track, Tải ảnh, WebRTC) và nạp thẳng bản Mobile khi không bật Desktop.
+
+---
+
 ## Nhật ký thay đổi — `v1.0.2`
 
 - **Trình tải xuống đa luồng trong nền:** Tải song song 4–8 luồng, tạm dừng/tiếp tục/lọc tệp và hiển thị tiến trình đầy đủ trên thanh thông báo.

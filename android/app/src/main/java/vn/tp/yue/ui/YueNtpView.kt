@@ -94,6 +94,14 @@ class YueNtpView(
         val wpSecondary = if (hasWallpaper) 0xFFDDE5EE.toInt() else palette.textSecondary
 
         contentCol.removeAllViews()
+        (contentCol.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            val targetW = YueTheme.responsiveWidthPx(context, 600f)
+            if (lp.width != targetW || lp.gravity != Gravity.CENTER_HORIZONTAL) {
+                lp.width = targetW
+                lp.gravity = Gravity.CENTER_HORIZONTAL
+                contentCol.layoutParams = lp
+            }
+        }
         val padH = YueTheme.dp(context, 18f)
         contentCol.setPadding(padH, YueTheme.dp(context, 12f), padH, YueTheme.dp(context, 28f))
 
@@ -176,10 +184,16 @@ class YueNtpView(
 
         // 2. Elevated MagicOS 11 Search Capsule (optional)
         if (showSearch) {
+            val pillRadiusPx = YueTheme.dpF(context, 26f)
             val searchPill = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = YueTheme.ripple(context, palette.surface, 26f, palette.isDark, palette.divider, 0.75f)
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, pillRadiusPx)
+                    }
+                }
                 elevation = YueTheme.dpF(context, if (palette.isDark) 2f else 3f)
                 setPadding(YueTheme.dp(context, 16f), 0, YueTheme.dp(context, 6f), 0)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, YueTheme.dp(context, 52f))
@@ -227,21 +241,26 @@ class YueNtpView(
                     topMargin = YueTheme.dp(context, if (showSearch) 18f else 4f)
                 }
             }
+            val cols = when {
+                YueTheme.isExpandedScreen(context) -> 6
+                YueTheme.isWideScreen(context) -> 5
+                else -> 4
+            }
             val totalItems = shortcuts.size + 1
-            val rows = (totalItems + 3) / 4
+            val rows = (totalItems + cols - 1) / cols
             for (r in 0 until rows) {
                 val row = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     setPadding(0, 0, 0, YueTheme.dp(context, 12f))
                 }
-                for (c in 0 until 4) {
-                    val idx = r * 4 + c
+                for (c in 0 until cols) {
+                    val idx = r * cols + c
                     val cell: View = when {
                         idx < shortcuts.size -> buildShortcutCell(shortcuts[idx], idx, blockedTotal, dnsLabel)
                         idx == shortcuts.size -> buildAddShortcutCell(blockedTotal, dnsLabel)
                         else -> View(context)
                     }
-                    row.addView(cell, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(cell, LinearLayout.LayoutParams(0, if (idx <= shortcuts.size) LinearLayout.LayoutParams.WRAP_CONTENT else 1, 1f))
                 }
                 card.addView(row)
             }

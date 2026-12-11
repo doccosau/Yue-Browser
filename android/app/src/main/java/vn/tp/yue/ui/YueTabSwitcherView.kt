@@ -63,7 +63,23 @@ class YueTabSwitcherView(
         palette = newPalette
         currentTabs = tabs
         currentActiveIndex = activeIndex
-        setBackgroundColor(palette.bg)
+        val canvasBg = YueTheme.settingsCanvas(palette)
+        val tintedWash = blendColors(canvasBg, palette.accent, if (palette.isDark) 0.14f else 0.08f)
+        val bgGrad = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(tintedWash, canvasBg, canvasBg)
+        )
+        val moonWatermark = YueIcons.brandEmblem(
+            context,
+            palette.accent,
+            168f
+        ).apply {
+            alpha = if (palette.isDark) 20 else 15
+        }
+        background = android.graphics.drawable.LayerDrawable(arrayOf(bgGrad, moonWatermark)).apply {
+            setLayerGravity(1, Gravity.TOP or Gravity.END)
+            setLayerInset(1, 0, YueTheme.dp(context, 42f), YueTheme.dp(context, -22f), 0)
+        }
         visibility = View.VISIBLE
         renderHeader(tabs.size)
         renderTabsByMode()
@@ -84,7 +100,7 @@ class YueTabSwitcherView(
         headerRow.removeAllViews()
         headerRow.orientation = HORIZONTAL
         headerRow.gravity = Gravity.CENTER_VERTICAL
-        headerRow.setBackgroundColor(palette.bg)
+        headerRow.setBackgroundColor(Color.TRANSPARENT)
         headerRow.setPadding(
             YueTheme.dp(context, 14f),
             YueTheme.dp(context, 10f),
@@ -108,10 +124,16 @@ class YueTabSwitcherView(
         ): LinearLayout {
             val segFill = if (active) YueTheme.settingsCard(palette) else Color.TRANSPARENT
             val fg = if (active) palette.accent else palette.textSecondary
+            val segRadiusPx = YueTheme.dpF(context, 18f)
             return LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER
                 background = YueTheme.ripple(context, segFill, 18f, palette.isDark)
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, segRadiusPx)
+                    }
+                }
                 if (active) elevation = YueTheme.dpF(context, 1.5f)
                 setPadding(YueTheme.dp(context, 10f), YueTheme.dp(context, 8f), YueTheme.dp(context, 10f), YueTheme.dp(context, 8f))
                 addView(YueIcons.iconView(context, iconPath, fg, 16f, 20f))
@@ -180,7 +202,7 @@ class YueTabSwitcherView(
         bottomDockHost.removeAllViews()
         bottomDockHost.orientation = VERTICAL
         bottomDockHost.gravity = Gravity.CENTER_HORIZONTAL
-        bottomDockHost.setBackgroundColor(palette.bg)
+        bottomDockHost.setBackgroundColor(Color.TRANSPARENT)
         bottomDockHost.setPadding(
             YueTheme.dp(context, 16f),
             YueTheme.dp(context, 6f),
@@ -244,7 +266,7 @@ class YueTabSwitcherView(
         dock.addView(viewModeBtn)
         dock.addView(newTabBtn)
         dock.addView(doneBtn)
-        bottomDockHost.addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        bottomDockHost.addView(dock, LayoutParams(YueTheme.responsiveWidthPx(context, 460f), LayoutParams.WRAP_CONTENT))
     }
 
     private fun showViewModePicker() {
@@ -330,28 +352,34 @@ class YueTabSwitcherView(
             orientation = VERTICAL
             setPadding(pad, YueTheme.dp(context, 6f), pad, YueTheme.dp(context, 16f))
         }
-        val gap = YueTheme.dp(context, 10f)
-        val cardH = YueTheme.dp(context, 218f)
+        val gap = YueTheme.dp(context, 12f)
+        val cols = when {
+            YueTheme.isExpandedScreen(context) -> 4
+            YueTheme.isWideScreen(context) -> 3
+            else -> 2
+        }
+        val colW = ((context.resources.displayMetrics.widthPixels - pad * 2 - gap * (cols - 1)) / cols.toFloat()).coerceAtLeast(120f)
+        val cardH = (colW * 1.35f).toInt().coerceIn(YueTheme.dp(context, 196f), YueTheme.dp(context, 275f))
         var i = 0
         while (i < currentTabs.size) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 setPadding(0, 0, 0, gap)
             }
-            val leftCard = buildPreviewCard(currentTabs[i], i, i == currentActiveIndex, showHost = true, cornerDp = 18f)
-            row.addView(leftCard, LayoutParams(0, cardH, 1f).apply {
-                marginEnd = gap / 2
-            })
-            if (i + 1 < currentTabs.size) {
-                val rightCard = buildPreviewCard(currentTabs[i + 1], i + 1, i + 1 == currentActiveIndex, showHost = true, cornerDp = 18f)
-                row.addView(rightCard, LayoutParams(0, cardH, 1f).apply {
-                    marginStart = gap / 2
+            for (c in 0 until cols) {
+                val idx = i + c
+                val cell: View = if (idx < currentTabs.size) {
+                    buildPreviewCard(currentTabs[idx], idx, idx == currentActiveIndex, showHost = true, cornerDp = 20f)
+                } else {
+                    View(context)
+                }
+                row.addView(cell, LayoutParams(0, if (idx < currentTabs.size) cardH else 1, 1f).apply {
+                    if (c > 0) marginStart = gap / 2
+                    if (c < cols - 1) marginEnd = gap / 2
                 })
-            } else {
-                row.addView(View(context), LayoutParams(0, 1, 1f).apply { marginStart = gap / 2 })
             }
             gridCol.addView(row)
-            i += 2
+            i += cols
         }
         val scroll = YueTheme.createScrollView(context, gridCol).apply {
             post {
@@ -371,17 +399,17 @@ class YueTabSwitcherView(
             val hPad = YueTheme.dp(context, 16f)
             setPadding(hPad, YueTheme.dp(context, 8f), hPad, YueTheme.dp(context, 18f))
         }
-        val cardH = YueTheme.dp(context, 226f)
-        val gap = YueTheme.dp(context, 14f)
+        val cardH = YueTheme.dp(context, 162f)
+        val gap = YueTheme.dp(context, 12f)
         val swipeW = (context.resources.displayMetrics.widthPixels - YueTheme.dp(context, 32f)).coerceAtLeast(1)
         currentTabs.forEachIndexed { idx, tab ->
-            val card = buildPreviewCard(tab, idx, idx == currentActiveIndex, showHost = true, cornerDp = 18f)
+            val card = buildPreviewCard(tab, idx, idx == currentActiveIndex, showHost = true, cornerDp = 20f)
             attachSwipeHorizontalToClose(card, idx, swipeW)
             listCol.addView(card, LayoutParams(LayoutParams.MATCH_PARENT, cardH).apply {
                 bottomMargin = gap
             })
         }
-        val scroll = YueTheme.createScrollView(context, listCol).apply {
+        val scroll = YueTheme.createScrollView(context, listCol, maxWidthDp = 620f).apply {
             post {
                 val y = (currentActiveIndex * (cardH + gap) - gap).coerceAtLeast(0)
                 scrollTo(0, y)
@@ -395,9 +423,9 @@ class YueTabSwitcherView(
     private fun renderHorizontalCarousel() {
         val metrics = context.resources.displayMetrics
         val isLandscape = metrics.widthPixels > metrics.heightPixels
-        val cardW = (metrics.widthPixels * if (isLandscape) 0.42f else 0.76f).toInt().coerceAtLeast(YueTheme.dp(context, 220f))
-        val maxSafeH = (metrics.heightPixels * 0.62f).toInt().coerceAtLeast(YueTheme.dp(context, 180f))
-        val cardH = (metrics.heightPixels * 0.56f).toInt().coerceAtMost(maxSafeH)
+        val cardW = (metrics.widthPixels * if (isLandscape) 0.38f else 0.66f).toInt().coerceAtLeast(YueTheme.dp(context, 200f))
+        val maxSafeH = (metrics.heightPixels * 0.50f).toInt().coerceAtLeast(YueTheme.dp(context, 180f))
+        val cardH = (metrics.heightPixels * 0.46f).toInt().coerceAtMost(maxSafeH)
         val gap = YueTheme.dp(context, 14f)
         val step = cardW + gap
         val sidePad = ((metrics.widthPixels - cardW) / 2).coerceAtLeast(YueTheme.dp(context, 22f))
@@ -408,7 +436,7 @@ class YueTabSwitcherView(
         }
         val cards = mutableListOf<View>()
         currentTabs.forEachIndexed { idx, tab ->
-            val card = buildPreviewCard(tab, idx, idx == currentActiveIndex, showHost = true, cornerDp = 18f)
+            val card = buildPreviewCard(tab, idx, idx == currentActiveIndex, showHost = true, cornerDp = 22f)
             attachSwipeUpToClose(card, idx, cardH)
             cards.add(card)
             row.addView(card, LayoutParams(cardW, cardH).apply {
@@ -592,7 +620,7 @@ class YueTabSwitcherView(
         currentTabs.forEachIndexed { idx, tab ->
             val isActive = idx == currentActiveIndex
             val strokeColor = if (isActive) palette.accent else palette.divider
-            val strokeDp = if (isActive) 2f else 0.9f
+            val strokeDp = if (isActive) 2.5f else 1.25f
             val rowCard = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -656,7 +684,7 @@ class YueTabSwitcherView(
                 bottomMargin = YueTheme.dp(context, 8f)
             })
         }
-        val scroll = YueTheme.createScrollView(context, col).apply {
+        val scroll = YueTheme.createScrollView(context, col, maxWidthDp = 620f).apply {
             post {
                 val y = (currentActiveIndex * approxRowStep - approxRowStep).coerceAtLeast(0)
                 scrollTo(0, y)
@@ -667,6 +695,15 @@ class YueTabSwitcherView(
         ))
     }
 
+    private fun blendColors(base: Int, tint: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val inv = 1f - t
+        val r = (Color.red(base) * inv + Color.red(tint) * t).toInt()
+        val g = (Color.green(base) * inv + Color.green(tint) * t).toInt()
+        val b = (Color.blue(base) * inv + Color.blue(tint) * t).toInt()
+        return Color.rgb(r, g, b)
+    }
+
     private fun buildPreviewCard(
         tab: TabManager.BrowserTab,
         index: Int,
@@ -674,32 +711,68 @@ class YueTabSwitcherView(
         showHost: Boolean,
         cornerDp: Float = 18f
     ): LinearLayout {
-        val strokeColor = if (isActive) palette.accent else palette.divider
-        val strokeDp = if (isActive) 2.2f else 1f
-        val cardBg = YueTheme.settingsCard(palette)
+        val cardSurface = YueTheme.settingsCard(palette)
+        val frameFill = if (isActive) {
+            palette.accent
+        } else {
+            blendColors(cardSurface, palette.accent, if (palette.isDark) 0.16f else 0.10f)
+        }
+        val frameStroke = if (isActive) palette.accent else blendColors(palette.divider, palette.accent, 0.22f)
+        val frameStrokeDp = if (isActive) 0f else 0.9f
+        val headerFg = if (isActive) YueTheme.onAccent(palette) else palette.textPrimary
+        val subFg = if (isActive) YueTheme.withAlpha(headerFg, 200) else palette.textSecondary
+        val badgeBg = if (isActive) YueTheme.withAlpha(headerFg, 38) else palette.accentSoft
+        val badgeFg = if (isActive) headerFg else palette.accent
+        val closeBg = if (isActive) {
+            YueTheme.withAlpha(headerFg, 34)
+        } else {
+            YueTheme.withAlpha(palette.textPrimary, if (palette.isDark) 24 else 14)
+        }
+
+        val framePad = YueTheme.dp(context, 4f)
+        val cornerPx = YueTheme.dpF(context, cornerDp)
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = YueTheme.ripple(context, cardBg, cornerDp, palette.isDark)
-            // Draw stroke OVER children so opaque thumbnails never cover the left/right/bottom border
-            foreground = YueTheme.rounded(Color.TRANSPARENT, cornerDp, context, strokeColor, strokeDp)
+            background = YueTheme.rounded(frameFill, cornerDp, context, frameStroke, frameStrokeDp)
             clipToOutline = true
-            elevation = YueTheme.dpF(context, if (isActive) 4f else 1.5f)
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cornerPx)
+                }
+            }
+            setPadding(framePad, 0, framePad, framePad)
+            elevation = 0f
         }
         val titleRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(if (isActive) palette.accentSoft else cardBg)
-            setPadding(YueTheme.dp(context, 10f), YueTheme.dp(context, 4f), YueTheme.dp(context, 4f), YueTheme.dp(context, 4f))
+            setPadding(YueTheme.dp(context, 6f), YueTheme.dp(context, 6f), YueTheme.dp(context, 4f), YueTheme.dp(context, 6f))
         }
         val titleText = tab.title.ifBlank { if (tab.isNtp) context.getString(R.string.new_tab) else tab.url }
-        val titleCol = LinearLayout(context).apply { orientation = VERTICAL }
-        titleCol.addView(YueTheme.text(context, titleText, 12.5f, if (isActive) palette.accent else palette.textPrimary, medium = true).apply {
+        val siteBadge = if (tab.isNtp) {
+            YueIcons.iconView(context, YueIcons.YUE_MOON, badgeFg, 13f, 24f).apply {
+                background = YueTheme.rounded(badgeBg, 8f, context)
+            }
+        } else {
+            YueTheme.text(context, titleText.take(1).uppercase(), 11.5f, badgeFg, medium = true).apply {
+                gravity = Gravity.CENTER
+                background = YueTheme.rounded(badgeBg, 8f, context)
+                layoutParams = LayoutParams(YueTheme.dp(context, 24f), YueTheme.dp(context, 24f))
+            }
+        }
+        titleRow.addView(siteBadge)
+
+        val titleCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(YueTheme.dp(context, 7f), 0, YueTheme.dp(context, 5f), 0)
+        }
+        titleCol.addView(YueTheme.text(context, titleText, 12.5f, headerFg, medium = true).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
         if (showHost) {
             val sub = if (tab.isNtp) "yue://newtab" else YueNative.nativeExtractHost(tab.url).ifEmpty { tab.url }
-            titleCol.addView(YueTheme.text(context, sub, 10.5f, palette.textSecondary).apply {
+            titleCol.addView(YueTheme.text(context, sub, 10f, subFg).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
@@ -709,16 +782,25 @@ class YueTabSwitcherView(
         val closeBtn = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = context.getString(R.string.close)
-            setImageDrawable(YueIcons.stroke(context, YueIcons.CLOSE, palette.textSecondary, 15.5f))
-            background = YueTheme.ripple(context, Color.TRANSPARENT, 20f, palette.isDark)
-            layoutParams = LayoutParams(YueTheme.dp(context, 40f), YueTheme.dp(context, 40f))
+            setImageDrawable(YueIcons.stroke(context, YueIcons.CLOSE, headerFg, 13f))
+            background = YueTheme.ripple(context, closeBg, 13f, palette.isDark || isActive)
+            layoutParams = LayoutParams(YueTheme.dp(context, 26f), YueTheme.dp(context, 26f))
             setOnClickListener { callbacks.onCloseTab(index) }
         }
         titleRow.addView(closeBtn)
         card.addView(titleRow)
 
+        val innerCornerDp = (cornerDp - 5f).coerceAtLeast(12f)
+        val innerCornerPx = YueTheme.dpF(context, innerCornerDp)
+        val previewBg = YueTheme.settingsCanvas(palette)
         val preview = FrameLayout(context).apply {
-            setBackgroundColor(palette.bg)
+            background = YueTheme.rounded(previewBg, innerCornerDp, context)
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, innerCornerPx)
+                }
+            }
         }
         val bmp = tab.thumbnail
         if (bmp != null && !bmp.isRecycled) {
@@ -727,9 +809,15 @@ class YueTabSwitcherView(
                 scaleType = ImageView.ScaleType.CENTER_CROP
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         } else if (tab.isNtp) {
+            preview.addView(View(context).apply {
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(YueTheme.withAlpha(palette.accent, if (palette.isDark) 32 else 18), Color.TRANSPARENT)
+                )
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             preview.addView(ImageView(context).apply {
                 scaleType = ImageView.ScaleType.CENTER
-                setImageDrawable(YueIcons.brandEmblem(context, palette.accent, 34f))
+                setImageDrawable(YueIcons.brandEmblem(context, palette.accent, 38f))
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         } else {
             val placeholder = LinearLayout(context).apply {

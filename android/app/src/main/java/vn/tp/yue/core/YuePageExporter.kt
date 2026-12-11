@@ -258,6 +258,161 @@ object YuePageExporter {
         }.getOrNull()
     }
 
+    fun addToHomeScreen(
+        act: Activity,
+        wv: WebView,
+        rawUrl: String,
+        rawTitle: String,
+        palette: vn.tp.yue.ui.YueTheme.Palette,
+        scope: CoroutineScope
+    ) {
+        if (act.isFinishing || act.isDestroyed) return
+        if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) return
+        val fallbackTitle = rawTitle.ifBlank {
+            vn.tp.yue.nativecore.YueNative.nativeExtractHost(rawUrl).ifBlank { rawUrl }
+        }
+        val js = "(function(){var m=document.querySelector('link[rel=\"manifest\" i]');" +
+            "var ic=document.querySelector('link[rel~=\"apple-touch-icon\" i],link[rel~=\"icon\" i],link[rel=\"shortcut icon\" i]');" +
+            "return JSON.stringify({title:document.title||'',manifest:m?m.href:'',icon:ic?ic.href:''});})()"
+        wv.evaluateJavascript(js) { res ->
+            var pageTitle = fallbackTitle
+            var manifestUrl = ""
+            var iconUrl = ""
+            try {
+                val cleanJson = res?.trim()?.let {
+                    if (it.startsWith("\"") && it.endsWith("\"")) {
+                        org.json.JSONTokener(it).nextValue() as? String
+                    } else it
+                }
+                if (!cleanJson.isNullOrBlank() && cleanJson != "null") {
+                    val obj = org.json.JSONObject(cleanJson)
+                    pageTitle = obj.optString("title", "").ifBlank { fallbackTitle }
+                    manifestUrl = obj.optString("manifest", "")
+                    iconUrl = obj.optString("icon", "")
+                }
+            } catch (_: Exception) {
+            }
+
+            vn.tp.yue.ui.YueDialogs.showTextInput(
+                ctx = act,
+                title = act.getString(vn.tp.yue.R.string.add_to_home_screen),
+                hint = pageTitle,
+                initialValue = pageTitle,
+                message = act.getString(vn.tp.yue.R.string.add_to_home_screen_desc),
+                positiveText = act.getString(vn.tp.yue.R.string.add),
+                negativeText = act.getString(vn.tp.yue.R.string.cancel),
+                iconPath = vn.tp.yue.ui.YueIcons.PLUS,
+                palette = palette
+            ) { enteredLabel ->
+                val label = enteredLabel.trim().ifBlank { pageTitle }
+                scope.launch(Dispatchers.IO) {
+                    var resolvedIconUrl = iconUrl
+                    if (manifestUrl.startsWith("http://") || manifestUrl.startsWith("https://")) {
+                        runCatching {
+                            val conn = (java.net.URL(manifestUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 6000
+                                readTimeout = 6000
+                                instanceFollowRedirects = true
+                            }
+                            if (conn.responseCode in 200..299) {
+                                val text = conn.inputStream.bufferedReader().use { it.readText().take(262_144) }
+                                val mObj = org.json.JSONObject(text)
+                                val icons = mObj.optJSONArray("icons")
+                                if (icons != null && icons.length() > 0) {
+                                    var bestSrc = ""
+                                    var bestSize = 0
+                                    for (i in 0 until icons.length()) {
+                                        val item = icons.optJSONObject(i) ?: continue
+                                        val src = item.optString("src", "")
+                                        val sz = item.optString("sizes", "").substringBefore("x").toIntOrNull() ?: 0
+                                        if (src.isNotBlank() && sz >= bestSize) {
+                                            bestSize = sz
+                                            bestSrc = src
+                                        }
+                                    }
+                                    if (bestSrc.isNotBlank()) {
+                                        resolvedIconUrl = java.net.URL(java.net.URL(manifestUrl), bestSrc).toString()
+                                    }
+                                }
+                            }
+                            conn.disconnect()
+                        }
+                    }
+                    var bmp: Bitmap? = null
+                    if (resolvedIconUrl.startsWith("http://") || resolvedIconUrl.startsWith("https://")) {
+                        bmp = runCatching {
+                            val conn = (java.net.URL(resolvedIconUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 6000
+                                readTimeout = 6000
+                                instanceFollowRedirects = true
+                            }
+                            val raw = if (conn.responseCode in 200..299) {
+                                android.graphics.BitmapFactory.decodeStream(conn.inputStream)
+                            } else null
+                            conn.disconnect()
+                            raw?.let { Bitmap.createScaledBitmap(it, 192, 192, true) }
+                        }.getOrNull()
+                    }
+                    val finalBmp = bmp ?: createShortcutMonogram(label, palette.accent)
+                    withContext(Dispatchers.Main) {
+                        pinHomeShortcut(act, rawUrl, label, finalBmp)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun createShortcutMonogram(label: String, accentColor: Int): Bitmap {
+        val size = 192
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
+        c.drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), 44f, 44f, bgPaint)
+        val txtPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 84f
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val ch = label.trim().take(1).uppercase().ifEmpty { "Y" }
+        val y = size / 2f - (txtPaint.descent() + txtPaint.ascent()) / 2f
+        c.drawText(ch, size / 2f, y, txtPaint)
+        return bmp
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pinHomeShortcut(act: Activity, url: String, label: String, iconBmp: Bitmap) {
+        if (act.isFinishing || act.isDestroyed) return
+        val launchIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+            setPackage(act.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val sm = act.getSystemService(android.content.pm.ShortcutManager::class.java)
+            if (sm != null && sm.isRequestPinShortcutSupported) {
+                val id = "yue_pin_${url.hashCode()}"
+                val info = android.content.pm.ShortcutInfo.Builder(act, id)
+                    .setShortLabel(label.take(24))
+                    .setLongLabel(label.take(48))
+                    .setIcon(android.graphics.drawable.Icon.createWithBitmap(iconBmp))
+                    .setIntent(launchIntent)
+                    .build()
+                sm.requestPinShortcut(info, null)
+                Toast.makeText(act, act.getString(vn.tp.yue.R.string.add_to_home_screen_done), Toast.LENGTH_SHORT).show()
+                return
+            }
+            Toast.makeText(act, act.getString(vn.tp.yue.R.string.add_to_home_screen_unsupported), Toast.LENGTH_SHORT).show()
+        } else {
+            val addIntent = Intent("com.android.launcher.action.INSTALL_SHORTCUT").apply {
+                putExtra(Intent.EXTRA_SHORTCUT_INTENT, launchIntent)
+                putExtra(Intent.EXTRA_SHORTCUT_NAME, label.take(24))
+                putExtra(Intent.EXTRA_SHORTCUT_ICON, iconBmp)
+            }
+            act.sendBroadcast(addIntent)
+            Toast.makeText(act, act.getString(vn.tp.yue.R.string.add_to_home_screen_done), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun sanitizeFilename(raw: String): String =
         raw.replace(Regex("[^a-zA-Z0-9._\\- ]"), "_").trim().take(48).ifEmpty { "Yue_Page" }
 }

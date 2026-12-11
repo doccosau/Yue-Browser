@@ -151,7 +151,7 @@ class YueExtensionsStoreActivity : Activity() {
             val hPad = YueTheme.dp(this@YueExtensionsStoreActivity, 16f)
             setPadding(hPad, YueTheme.dp(this@YueExtensionsStoreActivity, 4f), hPad, YueTheme.dp(this@YueExtensionsStoreActivity, 24f))
         }
-        rootCol.addView(YueTheme.createScrollView(this, discoverListCol), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        rootCol.addView(YueTheme.createScrollView(this, discoverListCol, maxWidthDp = 680f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(rootCol)
         loadCatalog(forceRefresh = false, remoteQuery = "")

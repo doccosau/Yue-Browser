@@ -159,7 +159,7 @@ class YueExtensionDetailActivity : Activity() {
             val hPad = YueTheme.dp(this@YueExtensionDetailActivity, 16f)
             setPadding(hPad, YueTheme.dp(this@YueExtensionDetailActivity, 6f), hPad, YueTheme.dp(this@YueExtensionDetailActivity, 20f))
         }
-        rootCol.addView(YueTheme.createScrollView(this, bodyCol), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        rootCol.addView(YueTheme.createScrollView(this, bodyCol, maxWidthDp = 680f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         rootCol.addView(View(this).apply {
             setBackgroundColor(palette.divider)

@@ -69,9 +69,12 @@ class YueOmniboxOverlay(
 
     init {
         orientation = VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
         visibility = View.GONE
         isClickable = true
         isFocusable = true
+
+        val panelW = YueTheme.responsiveWidthPx(context, 640f)
 
         val bar = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -135,7 +138,7 @@ class YueOmniboxOverlay(
         bar.addView(inputEt, LayoutParams(0, YueTheme.dp(context, 42f), 1f))
         bar.addView(qrBtn)
         bar.addView(clearOrMicBtn)
-        addView(bar)
+        addView(bar, LayoutParams(panelW, LayoutParams.WRAP_CONTENT))
 
         currentHostTv = YueTheme.text(context, "", 13f, palette.textSecondary, medium = true).apply {
             maxLines = 1
@@ -172,10 +175,10 @@ class YueOmniboxOverlay(
             addView(shareCurrentBtn)
             addView(qrCurrentBtn)
         }
-        addView(currentActionRow)
+        addView(currentActionRow, LayoutParams(panelW, LayoutParams.WRAP_CONTENT))
 
         listCol = LinearLayout(context).apply { orientation = VERTICAL }
-        val scroll = YueTheme.createScrollView(context, listCol)
+        val scroll = YueTheme.createScrollView(context, listCol, maxWidthDp = 640f)
         addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
     }
 

@@ -257,7 +257,7 @@ class YueSecureDnsActivity : Activity() {
             topMargin = YueTheme.dp(this@YueSecureDnsActivity, 12f)
         })
 
-        root.addView(YueTheme.createScrollView(this, body), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(YueTheme.createScrollView(this, body, maxWidthDp = 680f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
     }
 

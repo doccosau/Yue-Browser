@@ -461,16 +461,34 @@ object YueTheme {
         pb.progressBackgroundTintList = ColorStateList.valueOf(palette.pillBg)
     }
 
-    fun createScrollView(ctx: Context, content: View? = null): ScrollView {
+    fun screenWidthDp(ctx: Context): Int = ctx.resources.configuration.screenWidthDp
+
+    fun isWideScreen(ctx: Context): Boolean = screenWidthDp(ctx) >= 600
+
+    fun isExpandedScreen(ctx: Context): Boolean = screenWidthDp(ctx) >= 840
+
+    fun responsiveWidthPx(ctx: Context, maxDp: Float): Int {
+        val wPx = ctx.resources.displayMetrics.widthPixels
+        val maxPx = dp(ctx, maxDp)
+        return if (wPx > maxPx) maxPx else android.view.ViewGroup.LayoutParams.MATCH_PARENT
+    }
+
+    fun responsiveDialogWidthPx(ctx: Context, maxDp: Float): Int {
+        return minOf(ctx.resources.displayMetrics.widthPixels, dp(ctx, maxDp))
+    }
+
+    fun createScrollView(ctx: Context, content: View? = null, maxWidthDp: Float = 0f): ScrollView {
         return ScrollView(ctx).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
             if (content != null) {
+                val w = if (maxWidthDp > 0f) responsiveWidthPx(ctx, maxWidthDp) else android.view.ViewGroup.LayoutParams.MATCH_PARENT
                 addView(
                     content,
                     android.widget.FrameLayout.LayoutParams(
-                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                        w,
+                        android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER_HORIZONTAL
                     )
                 )
             }

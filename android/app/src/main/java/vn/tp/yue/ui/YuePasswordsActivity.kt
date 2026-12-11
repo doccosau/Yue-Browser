@@ -100,7 +100,7 @@ class YuePasswordsActivity : Activity() {
             val hPad = YueTheme.dp(this@YuePasswordsActivity, 16f)
             setPadding(hPad, YueTheme.dp(this@YuePasswordsActivity, 4f), hPad, YueTheme.dp(this@YuePasswordsActivity, 24f))
         }
-        rootCol.addView(YueTheme.createScrollView(this, listCol), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        rootCol.addView(YueTheme.createScrollView(this, listCol, maxWidthDp = 680f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(rootCol)
         reloadList()
     }

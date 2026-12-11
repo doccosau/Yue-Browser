@@ -265,6 +265,12 @@ class YueToolbarHost(
             backBtn = makeIconBtn(ctx, YueIcons.BACK, ctx.getString(R.string.back), { callbacks.onBackLongClicked() }) { callbacks.onBackClicked() }
             bar.addView(backBtn)
         } else {
+            if (preset == BrowserLayoutPreset.VIVALDI_TABS && YueTheme.isWideScreen(ctx)) {
+                backBtn = makeIconBtn(ctx, YueIcons.BACK, ctx.getString(R.string.back), { callbacks.onBackLongClicked() }) { callbacks.onBackClicked() }
+                bar.addView(backBtn)
+                fwdBtn = makeIconBtn(ctx, YueIcons.FORWARD, ctx.getString(R.string.forward)) { callbacks.onForwardClicked() }
+                bar.addView(fwdBtn)
+            }
             homeBtn = makeIconBtn(ctx, YueIcons.HOME, ctx.getString(R.string.home), { callbacks.onHomeLongClicked() }) { callbacks.onHomeClicked() }
             bar.addView(homeBtn)
         }

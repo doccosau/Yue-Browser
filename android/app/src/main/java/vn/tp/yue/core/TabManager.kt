@@ -22,6 +22,7 @@ class TabManager(
         var title: String = "",
         var webView: WebView? = null,
         var desktopMode: Boolean = false,
+        var manualDesktopOverride: Boolean? = null,
         var progress: Int = 100,
         var isLoading: Boolean = false,
         var sslBypassedHost: String = "",

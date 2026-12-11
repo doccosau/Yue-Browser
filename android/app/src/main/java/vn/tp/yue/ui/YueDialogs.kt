@@ -91,7 +91,7 @@ object YueDialogs {
     ): Dialog? {
         if (!canShow(ctx)) return null
         val pal = resolvePalette(ctx, palette)
-        val dialog = Dialog(ctx)
+        val dialog = Dialog(ctx, android.R.style.Theme_Translucent_NoTitleBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setCancelable(cancelable)
         dialog.setCanceledOnTouchOutside(cancelable)
@@ -101,13 +101,22 @@ object YueDialogs {
 
         val outer = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = (if (asBottomSheet) Gravity.BOTTOM else Gravity.CENTER) or Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
             val h = YueTheme.dp(ctx, if (asBottomSheet) 10f else 18f)
             val b = YueTheme.dp(ctx, if (asBottomSheet) 10f else 18f)
             setPadding(h, YueTheme.dp(ctx, 12f), h, b)
+            if (cancelable) {
+                setOnClickListener { dialog.cancel() }
+            }
         }
         val cardBg = YueTheme.settingsCard(pal)
+        val cardRadiusPx = YueTheme.dpF(ctx, 24f)
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
+            isClickable = true
+            isFocusable = true
             background = YueTheme.rounded(
                 cardBg,
                 24f,
@@ -115,6 +124,12 @@ object YueDialogs {
                 if (pal.isDark) pal.divider else 0,
                 if (pal.isDark) 0.9f else 0f
             )
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, cardRadiusPx)
+                }
+            }
             elevation = YueTheme.dpF(ctx, 12f)
             setPadding(
                 YueTheme.dp(ctx, 18f),
@@ -123,7 +138,7 @@ object YueDialogs {
                 YueTheme.dp(ctx, 16f)
             )
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                YueTheme.responsiveWidthPx(ctx, if (asBottomSheet) 520f else 460f),
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
@@ -230,6 +245,7 @@ object YueDialogs {
                     gravity = Gravity.CENTER
                     maxLines = if (useVertical) 1 else 2
                     ellipsize = TextUtils.TruncateAt.END
+                    minHeight = YueTheme.dp(ctx, 44f)
                     background = YueTheme.ripple(ctx, bg, 14f, pal.isDark)
                     setPadding(
                         YueTheme.dp(ctx, 12f),
@@ -250,7 +266,7 @@ object YueDialogs {
                 } else {
                     btnRow.addView(btn, LinearLayout.LayoutParams(
                         0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT,
                         1f
                     ).apply { if (idx < ordered.lastIndex) marginEnd = YueTheme.dp(ctx, 8f) })
                 }
@@ -265,9 +281,12 @@ object YueDialogs {
         dialog.setContentView(outer)
         dialog.window?.apply {
             decorView.setPadding(0, 0, 0, 0)
+            decorView.setBackgroundColor(Color.TRANSPARENT)
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.48f)
             setGravity(if (asBottomSheet) Gravity.BOTTOM else Gravity.CENTER)
-            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             if (containsEditText(body)) {
                 setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             }

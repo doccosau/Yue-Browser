@@ -63,6 +63,24 @@ object YuePrefsClient {
     const val KEY_READER_SERIF = "reader_serif"          // "1" or "0"
     const val KEY_READER_LINE_SPACING = "reader_line_sp" // percent int e.g. 140, 165, 190
     const val KEY_SHIELDS_GENERATION = "shields_gen"     // monotonic counter for cross-process cache sync
+    const val KEY_GLOBAL_JS_ENABLED = "site_global_js"
+    const val KEY_COOKIES_POLICY = "site_cookies_policy" // 0=allow all, 1=block 3p (default), 2=block all
+    const val KEY_LOAD_IMAGES = "site_load_images"
+    const val KEY_GLOBAL_POPUPS = "site_global_popups"
+    const val KEY_GLOBAL_LOCATION = "site_global_location" // 0=ask, 1=block
+    const val KEY_GLOBAL_CAMERA_MIC = "site_global_cam_mic" // 0=ask, 1=block
+    const val KEY_GLOBAL_DRM = "site_global_drm" // 0=allow, 1=block
+    const val KEY_GLOBAL_DESKTOP_DEFAULT = "site_global_desktop"
+    const val KEY_DO_NOT_TRACK = "site_do_not_track"
+    const val KEY_HTTPS_FIRST = "site_https_first"
+    const val KEY_CLEAR_ON_EXIT = "clear_on_exit" // 0=off, 1=history, 2=cookies+cache, 3=all
+    const val KEY_PULL_TO_REFRESH = "pull_to_refresh"
+    const val KEY_RESTORE_TABS_ON_START = "restore_tabs_on_start"
+    const val KEY_SEARCH_CUSTOM_URL = "search_custom_url"
+    const val KEY_FORCE_DARK_WEB = "force_dark_web"
+    const val KEY_ONBOARDING_DONE = "onboarding_done"
+    const val KEY_AUTO_TABLET_UI = "auto_tablet_ui"
+    const val KEY_AUTO_DESKTOP_WIDE = "auto_desktop_wide"
 
     private val incognitoSiteOverrides = ConcurrentHashMap<String, SiteSetting>()
 
@@ -178,6 +196,14 @@ object YuePrefsClient {
         "duckduckgo" -> "https://duckduckgo.com/?q=%s"
         "bing" -> "https://www.bing.com/search?q=%s"
         "coccoc" -> "https://coccoc.com/search?query=%s"
+        "custom" -> {
+            val raw = getString(ctx, KEY_SEARCH_CUSTOM_URL, "").trim()
+            if (raw.startsWith("http://") || raw.startsWith("https://")) {
+                if (raw.contains("%s")) raw else if (raw.contains("?")) "$raw&q=%s" else "${raw.trimEnd('/')}/search?q=%s"
+            } else {
+                "https://www.google.com/search?q=%s"
+            }
+        }
         else -> "https://www.google.com/search?q=%s"
     }
 

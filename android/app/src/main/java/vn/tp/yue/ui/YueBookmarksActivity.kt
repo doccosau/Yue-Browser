@@ -77,7 +77,7 @@ class YueBookmarksActivity : Activity() {
             val hPad = YueTheme.dp(this@YueBookmarksActivity, 16f)
             setPadding(hPad, YueTheme.dp(this@YueBookmarksActivity, 2f), hPad, YueTheme.dp(this@YueBookmarksActivity, 24f))
         }
-        root.addView(YueTheme.createScrollView(this, listCol), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(YueTheme.createScrollView(this, listCol, maxWidthDp = 680f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(root)
         reloadData()

@@ -72,7 +72,7 @@ class YueShieldsActivity : Activity() {
             val hPad = YueTheme.dp(this@YueShieldsActivity, 16f)
             setPadding(hPad, YueTheme.dp(this@YueShieldsActivity, 4f), hPad, YueTheme.dp(this@YueShieldsActivity, 24f))
         }
-        root.addView(YueTheme.createScrollView(this, bodyCol), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(YueTheme.createScrollView(this, bodyCol, maxWidthDp = 680f), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         renderBody()
     }
