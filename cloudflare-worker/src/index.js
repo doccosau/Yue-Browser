@@ -14,6 +14,19 @@ const GITHUB_HEADERS = {
   "Accept": "application/vnd.github+json"
 };
 
+// Only Yue's own releases are proxied; the endpoint is not a general GitHub API relay.
+const OTA_ALLOWED_REPOS = new Set(["doccosau/yue-browser"]);
+
+/** True when `?key=` matches the ADMIN_KEY secret (set with `wrangler secret put ADMIN_KEY`). */
+function isAdmin(env, url) {
+  const expected = env.ADMIN_KEY;
+  const given = url.searchParams.get("key") || "";
+  if (!expected || given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+  return diff === 0;
+}
+
 const AWESOME_LIST_URL = "https://raw.githubusercontent.com/awesome-scripts/awesome-userscripts/master/README.md";
 
 // Core curated upstream scripts (always valid HTTPS .user.js URLs auto-parsed for live version & headers)
@@ -111,8 +124,14 @@ export default {
     }
 
     if (url.pathname === "/extensions.json") {
-      const force = url.searchParams.get("refresh") === "1";
-      const reset = url.searchParams.get("reset") === "1";
+      const wantsRefresh = url.searchParams.get("refresh") === "1";
+      const wantsReset = url.searchParams.get("reset") === "1";
+      // Manual rebuilds cost GitHub subrequests and KV writes, so only the maintainer may trigger them.
+      if ((wantsRefresh || wantsReset) && !isAdmin(env, url)) {
+        return corsJson({ error: "Forbidden" }, 403);
+      }
+      const force = wantsRefresh;
+      const reset = wantsReset;
       const previous = reset ? null : await readCatalog(env, request);
       let catalog = (force || reset) ? null : previous;
       if (!catalog) {
@@ -131,8 +150,8 @@ export default {
 
     if (url.pathname === "/ota") {
       const repo = url.searchParams.get("repo") || "doccosau/Yue-Browser";
-      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
-        return corsJson({ error: "Invalid repo parameter" }, 400);
+      if (!OTA_ALLOWED_REPOS.has(repo.toLowerCase())) {
+        return corsJson({ error: "Repo not allowed" }, 400);
       }
       const ota = await getCachedOtaRelease(env, request, repo, ctx);
       return corsJson(ota.body, ota.status, 900);
