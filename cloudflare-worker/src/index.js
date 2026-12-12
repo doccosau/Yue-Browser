@@ -18,6 +18,7 @@ const AWESOME_LIST_URL = "https://raw.githubusercontent.com/awesome-scripts/awes
 
 // Core curated upstream scripts (always valid HTTPS .user.js URLs auto-parsed for live version & headers)
 const ESSENTIAL_SEEDS = [
+  { codeUrl: "https://raw.githubusercontent.com/doccosau/Yue-Browser/main/extensions/yue-voice-reader.user.js", homeUrl: "https://doccosau.github.io/Yue-Browser/", stars: 99999 },
   { codeUrl: "https://raw.githubusercontent.com/Anarios/return-youtube-dislike/main/Extensions/UserScript/Return%20Youtube%20Dislike.user.js", homeUrl: "https://github.com/Anarios/return-youtube-dislike", stars: 13900 },
   { codeUrl: "https://raw.githubusercontent.com/zerodytrash/Simple-YouTube-Age-Restriction-Bypass/main/dist/Simple-YouTube-Age-Restriction-Bypass.user.js", homeUrl: "https://github.com/zerodytrash/Simple-YouTube-Age-Restriction-Bypass", stars: 2500 },
   { codeUrl: "https://raw.githubusercontent.com/TheRealJoelmatic/RemoveAdblockThing/main/Youtube-Ad-blocker-Reminder-Remover.user.js", homeUrl: "https://github.com/TheRealJoelmatic/RemoveAdblockThing", stars: 6000 },
