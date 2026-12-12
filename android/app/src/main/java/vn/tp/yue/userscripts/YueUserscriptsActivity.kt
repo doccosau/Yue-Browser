@@ -368,10 +368,20 @@ class YueUserscriptsActivity : Activity() {
         }
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val cleanVer = item.version.trim().let { if (it.startsWith("v", true)) it else "v$it" }
-        titleCol.addView(YueTheme.text(this, "${item.name}  $cleanVer", 14.5f, palette.textPrimary, medium = true).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        })
+        val titleLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(YueTheme.text(this@YueUserscriptsActivity, "${item.name}  $cleanVer", 14.5f, palette.textPrimary, medium = true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (vn.tp.yue.ui.YueSheets.isOfficialExtension(item.author, item.sourceUrl, item.namespace)) {
+                addView(vn.tp.yue.ui.YueSheets.createVerifiedBadgeView(this@YueUserscriptsActivity, palette, item.name, 17f).apply {
+                    setPadding(YueTheme.dp(this@YueUserscriptsActivity, 6f), 0, 0, 0)
+                })
+            }
+        }
+        titleCol.addView(titleLine)
         val patternPreview = item.matchRules.lines().firstOrNull { it.isNotBlank() } ?: item.includeRules.lines().firstOrNull { it.isNotBlank() } ?: "*://*/*"
         val sub = buildString {
             append(item.description.ifBlank { patternPreview })

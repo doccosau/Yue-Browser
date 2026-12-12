@@ -245,6 +245,7 @@ object YueOnboardingDialog {
                             setPadding(YueTheme.dp(act, 16f), YueTheme.dp(act, 13f), YueTheme.dp(act, 16f), YueTheme.dp(act, 13f))
                             setOnClickListener {
                                 YuePrefsClient.putInt(act, YuePrefsClient.KEY_THEME_MODE, mode)
+                                vn.tp.yue.userscripts.YueUserscriptEngine.invalidate()
                                 onAppearanceChanged()
                                 renderStep()
                             }

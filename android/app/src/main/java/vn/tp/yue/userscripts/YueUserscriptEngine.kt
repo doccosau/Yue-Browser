@@ -3,6 +3,7 @@ package vn.tp.yue.userscripts
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -18,6 +19,7 @@ import vn.tp.yue.core.TabManager
 import vn.tp.yue.data.YuePrefsClient
 import vn.tp.yue.downloads.DownloadCoordinator
 import vn.tp.yue.nativecore.YueNative
+import vn.tp.yue.ui.YueTheme
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -88,6 +90,7 @@ object YueUserscriptEngine {
     fun clearTabTelemetry(tabId: Int) {
         tabStatuses.remove(tabId)
         tabMenuCommands.remove(tabId)
+        YueTtsController.stop(tabId)
     }
 
     /**
@@ -119,10 +122,13 @@ object YueUserscriptEngine {
         tabMenuCommands[tabId]?.values?.toList()?.sortedBy { it.scriptName.lowercase(Locale.ROOT) } ?: emptyList()
 
     fun invokeMenuCommand(wv: WebView?, cmdId: String) {
+        android.util.Log.w("YueTts", "invokeMenuCommand cmdId=$cmdId wv=${wv != null}")
         wv ?: return
         val qId = JSONObject.quote(cmdId)
         wv.post {
-            wv.evaluateJavascript("if(window.__yueGmRuntime)window.__yueGmRuntime.invokeMenu($qId);", null)
+            wv.evaluateJavascript("(function(){try{if(!window.__yueGmRuntime)return 'no_rt';return window.__yueGmRuntime.invokeMenu($qId);}catch(e){return 'js_err:'+e;}})();") { res ->
+                android.util.Log.w("YueTts", "invokeMenu evalResult=$res")
+            }
         }
     }
 
@@ -224,6 +230,9 @@ object YueUserscriptEngine {
     fun isGmStoreEmpty(ctx: Context, scriptId: Long): Boolean =
         getOrLoadGmMap(ctx, scriptId).isEmpty()
 
+    fun getGmStoreSnapshot(ctx: Context, scriptId: Long): Map<String, String> =
+        getOrLoadGmMap(ctx, scriptId).toSortedMap(String.CASE_INSENSITIVE_ORDER)
+
     private fun loadGmStoreJson(ctx: Context, scriptId: Long): String {
         val map = getOrLoadGmMap(ctx, scriptId)
         if (map.isEmpty()) return "{}"
@@ -269,6 +278,9 @@ object YueUserscriptEngine {
         isMainFrame: Boolean = true
     ): Boolean {
         if (!type.startsWith("US_")) return false
+        if (type.startsWith("US_TTS_")) {
+            android.util.Log.w("YueTts", "handleChannelMessage type=$type incognito=$isIncognito tokOk=${obj.optString("tok", "") == channelSecretToken}")
+        }
         if (isIncognito) return true
         // Authenticate message origin via per-process closure secret token
         if (obj.optString("tok", "") != channelSecretToken) return true
@@ -398,6 +410,44 @@ object YueUserscriptEngine {
             }
             "US_GM_XHR" -> {
                 handleXhrRequest(ctx, tab.url, wv, obj)
+                return true
+            }
+            "US_TTS_SPEAK" -> {
+                val uid = obj.optString("uid", "")
+                val text = obj.optString("text", "")
+                val rate = obj.optDouble("rate", 1.0).toFloat()
+                val pitch = obj.optDouble("pitch", 1.0).toFloat()
+                val lang = obj.optString("lang", "vi-VN")
+                val voice = obj.optString("voice", "")
+                if (uid.isNotEmpty()) {
+                    YueTtsController.speak(ctx, tab.id, wv, text, rate, pitch, lang, voice, uid)
+                }
+                return true
+            }
+            "US_TTS_VOICES" -> {
+                val reqId = obj.optString("reqId", "")
+                if (reqId.isNotEmpty()) {
+                    YueTtsController.fetchVoicesAsync(ctx, wv, reqId)
+                }
+                return true
+            }
+            "US_TTS_STOP" -> {
+                YueTtsController.stop(tab.id)
+                return true
+            }
+            "US_TTS_INSTALL_VOICE" -> {
+                YueTtsController.openInstallVoiceData(ctx)
+                return true
+            }
+            "US_TTS_ENGINE_SETTINGS" -> {
+                YueTtsController.openEngineSettings(ctx)
+                return true
+            }
+            "US_TTS_ENGINES" -> {
+                val reqId = obj.optString("reqId", "")
+                if (reqId.isNotEmpty()) {
+                    YueTtsController.fetchEngineInfoAsync(ctx, wv, reqId)
+                }
                 return true
             }
         }
@@ -604,6 +654,44 @@ object YueUserscriptEngine {
         return if (origins.isEmpty() || origins.size > 16) setOf("*") else origins
     }
 
+    /**
+     * Exposes Yue's live UI palette to userscripts as `GM_info.yueTheme` so extension UIs
+     * (e.g. Yue EQ) render with the user's chosen theme mode and accent.
+     * In "follow system" mode both palettes are sent and the page picks via `prefers-color-scheme`.
+     * Baked into the registration JS: callers must [invalidate] after theme/accent changes.
+     */
+    private fun buildYueThemeJson(ctx: Context): JSONObject {
+        fun hex(c: Int) = String.format(Locale.ROOT, "#%06X", c and 0xFFFFFF)
+        fun paletteJson(p: YueTheme.Palette) = JSONObject().apply {
+            put("isDark", p.isDark)
+            put("bg", hex(p.bg))
+            put("surface", hex(p.surface))
+            put("pillBg", hex(p.pillBg))
+            put("divider", hex(p.divider))
+            put("textPrimary", hex(p.textPrimary))
+            put("textSecondary", hex(p.textSecondary))
+            put("accent", hex(p.accent))
+            put("accentSoft", hex(p.accentSoft))
+            put("danger", hex(p.danger))
+        }
+        val mode = YuePrefsClient.getInt(ctx, YuePrefsClient.KEY_THEME_MODE, YueTheme.MODE_SYSTEM)
+        val baseUiMode = ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()
+        return JSONObject().apply {
+            if (mode == YueTheme.MODE_SYSTEM) {
+                put("followSystem", true)
+                put("light", paletteJson(YueTheme.resolve(ctx, false, baseUiMode or Configuration.UI_MODE_NIGHT_NO)))
+                put("dark", paletteJson(YueTheme.resolve(ctx, false, baseUiMode or Configuration.UI_MODE_NIGHT_YES)))
+            } else {
+                val active = YueTheme.resolve(ctx, false)
+                val json = paletteJson(active)
+                put("followSystem", false)
+                put("active", if (active.isDark) "dark" else "light")
+                put("light", json)
+                put("dark", json)
+            }
+        }
+    }
+
     private fun extractMetaStr(code: String): String {
         val s = code.indexOf("==UserScript==")
         val e = code.indexOf("==/UserScript==")
@@ -652,6 +740,7 @@ object YueUserscriptEngine {
             put("scriptMetaStr", extractMetaStr(script.code))
             put("scriptHandler", "Yue")
             put("version", runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "1.0.1")
+            runCatching { buildYueThemeJson(ctx) }.getOrNull()?.let { put("yueTheme", it) }
         }
 
         val sid = script.id
@@ -682,6 +771,7 @@ object YueUserscriptEngine {
               var GM_log = gm.log;
               var GM_getResourceText = gm.getResourceText;
               var GM_getResourceURL = gm.getResourceURL;
+              var GM_tts = gm.tts;
               $requiresCode
               ${script.code}
               rt.reportStatus($sid, $nameJson, true, '');
@@ -692,7 +782,7 @@ object YueUserscriptEngine {
             """.trimIndent()
         } else {
             """
-            (function(unsafeWindow, GM_info, GM, GM_addStyle, GM_addElement, GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, GM_addValueChangeListener, GM_removeValueChangeListener, GM_openInTab, GM_xmlhttpRequest, GM_registerMenuCommand, GM_unregisterMenuCommand, GM_setClipboard, GM_download, GM_notification, GM_log, GM_getResourceText, GM_getResourceURL) {
+            (function(unsafeWindow, GM_info, GM, GM_addStyle, GM_addElement, GM_getValue, GM_setValue, GM_deleteValue, GM_listValues, GM_addValueChangeListener, GM_removeValueChangeListener, GM_openInTab, GM_xmlhttpRequest, GM_registerMenuCommand, GM_unregisterMenuCommand, GM_setClipboard, GM_download, GM_notification, GM_log, GM_getResourceText, GM_getResourceURL, GM_tts) {
               try {
                 $requiresCode
                 ${script.code}
@@ -701,7 +791,7 @@ object YueUserscriptEngine {
                 rt.reportStatus($sid, $nameJson, false, e && e.message ? e.message : String(e));
                 try { console.error('[Userscript] ' + $nameJson + ': ' + (e && e.message ? e.message : String(e))); } catch (_) {}
               }
-            })(window, gm.info, gm.GM, gm.addStyle, gm.addElement, gm.getValue, gm.setValue, gm.deleteValue, gm.listValues, gm.addValueChangeListener, gm.removeValueChangeListener, gm.openInTab, gm.xmlhttpRequest, gm.registerMenuCommand, gm.unregisterMenuCommand, gm.setClipboard, gm.download, gm.notification, gm.log, gm.getResourceText, gm.getResourceURL);
+            })(window, gm.info, gm.GM, gm.addStyle, gm.addElement, gm.getValue, gm.setValue, gm.deleteValue, gm.listValues, gm.addValueChangeListener, gm.removeValueChangeListener, gm.openInTab, gm.xmlhttpRequest, gm.registerMenuCommand, gm.unregisterMenuCommand, gm.setClipboard, gm.download, gm.notification, gm.log, gm.getResourceText, gm.getResourceURL, gm.tts);
             """.trimIndent()
         }
 
@@ -734,6 +824,9 @@ object YueUserscriptEngine {
           var __tok = $tokJson;
           var __xhrMap = Object.create(null);
           var __dlMap = Object.create(null);
+          var __ttsMap = Object.create(null);
+          var __ttsVoiceMap = Object.create(null);
+          var __ttsSeq = 0;
           var __menuMap = Object.create(null);
           var __valListeners = Object.create(null);
           var __pendingNodes = [];
@@ -1110,6 +1203,43 @@ object YueUserscriptEngine {
             }
             function getResText(name) { return Object.prototype.hasOwnProperty.call(resTexts, name) ? resTexts[name] : ''; }
             function getResUrl(name) { return Object.prototype.hasOwnProperty.call(resUrls, name) ? resUrls[name] : ''; }
+            var ttsApi = {
+              speak: function(text, opts) {
+                var o = opts || {};
+                var uid = 'tts_' + sid + '_' + (++__ttsSeq);
+                __ttsMap[uid] = o;
+                post({
+                  type: 'US_TTS_SPEAK',
+                  uid: uid,
+                  text: String(text || ''),
+                  rate: Number(o.rate || 1.0),
+                  pitch: Number(o.pitch || 1.0),
+                  lang: String(o.lang || 'vi-VN'),
+                  voice: String(o.voice || '')
+                });
+                return uid;
+              },
+              getVoices: function(cb) {
+                var rid = 'tv_' + sid + '_' + (++__ttsSeq);
+                __ttsVoiceMap[rid] = cb;
+                post({ type: 'US_TTS_VOICES', reqId: rid });
+              },
+              stop: function() {
+                __ttsMap = Object.create(null);
+                post({ type: 'US_TTS_STOP' });
+              },
+              openVoiceSettings: function() {
+                post({ type: 'US_TTS_INSTALL_VOICE' });
+              },
+              openEngineSettings: function() {
+                post({ type: 'US_TTS_ENGINE_SETTINGS' });
+              },
+              getEngineInfo: function(cb) {
+                var rid = 'te_' + sid + '_' + (++__ttsSeq);
+                __ttsVoiceMap[rid] = cb;
+                post({ type: 'US_TTS_ENGINES', reqId: rid });
+              }
+            };
 
             var gm4 = {
               info: infoObj,
@@ -1130,7 +1260,8 @@ object YueUserscriptEngine {
               getResourceText: function(n) { return Promise.resolve(getResText(n)); },
               getResourceUrl: function(n) { return Promise.resolve(getResUrl(n)); },
               registerMenuCommand: function(c, fn) { return Promise.resolve(regMenu(c, fn)); },
-              unregisterMenuCommand: function(id) { unregMenu(id); return Promise.resolve(); }
+              unregisterMenuCommand: function(id) { unregMenu(id); return Promise.resolve(); },
+              tts: ttsApi
             };
             return {
               info: infoObj,
@@ -1152,7 +1283,8 @@ object YueUserscriptEngine {
               notification: notify,
               log: log,
               getResourceText: getResText,
-              getResourceURL: getResUrl
+              getResourceURL: getResUrl,
+              tts: ttsApi
             };
           }
 
@@ -1184,8 +1316,9 @@ object YueUserscriptEngine {
             invokeMenu: function(cmdId) {
               var fn = __menuMap[cmdId];
               if (typeof fn === 'function') {
-                try { fn(); } catch (e) { console.error('[Userscript menu]', e); }
+                try { fn(); return 'called'; } catch (e) { return 'err:' + (e && e.message ? e.message : e); }
               }
+              return 'not_found:' + Object.keys(__menuMap).length;
             },
             onDl: function(dlId, ok, err) {
               var opts = __dlMap[dlId];
@@ -1193,6 +1326,30 @@ object YueUserscriptEngine {
               delete __dlMap[dlId];
               if (ok && typeof opts.onload === 'function') { try { opts.onload({ ok: true }); } catch (_) {} }
               else if (!ok && typeof opts.onerror === 'function') { try { opts.onerror({ error: err || 'Download failed' }); } catch (_) {} }
+            },
+            onTtsVoices: function(reqId, list) {
+              var cb = __ttsVoiceMap[reqId];
+              delete __ttsVoiceMap[reqId];
+              if (typeof cb === 'function') { try { cb(Array.isArray(list) ? list : []); } catch (_) {} }
+            },
+            onTtsEngines: function(reqId, info) {
+              var cb = __ttsVoiceMap[reqId];
+              delete __ttsVoiceMap[reqId];
+              if (typeof cb === 'function') { try { cb(info && typeof info === 'object' ? info : {}); } catch (_) {} }
+            },
+            onTtsEvent: function(uid, state, err) {
+              var opts = __ttsMap[uid];
+              if (!opts) return;
+              if (state === 'start' && typeof opts.onStart === 'function') { try { opts.onStart(); } catch (_) {} }
+              else if (state === 'done') {
+                delete __ttsMap[uid];
+                if (typeof opts.onDone === 'function') { try { opts.onDone(); } catch (_) {} }
+              } else if (state === 'missing_voice') {
+                if (typeof opts.onMissingVoice === 'function') { try { opts.onMissingVoice(err); } catch (_) {} }
+              } else if (state === 'error') {
+                delete __ttsMap[uid];
+                if (typeof opts.onError === 'function') { try { opts.onError(err); } catch (_) {} }
+              }
             },
             onXhr: function(reqId, payload) {
               var h = __xhrMap[reqId];

@@ -2265,6 +2265,7 @@ open class YueBrowserActivity : Activity() {
                 blockedCount = getActiveTabBlockedCount(tab),
                 activeExtensionsCount = activeExtCount,
                 installedExtensionsCount = installedExtCount,
+                currentTabId = tab.id,
                 onBack = { handleToolbarBack() },
                 onForward = { tab.webView?.goForward() },
                 onReload = { if (!tab.isNtp) reloadActiveTabWithFreshUa() },
@@ -2372,19 +2373,7 @@ open class YueBrowserActivity : Activity() {
                                 }
                             },
                             onOpenDetail = { entry ->
-                                val st = YueUserscriptEngine.getTabStatuses(tab.id)[entry.id]
-                                prepareForInternalActivity()
-                                startActivity(Intent(this, vn.tp.yue.userscripts.YueExtensionDetailActivity::class.java).apply {
-                                    putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_NAME, entry.name)
-                                    putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_VERSION, entry.version)
-                                    putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_DESCRIPTION, entry.description)
-                                    putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_AUTHOR, entry.author)
-                                    putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_CODE_URL, entry.sourceUrl)
-                                    putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_INSTALLED_ID, entry.id)
-                                    if (st != null && !st.ok && st.errorMessage.isNotBlank()) {
-                                        putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_LAST_ERROR, st.errorMessage)
-                                    }
-                                })
+                                openExtensionDetailFor(entry, tab.id)
                             },
                             onOpenManager = {
                                 prepareForInternalActivity()
@@ -2400,9 +2389,31 @@ open class YueBrowserActivity : Activity() {
                         )
                     }
                 },
+                onInvokeMenuCommand = { cmdId ->
+                    YueUserscriptEngine.invokeMenuCommand(tab.webView, cmdId)
+                },
+                onOpenExtensionDetail = { entry ->
+                    openExtensionDetailFor(entry, tab.id)
+                },
                 onWebConsole = { toggleWebConsole() }
             )
         )
+    }
+
+    private fun openExtensionDetailFor(entry: YuePrefsClient.UserscriptEntry, tabId: Int) {
+        val st = YueUserscriptEngine.getTabStatuses(tabId)[entry.id]
+        prepareForInternalActivity()
+        startActivity(Intent(this, vn.tp.yue.userscripts.YueExtensionDetailActivity::class.java).apply {
+            putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_NAME, entry.name)
+            putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_VERSION, entry.version)
+            putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_DESCRIPTION, entry.description)
+            putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_AUTHOR, entry.author)
+            putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_CODE_URL, entry.sourceUrl)
+            putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_INSTALLED_ID, entry.id)
+            if (st != null && !st.ok && st.errorMessage.isNotBlank()) {
+                putExtra(vn.tp.yue.userscripts.YueExtensionDetailActivity.EXTRA_LAST_ERROR, st.errorMessage)
+            }
+        })
     }
 
     private fun openSourceViewer() {

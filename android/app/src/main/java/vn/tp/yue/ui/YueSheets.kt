@@ -51,6 +51,7 @@ object YueSheets {
         val blockedCount: Int,
         val activeExtensionsCount: Int = 0,
         val installedExtensionsCount: Int = 0,
+        val currentTabId: Int = -1,
         val onBack: () -> Unit,
         val onForward: () -> Unit,
         val onReload: () -> Unit,
@@ -81,6 +82,8 @@ object YueSheets {
         val onExportSheet: () -> Unit,
         val onTextZoom: () -> Unit,
         val onExtensions: () -> Unit,
+        val onInvokeMenuCommand: (String) -> Unit = {},
+        val onOpenExtensionDetail: (YuePrefsClient.UserscriptEntry) -> Unit = {},
         val onWebConsole: () -> Unit
     )
 
@@ -177,6 +180,151 @@ object YueSheets {
             setPadding(p, 0, p, YueTheme.dp(act, 2f))
         }
         var dialog: Dialog? = null
+
+        val enabledScripts = YuePrefsClient.loadUserscripts(act).filter { it.enabled }
+        if (enabledScripts.isNotEmpty()) {
+            val extBox = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                background = YueTheme.rounded(palette.pillBg, 18f, act)
+                setPadding(YueTheme.dp(act, 10f), YueTheme.dp(act, 8f), YueTheme.dp(act, 10f), YueTheme.dp(act, 8f))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = YueTheme.dp(act, 10f)
+                }
+            }
+            val extHeader = YueTheme.text(
+                act,
+                act.getString(R.string.extensions_title),
+                11.5f,
+                palette.textSecondary,
+                medium = true
+            ).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, YueTheme.dp(act, 6f))
+            }
+            extBox.addView(extHeader)
+
+            val extScroll = HorizontalScrollView(act).apply {
+                isHorizontalScrollBarEnabled = false
+                isHorizontalFadingEdgeEnabled = true
+                setFadingEdgeLength(YueTheme.dp(act, 20f))
+                isFillViewport = true
+                overScrollMode = View.OVER_SCROLL_NEVER
+                setOnTouchListener { v, ev ->
+                    if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    false
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val extRow = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val allTabCmds = if (actions.currentTabId > 0) {
+                vn.tp.yue.userscripts.YueUserscriptEngine.getTabMenuCommands(actions.currentTabId)
+            } else emptyList()
+            val accentPool = if (palette.isDark) {
+                intArrayOf(0xFF56B4BC.toInt(), 0xFFE27160.toInt(), 0xFF68B881.toInt(), 0xFFDDA059.toInt(), 0xFFA38ECC.toInt())
+            } else {
+                intArrayOf(0xFF2D6A70.toInt(), 0xFFB64838.toInt(), 0xFF396146.toInt(), 0xFFA66A2D.toInt(), 0xFF5D4C7A.toInt())
+            }
+
+            for (script in enabledScripts) {
+                val cmds = allTabCmds.filter { it.scriptId == script.id }
+                val gmMap = vn.tp.yue.userscripts.YueUserscriptEngine.getGmStoreSnapshot(act, script.id)
+                val hasCustomUi = cmds.isNotEmpty() || gmMap.isNotEmpty()
+                val tint = accentPool[(script.name.hashCode() and 0x7FFFFFFF) % accentPool.size]
+                val tintSoft = (tint and 0x00FFFFFF) or 0x22000000
+
+                val item = LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    background = YueTheme.ripple(act, Color.TRANSPARENT, 12f, palette.isDark)
+                    setPadding(YueTheme.dp(act, 6f), YueTheme.dp(act, 4f), YueTheme.dp(act, 6f), YueTheme.dp(act, 4f))
+                    layoutParams = LinearLayout.LayoutParams(YueTheme.dp(act, 66f), LinearLayout.LayoutParams.WRAP_CONTENT)
+
+                    val box = FrameLayout(act).apply {
+                        layoutParams = LinearLayout.LayoutParams(YueTheme.dp(act, 38f), YueTheme.dp(act, 38f))
+                    }
+                    val iconImg = ImageView(act).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        background = YueTheme.rounded(tintSoft, 12f, act)
+                        clipToOutline = true
+                        setPadding(YueTheme.dp(act, 6f), YueTheme.dp(act, 6f), YueTheme.dp(act, 6f), YueTheme.dp(act, 6f))
+                    }
+                    val cachedBmp = vn.tp.yue.userscripts.UserscriptAssetStore.loadCachedIconBitmap(act, script.code)
+                    if (cachedBmp != null) {
+                        iconImg.setImageBitmap(cachedBmp)
+                        box.addView(iconImg, FrameLayout.LayoutParams(YueTheme.dp(act, 38f), YueTheme.dp(act, 38f)))
+                    } else {
+                        val iconPath = pickExtensionIconPath(script.name, script.description)
+                        val fallbackView: View = if (iconPath != null) {
+                            YueIcons.iconView(act, iconPath, tint, 18f, 38f).apply {
+                                background = YueTheme.rounded(tintSoft, 12f, act)
+                            }
+                        } else {
+                            val ch = script.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "Y"
+                            YueTheme.text(act, ch, 15.5f, tint, medium = true).apply {
+                                gravity = Gravity.CENTER
+                                background = YueTheme.rounded(tintSoft, 12f, act)
+                            }
+                        }
+                        box.addView(fallbackView, FrameLayout.LayoutParams(YueTheme.dp(act, 38f), YueTheme.dp(act, 38f)))
+                        vn.tp.yue.userscripts.UserscriptAssetStore.prefetchIconAsync(act, script.code) { bmp ->
+                            if (!act.isFinishing && !act.isDestroyed && dialog?.isShowing == true) {
+                                fallbackView.visibility = View.GONE
+                                iconImg.setImageBitmap(bmp)
+                                if (iconImg.parent == null) {
+                                    box.addView(iconImg, 0, FrameLayout.LayoutParams(YueTheme.dp(act, 38f), YueTheme.dp(act, 38f)))
+                                }
+                            }
+                        }
+                    }
+                    if (hasCustomUi) {
+                        box.addView(View(act).apply {
+                            background = YueTheme.rounded(palette.accent, 4f, act)
+                        }, FrameLayout.LayoutParams(YueTheme.dp(act, 7f), YueTheme.dp(act, 7f), Gravity.TOP or Gravity.END).apply {
+                            topMargin = YueTheme.dp(act, 3f)
+                            marginEnd = YueTheme.dp(act, 3f)
+                        })
+                    }
+                    addView(box)
+                    addView(YueTheme.text(act, script.name, 10.5f, palette.textPrimary).apply {
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, YueTheme.dp(act, 3f), 0, 0)
+                    })
+                    setOnClickListener {
+                        dialog?.dismiss()
+                        if (!hasCustomUi) {
+                            Toast.makeText(act, act.getString(R.string.extensions_no_custom_ui), Toast.LENGTH_SHORT).show()
+                        } else {
+                            showExtensionCustomSettingsSheet(
+                                act = act,
+                                palette = palette,
+                                script = script,
+                                commands = cmds,
+                                gmStore = gmMap,
+                                onInvokeMenuCommand = actions.onInvokeMenuCommand,
+                                onOpenDetail = actions.onOpenExtensionDetail
+                            )
+                        }
+                    }
+                }
+                extRow.addView(item)
+            }
+            extScroll.addView(extRow)
+            extBox.addView(extScroll)
+            grid.addView(extBox)
+        }
 
         // MagicOS 11 / Via / Brave Quick-Action Top Pill Strip (Back · Forward · Reload · Bookmark · New Tab)
         val quickStrip = LinearLayout(act).apply {
@@ -671,6 +819,263 @@ object YueSheets {
             }
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(btnRow)
+
+        dialog = createBottomDialog(act, palette, col)
+    }
+
+    fun showExtensionCustomSettingsSheet(
+        act: Activity,
+        palette: YueTheme.Palette,
+        script: YuePrefsClient.UserscriptEntry,
+        commands: List<vn.tp.yue.userscripts.YueUserscriptEngine.RegisteredMenuCommand>,
+        gmStore: Map<String, String>,
+        onInvokeMenuCommand: (String) -> Unit,
+        onOpenDetail: (YuePrefsClient.UserscriptEntry) -> Unit
+    ) {
+        if (act.isFinishing || act.isDestroyed) return
+        var dialog: Dialog? = null
+        val col = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            val hPad = YueTheme.dp(act, 16f)
+            setPadding(hPad, 0, hPad, YueTheme.dp(act, 6f))
+        }
+
+        val cleanVer = script.version.trim().let { if (it.startsWith("v", true)) it else "v$it" }
+        val headerRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, YueTheme.dp(act, 12f))
+            val cachedBmp = vn.tp.yue.userscripts.UserscriptAssetStore.loadCachedIconBitmap(act, script.code)
+            if (cachedBmp != null) {
+                addView(ImageView(act).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageBitmap(cachedBmp)
+                    background = YueTheme.rounded(palette.accentSoft, 11f, act)
+                    clipToOutline = true
+                    setPadding(YueTheme.dp(act, 5f), YueTheme.dp(act, 5f), YueTheme.dp(act, 5f), YueTheme.dp(act, 5f))
+                }, LinearLayout.LayoutParams(YueTheme.dp(act, 36f), YueTheme.dp(act, 36f)))
+            } else {
+                addView(YueIcons.iconView(act, YueIcons.CODE_SCRIPT, palette.accent, 20f, 36f).apply {
+                    background = YueTheme.rounded(palette.accentSoft, 11f, act)
+                })
+            }
+            val titleCol = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(YueTheme.dp(act, 10f), 0, YueTheme.dp(act, 8f), 0)
+                val nameLine = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(YueTheme.text(act, script.name, 15.5f, palette.textPrimary, medium = true).apply {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    if (isOfficialExtension(script.author, script.sourceUrl, script.namespace)) {
+                        addView(createVerifiedBadgeView(act, palette, script.name, 18f).apply {
+                            setPadding(YueTheme.dp(act, 6f), 0, 0, 0)
+                        })
+                    }
+                }
+                addView(nameLine)
+                addView(YueTheme.text(act, cleanVer, 11.5f, palette.textSecondary))
+            }
+            addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(YueTheme.text(act, act.getString(R.string.extensions_open_detail), 12.5f, palette.accent, medium = true).apply {
+                background = YueTheme.ripple(act, palette.accentSoft, 12f, palette.isDark)
+                setPadding(YueTheme.dp(act, 12f), YueTheme.dp(act, 7f), YueTheme.dp(act, 12f), YueTheme.dp(act, 7f))
+                setOnClickListener {
+                    dialog?.dismiss()
+                    onOpenDetail(script)
+                }
+            })
+        }
+        col.addView(headerRow)
+
+        val bodyCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+
+        if (commands.isNotEmpty()) {
+            val sortedCmds = commands.sortedBy { it.cmdId.substringAfterLast('_').toIntOrNull() ?: 0 }
+            bodyCol.addView(YueTheme.text(act, act.getString(R.string.extensions_menu_commands_title), 12f, palette.textSecondary, medium = true).apply {
+                setPadding(0, 0, 0, YueTheme.dp(act, 6f))
+            })
+            for (cmd in sortedCmds) {
+                bodyCol.addView(YueTheme.text(act, cmd.caption, 13.5f, palette.accent, medium = true).apply {
+                    background = YueTheme.ripple(act, palette.accentSoft, 14f, palette.isDark)
+                    setPadding(YueTheme.dp(act, 14f), YueTheme.dp(act, 11f), YueTheme.dp(act, 14f), YueTheme.dp(act, 11f))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = YueTheme.dp(act, 8f)
+                    }
+                    setOnClickListener {
+                        dialog?.dismiss()
+                        onInvokeMenuCommand(cmd.cmdId)
+                    }
+                })
+            }
+        }
+
+        if (gmStore.isNotEmpty()) {
+            val collapseByDefault = commands.isNotEmpty()
+            val prefsContainer = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = if (collapseByDefault) View.GONE else View.VISIBLE
+            }
+            if (collapseByDefault) {
+                var prefsExpanded = false
+                val chevron = ImageView(act).apply {
+                    scaleType = ImageView.ScaleType.CENTER
+                    setImageDrawable(YueIcons.stroke(act, YueIcons.CHEVRON_DOWN, palette.textSecondary, 15f))
+                }
+                val toggleRow = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = YueTheme.ripple(act, palette.pillBg, 14f, palette.isDark)
+                    setPadding(YueTheme.dp(act, 14f), YueTheme.dp(act, 10f), YueTheme.dp(act, 12f), YueTheme.dp(act, 10f))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = YueTheme.dp(act, 2f)
+                        bottomMargin = YueTheme.dp(act, 6f)
+                    }
+                    addView(YueTheme.text(act, "${act.getString(R.string.extensions_saved_prefs_title)} (${gmStore.size})", 12.5f, palette.textSecondary, medium = true),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(chevron, LinearLayout.LayoutParams(YueTheme.dp(act, 18f), YueTheme.dp(act, 18f)))
+                    setOnClickListener {
+                        prefsExpanded = !prefsExpanded
+                        prefsContainer.visibility = if (prefsExpanded) View.VISIBLE else View.GONE
+                        chevron.setImageDrawable(YueIcons.stroke(act, if (prefsExpanded) YueIcons.CHEVRON_UP else YueIcons.CHEVRON_DOWN, palette.textSecondary, 15f))
+                    }
+                }
+                bodyCol.addView(toggleRow)
+            } else {
+                bodyCol.addView(YueTheme.text(act, act.getString(R.string.extensions_saved_prefs_title), 12f, palette.textSecondary, medium = true).apply {
+                    setPadding(0, 0, 0, YueTheme.dp(act, 6f))
+                })
+            }
+            bodyCol.addView(prefsContainer)
+            for ((k, rawEncoded) in gmStore) {
+                val trimmed = rawEncoded.trim()
+                val row = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = YueTheme.rounded(palette.pillBg, 14f, act)
+                    setPadding(YueTheme.dp(act, 14f), YueTheme.dp(act, 10f), YueTheme.dp(act, 12f), YueTheme.dp(act, 10f))
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = YueTheme.dp(act, 8f)
+                    }
+                }
+                val isBool = trimmed == "true" || trimmed == "false"
+                val displayVal = when {
+                    trimmed.startsWith("\"") && trimmed.endsWith("\"") && trimmed.length >= 2 ->
+                        runCatching { org.json.JSONTokener(trimmed).nextValue()?.toString() ?: trimmed }.getOrDefault(trimmed)
+                    else -> trimmed
+                }
+                val infoCol = LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(YueTheme.text(act, k, 13f, palette.textPrimary, medium = true).apply {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    if (!isBool) {
+                        addView(YueTheme.text(act, displayVal, 11.5f, palette.textSecondary).apply {
+                            maxLines = 2
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                    }
+                }
+                row.addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (isBool) {
+                    row.addView(Switch(act).apply {
+                        isChecked = trimmed == "true"
+                        YueTheme.tintSwitch(this, palette)
+                        setOnCheckedChangeListener { _, checked ->
+                            vn.tp.yue.userscripts.YueUserscriptEngine.saveGmValue(act, script.id, k, if (checked) "true" else "false")
+                            Toast.makeText(act, act.getString(R.string.extensions_reload_notice), Toast.LENGTH_SHORT).show()
+                        }
+                    })
+                } else {
+                    row.setOnClickListener {
+                        var editDlg: Dialog? = null
+                        val editCol = LinearLayout(act).apply {
+                            orientation = LinearLayout.VERTICAL
+                            val pad = YueTheme.dp(act, 16f)
+                            setPadding(pad, 0, pad, YueTheme.dp(act, 6f))
+                        }
+                        editCol.addView(YueTheme.text(act, k, 15f, palette.textPrimary, medium = true).apply {
+                            setPadding(0, 0, 0, YueTheme.dp(act, 10f))
+                        })
+                        val input = EditText(act).apply {
+                            setText(displayVal)
+                            setTextColor(palette.textPrimary)
+                            setHintTextColor(palette.textSecondary)
+                            textSize = 14f
+                            background = YueTheme.rounded(palette.pillBg, 14f, act)
+                            setPadding(YueTheme.dp(act, 14f), YueTheme.dp(act, 12f), YueTheme.dp(act, 14f), YueTheme.dp(act, 12f))
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                bottomMargin = YueTheme.dp(act, 14f)
+                            }
+                        }
+                        editCol.addView(input)
+
+                        val btnRow = LinearLayout(act).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.END
+                        }
+                        btnRow.addView(YueTheme.text(act, act.getString(android.R.string.cancel), 13.5f, palette.textSecondary, medium = true).apply {
+                            gravity = Gravity.CENTER
+                            background = YueTheme.ripple(act, palette.pillBg, 14f, palette.isDark)
+                            setPadding(YueTheme.dp(act, 16f), YueTheme.dp(act, 10f), YueTheme.dp(act, 16f), YueTheme.dp(act, 10f))
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                marginEnd = YueTheme.dp(act, 8f)
+                            }
+                            setOnClickListener { editDlg?.dismiss() }
+                        })
+                        btnRow.addView(YueTheme.text(act, act.getString(android.R.string.ok), 13.5f, YueTheme.onAccent(palette), medium = true).apply {
+                            gravity = Gravity.CENTER
+                            background = YueTheme.ripple(act, palette.accent, 14f, palette.isDark)
+                            setPadding(YueTheme.dp(act, 16f), YueTheme.dp(act, 10f), YueTheme.dp(act, 16f), YueTheme.dp(act, 10f))
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            setOnClickListener {
+                                val rawText = input.text?.toString() ?: ""
+                                val nextEncoded = when {
+                                    rawText == "true" || rawText == "false" || rawText == "null" -> rawText
+                                    rawText.toDoubleOrNull() != null -> rawText
+                                    (rawText.startsWith("{") && rawText.endsWith("}")) ||
+                                        (rawText.startsWith("[") && rawText.endsWith("]")) -> rawText
+                                    else -> org.json.JSONObject.quote(rawText)
+                                }
+                                vn.tp.yue.userscripts.YueUserscriptEngine.saveGmValue(act, script.id, k, nextEncoded)
+                                Toast.makeText(act, act.getString(R.string.extensions_reload_notice), Toast.LENGTH_SHORT).show()
+                                editDlg?.dismiss()
+                                dialog?.dismiss()
+                            }
+                        })
+                        editCol.addView(btnRow)
+                        editDlg = createBottomDialog(act, palette, editCol)
+                    }
+                }
+                prefsContainer.addView(row)
+            }
+
+            prefsContainer.addView(YueTheme.text(act, act.getString(R.string.extensions_reset_prefs), 13f, palette.danger, medium = true).apply {
+                gravity = Gravity.CENTER
+                background = YueTheme.ripple(act, palette.pillBg, 14f, palette.isDark)
+                setPadding(YueTheme.dp(act, 12f), YueTheme.dp(act, 10f), YueTheme.dp(act, 12f), YueTheme.dp(act, 10f))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = YueTheme.dp(act, 2f)
+                }
+                setOnClickListener {
+                    vn.tp.yue.userscripts.YueUserscriptEngine.clearGmStore(act, script.id)
+                    Toast.makeText(act, act.getString(R.string.extensions_reload_notice), Toast.LENGTH_SHORT).show()
+                    dialog?.dismiss()
+                }
+            })
+        }
+
+        val scroller = ScrollView(act).apply {
+            isVerticalScrollBarEnabled = false
+            addView(bodyCol)
+        }
+        col.addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         dialog = createBottomDialog(act, palette, col)
     }
@@ -1250,5 +1655,91 @@ object YueSheets {
         col.addView(presetsRow)
         val dlg = createBottomDialog(act, palette, col)
         dlg?.setOnDismissListener { onDismiss?.invoke() }
+    }
+
+    fun isOfficialExtension(author: String, sourceUrl: String, namespace: String = ""): Boolean {
+        val u = sourceUrl.trim().lowercase(java.util.Locale.ROOT)
+        if (u.startsWith("https://raw.githubusercontent.com/doccosau/yue-browser/") ||
+            u.startsWith("https://github.com/doccosau/yue-browser/") ||
+            u.startsWith("https://doccosau.github.io/yue-browser/")
+        ) return true
+        val a = author.trim()
+        val ns = namespace.trim().lowercase(java.util.Locale.ROOT)
+        return a.equals("Yue Browser Official Team", ignoreCase = true) &&
+            (ns.isEmpty() || ns.startsWith("https://doccosau.github.io/yue-browser"))
+    }
+
+    fun createVerifiedBadgeView(act: Activity, palette: YueTheme.Palette, scriptName: String, sizeDp: Float = 18f): View {
+        val wrap = FrameLayout(act).apply {
+            val sz = YueTheme.dp(act, sizeDp)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            val circle = ImageView(act).apply {
+                scaleType = ImageView.ScaleType.CENTER
+                setImageDrawable(YueIcons.stroke(act, YueIcons.CHECK, Color.WHITE, sizeDp * 0.62f))
+                background = YueTheme.rounded(0xFF1D9BF0.toInt(), sizeDp / 2f, act)
+                contentDescription = act.getString(R.string.extensions_official_badge_title)
+            }
+            addView(circle, FrameLayout.LayoutParams(sz, sz, Gravity.CENTER))
+            setOnClickListener {
+                showOfficialExtensionDialog(act, palette, scriptName)
+            }
+        }
+        return wrap
+    }
+
+    fun showOfficialExtensionDialog(act: Activity, palette: YueTheme.Palette, scriptName: String) {
+        if (act.isFinishing || act.isDestroyed) return
+        var dlg: Dialog? = null
+        val col = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            val pad = YueTheme.dp(act, 20f)
+            setPadding(pad, YueTheme.dp(act, 8f), pad, YueTheme.dp(act, 8f))
+        }
+        val badge = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setImageDrawable(YueIcons.stroke(act, YueIcons.CHECK, Color.WHITE, 26f))
+            background = YueTheme.rounded(0xFF1D9BF0.toInt(), 24f, act)
+        }
+        col.addView(badge, LinearLayout.LayoutParams(YueTheme.dp(act, 48f), YueTheme.dp(act, 48f)).apply {
+            bottomMargin = YueTheme.dp(act, 12f)
+        })
+        col.addView(YueTheme.text(act, act.getString(R.string.extensions_official_badge_title), 16.5f, palette.textPrimary, medium = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, YueTheme.dp(act, 6f))
+        })
+        if (scriptName.isNotBlank()) {
+            col.addView(YueTheme.text(act, scriptName, 13.5f, palette.accent, medium = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, YueTheme.dp(act, 8f))
+            })
+        }
+        col.addView(YueTheme.text(act, act.getString(R.string.extensions_official_badge_desc), 13.5f, palette.textSecondary).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, YueTheme.dp(act, 16f))
+        })
+        col.addView(YueTheme.text(act, act.getString(android.R.string.ok), 14f, YueTheme.onAccent(palette), medium = true).apply {
+            gravity = Gravity.CENTER
+            background = YueTheme.ripple(act, palette.accent, 14f, palette.isDark)
+            setPadding(YueTheme.dp(act, 16f), YueTheme.dp(act, 11f), YueTheme.dp(act, 16f), YueTheme.dp(act, 11f))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            setOnClickListener { dlg?.dismiss() }
+        })
+        dlg = createBottomDialog(act, palette, col)
+    }
+
+    private fun pickExtensionIconPath(name: String, desc: String): String? {
+        val text = "$name $desc".lowercase(java.util.Locale.ROOT)
+        return when {
+            "ad" in text || "block" in text || "sponsor" in text || "chặn" in text -> YueIcons.SHIELD
+            "video" in text || "youtube" in text || "pip" in text || "player" in text -> YueIcons.VIDEO
+            "audio" in text || "music" in text || "nhạc" in text -> YueIcons.AUDIO
+            "dark" in text || "night" in text || "tối" in text || "moon" in text -> YueIcons.YUE_MOON
+            "download" in text || "tải" in text || "save" in text -> YueIcons.DOWNLOAD
+            "read" in text || "novel" in text || "truyện" in text || "book" in text -> YueIcons.BOOK_OPEN
+            "translate" in text || "dịch" in text -> YueIcons.TRANSLATE
+            "fast" in text || "speed" in text || "boost" in text -> YueIcons.FLASH
+            else -> null
+        }
     }
 }

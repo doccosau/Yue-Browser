@@ -767,4 +767,13 @@
     <string name="popup_blocked_body">%1$s muốn mở một cửa sổ bật lên. Cho phép trang web này mở cửa sổ bật lên?</string>
     <string name="popup_allow_site">Cho phép</string>
     <string name="popup_allowed_toast">Đã cho phép cửa sổ bật lên cho %1$s</string>
+    <string name="extensions_active_bar_title">Tiện ích đang bật</string>
+    <string name="extensions_no_custom_ui">Tiện ích này không có tùy chỉnh chuyên sâu</string>
+    <string name="extensions_menu_commands_title">Lệnh trên trang hiện tại</string>
+    <string name="extensions_saved_prefs_title">Cấu hình đã lưu</string>
+    <string name="extensions_reset_prefs">Khôi phục mặc định</string>
+    <string name="extensions_open_detail">Chi tiết</string>
+    <string name="extensions_reload_notice">Đã lưu — tải lại trang để áp dụng</string>
+    <string name="extensions_official_badge_title">Tiện ích chính chủ Yue</string>
+    <string name="extensions_official_badge_desc">Tiện ích này được phát triển và xác thực chính thức bởi đội ngũ Trình duyệt Yue (Nguyệt Sắc).</string>
 </resources>

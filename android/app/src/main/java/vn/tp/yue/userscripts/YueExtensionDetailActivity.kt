@@ -396,7 +396,18 @@ class YueExtensionDetailActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(YueTheme.dp(this@YueExtensionDetailActivity, 14f), 0, 0, 0)
         }
-        heroText.addView(YueTheme.text(this, title, 16.5f, palette.textPrimary, medium = true))
+        val titleLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(YueTheme.text(this@YueExtensionDetailActivity, title, 16.5f, palette.textPrimary, medium = true),
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (vn.tp.yue.ui.YueSheets.isOfficialExtension(author, extraCodeUrl.ifBlank { installedEntry?.sourceUrl.orEmpty() }, installedEntry?.namespace.orEmpty())) {
+                addView(vn.tp.yue.ui.YueSheets.createVerifiedBadgeView(this@YueExtensionDetailActivity, palette, title, 19f).apply {
+                    setPadding(YueTheme.dp(this@YueExtensionDetailActivity, 8f), 0, 0, 0)
+                })
+            }
+        }
+        heroText.addView(titleLine)
         val metaParts = mutableListOf<String>()
         if (author.isNotBlank()) metaParts += author
         if (version.isNotBlank()) metaParts += if (version.startsWith("v", true)) version else "v$version"
@@ -897,11 +908,20 @@ class YueExtensionDetailActivity : Activity() {
     private fun fetchRepoReadme(resolvedCodeUrl: String): List<String> {
         val repoInfo = extractGitHubRepo(resolvedCodeUrl) ?: return emptyList()
         val (fullName, branch) = repoInfo
-        val candidates = listOf(
-            "https://raw.githubusercontent.com/$fullName/$branch/README.md",
-            "https://raw.githubusercontent.com/$fullName/$branch/readme.md",
-            "https://raw.githubusercontent.com/$fullName/$branch/README.MD"
-        )
+        val candidates = mutableListOf<String>()
+        // A script kept in a sub-folder may ship its own doc next to it: `dir/name.user.js` -> `dir/name.md`.
+        val rawMatch = RAW_GH_RE.matchEntire(resolvedCodeUrl)
+        if (rawMatch != null && resolvedCodeUrl.endsWith(".user.js")) {
+            candidates += resolvedCodeUrl.removeSuffix(".user.js") + ".md"
+        }
+        // The browser's own repo README describes Yue Browser itself, not the extension.
+        if (!fullName.equals(YUE_REPO_FULL_NAME, ignoreCase = true)) {
+            candidates += listOf(
+                "https://raw.githubusercontent.com/$fullName/$branch/README.md",
+                "https://raw.githubusercontent.com/$fullName/$branch/readme.md",
+                "https://raw.githubusercontent.com/$fullName/$branch/README.MD"
+            )
+        }
         for (u in candidates) {
             val md = httpGetText(u, 64 * 1024)
             if (!md.isNullOrBlank()) {
@@ -1114,6 +1134,7 @@ class YueExtensionDetailActivity : Activity() {
         const val EXTRA_TRANSLATED_DESC = "ext_tr_desc"
 
         private val HEADER_TAG_RE = Regex("""^//\s*@([A-Za-z0-9:_-]+)\s+(.+)$""")
+        private const val YUE_REPO_FULL_NAME = "doccosau/Yue-Browser"
         private val RAW_GH_RE = Regex("""^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([^/]+)/.+$""")
         private val GH_WEB_RE = Regex("""^https://github\.com/([^/]+)/([^/?#]+).*$""")
         private val MD_BADGE_LINK_RE = Regex("""\[!\[[^\]]*]\([^)]*\)]\([^)]*\)""")

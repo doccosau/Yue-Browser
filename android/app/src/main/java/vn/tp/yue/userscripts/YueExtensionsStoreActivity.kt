@@ -28,6 +28,7 @@ import vn.tp.yue.R
 import vn.tp.yue.core.WindowInsetsControllerCompat
 import vn.tp.yue.data.YuePrefsClient
 import vn.tp.yue.nativecore.YueNative
+import vn.tp.yue.ui.YueSheets
 import vn.tp.yue.ui.YueDialogs
 import vn.tp.yue.ui.YueIcons
 import vn.tp.yue.ui.YueIllustrations
@@ -295,7 +296,8 @@ class YueExtensionsStoreActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            topRow.addView(YueIcons.iconView(this, YueIcons.CODE_SCRIPT, palette.accent, 18f, 36f).apply {
+            val isOfficial = item.author == "Yue Browser Official Team"
+            topRow.addView(YueIcons.iconView(this, if (isOfficial) YueIcons.AUDIO else YueIcons.CODE_SCRIPT, palette.accent, 18f, 36f).apply {
                 background = YueTheme.rounded(palette.accentSoft, 12f, this@YueExtensionsStoreActivity)
             })
             val titleCol = LinearLayout(this).apply {
@@ -304,10 +306,20 @@ class YueExtensionsStoreActivity : Activity() {
             }
             val cleanVer = item.version.trim().let { v -> if (v.isBlank()) "" else if (v.startsWith("v", true)) v else "v$v" }
             val titleLabel = if (cleanVer.isNotBlank()) "${item.name}  $cleanVer" else item.name
-            titleCol.addView(YueTheme.text(this, titleLabel, 14.5f, palette.textPrimary, medium = true).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            })
+            val titleLine = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(YueTheme.text(this@YueExtensionsStoreActivity, titleLabel, 14.5f, palette.textPrimary, medium = true).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                if (YueSheets.isOfficialExtension(item.author, item.codeUrl)) {
+                    addView(YueSheets.createVerifiedBadgeView(this@YueExtensionsStoreActivity, palette, item.name, 17f).apply {
+                        setPadding(YueTheme.dp(this@YueExtensionsStoreActivity, 6f), 0, 0, 0)
+                    })
+                }
+            }
+            titleCol.addView(titleLine)
             val starStr = formatStars(item.stars)
             val meta = buildString {
                 if (item.author.isNotBlank()) append(item.author)

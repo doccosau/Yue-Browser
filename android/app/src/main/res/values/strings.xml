@@ -767,4 +767,13 @@
     <string name="popup_blocked_body">%1$s tried to open a popup window. Allow popups for this site?</string>
     <string name="popup_allow_site">Allow</string>
     <string name="popup_allowed_toast">Popups allowed for %1$s</string>
+    <string name="extensions_active_bar_title">Active extensions</string>
+    <string name="extensions_no_custom_ui">This extension has no custom settings</string>
+    <string name="extensions_menu_commands_title">Commands on current page</string>
+    <string name="extensions_saved_prefs_title">Saved settings</string>
+    <string name="extensions_reset_prefs">Reset to defaults</string>
+    <string name="extensions_open_detail">Details</string>
+    <string name="extensions_reload_notice">Saved — reload page to apply</string>
+    <string name="extensions_official_badge_title">Official Yue Extension</string>
+    <string name="extensions_official_badge_desc">This extension is developed and verified by the Yue Browser (Nguyệt Sắc) Official Team.</string>
 </resources>

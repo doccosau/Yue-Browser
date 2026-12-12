@@ -679,6 +679,7 @@ class YueSettingsActivity : Activity() {
                 })
                 setOnClickListener {
                     YuePrefsClient.putInt(this@YueSettingsActivity, YuePrefsClient.KEY_ACCENT_PALETTE, id)
+                    vn.tp.yue.userscripts.YueUserscriptEngine.invalidate()
                     setResult(RESULT_OK)
                     rebuildShell()
                 }
@@ -703,6 +704,7 @@ class YueSettingsActivity : Activity() {
         for ((mode, previewColor, label) in themes) {
             appendToCard(themeCard, buildColorRadioRow(previewColor, label, mode == curTheme) {
                 YuePrefsClient.putInt(this, YuePrefsClient.KEY_THEME_MODE, mode)
+                vn.tp.yue.userscripts.YueUserscriptEngine.invalidate()
                 setResult(RESULT_OK)
                 rebuildShell()
             })

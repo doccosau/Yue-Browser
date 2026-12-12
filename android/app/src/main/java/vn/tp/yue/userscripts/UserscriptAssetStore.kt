@@ -424,4 +424,75 @@ object UserscriptAssetStore {
         }
         return null
     }
+
+    private val iconMemCache = android.util.LruCache<String, android.graphics.Bitmap>(48)
+    private val iconFetchExecutor = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val ICON_META_RE = Regex("""//\s*@icon(?:64|URL)?\s+(\S+)""")
+
+    fun extractIconRef(code: String): String? {
+        val header = code.take(4096)
+        val raw = ICON_META_RE.find(header)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        return if (raw.startsWith("data:image/", ignoreCase = true) ||
+            raw.startsWith("https://", ignoreCase = true) ||
+            raw.startsWith("http://", ignoreCase = true)
+        ) raw else null
+    }
+
+    fun loadCachedIconBitmap(ctx: Context, code: String): android.graphics.Bitmap? {
+        val ref = extractIconRef(code) ?: return null
+        iconMemCache.get(ref)?.let { return it }
+        if (ref.startsWith("data:image/", ignoreCase = true)) {
+            val b64 = ref.substringAfter("base64,", "")
+            if (b64.isEmpty() || b64.length > 65536) return null
+            val bmp = runCatching {
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                decodeScaledIcon(bytes)
+            }.getOrNull() ?: return null
+            iconMemCache.put(ref, bmp)
+            return bmp
+        }
+        val cacheFile = File(assetDir(ctx), "icon_${sha256Hex(ref)}.bin")
+        if (!cacheFile.exists() || cacheFile.length() <= 0L) return null
+        val bmp = runCatching { decodeScaledIcon(cacheFile.readBytes()) }.getOrNull() ?: return null
+        iconMemCache.put(ref, bmp)
+        return bmp
+    }
+
+    fun prefetchIconAsync(ctx: Context, code: String, onReady: (android.graphics.Bitmap) -> Unit) {
+        val ref = extractIconRef(code) ?: return
+        if (ref.startsWith("data:image/", ignoreCase = true)) return
+        iconMemCache.get(ref)?.let {
+            onReady(it)
+            return
+        }
+        val appCtx = ctx.applicationContext
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        iconFetchExecutor.execute {
+            val cacheFile = File(assetDir(appCtx), "icon_${sha256Hex(ref)}.bin")
+            val bytes = if (cacheFile.exists() && cacheFile.length() > 0L) {
+                runCatching { cacheFile.readBytes() }.getOrNull()
+            } else {
+                val fetched = fetchBytes(normalizeScriptUrl(ref), 256 * 1024, rejectHtml = true)?.first
+                if (fetched != null) runCatching { cacheFile.writeBytes(fetched) }
+                fetched
+            }
+            val bmp = bytes?.let { decodeScaledIcon(it) } ?: return@execute
+            iconMemCache.put(ref, bmp)
+            mainHandler.post { onReady(bmp) }
+        }
+    }
+
+    private fun decodeScaledIcon(bytes: ByteArray): android.graphics.Bitmap? {
+        val raw = runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            ?: return null
+        val maxSide = 96
+        if (raw.width <= maxSide && raw.height <= maxSide) return raw
+        val scale = maxSide.toFloat() / maxOf(raw.width, raw.height).toFloat()
+        val w = (raw.width * scale).toInt().coerceAtLeast(1)
+        val h = (raw.height * scale).toInt().coerceAtLeast(1)
+        val scaled = android.graphics.Bitmap.createScaledBitmap(raw, w, h, true)
+        if (scaled !== raw) raw.recycle()
+        return scaled
+    }
 }
