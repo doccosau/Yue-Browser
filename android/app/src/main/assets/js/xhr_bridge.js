@@ -2,6 +2,8 @@
   'use strict';
   if (window.__yueXhrBridgeInstalled) return;
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+  // Native replies always land in the top document, so the bridge only serves the main frame.
+  if (window !== window.top) return;
   if (!window.__yueXhrChannel || typeof window.__yueXhrChannel.postMessage !== 'function') return;
   window.__yueXhrBridgeInstalled = true;
 
@@ -55,6 +57,14 @@
 
     var res;
     try { res = JSON.parse(rawJson); } catch (_) { res = { fallback: true }; }
+    if (res && res.networkError) {
+      defineRO(xhr, 'readyState', 4);
+      defineRO(xhr, 'status', 0);
+      emitEvent(xhr, 'readystatechange');
+      emitEvent(xhr, 'error');
+      emitEvent(xhr, 'loadend');
+      return;
+    }
     if (!res || res.fallback) {
       // Network/binary/unsupported fallback -> let native WebView handle it as usual
       try {
