@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yue Voice — Đọc truyện và báo
 // @namespace    https://doccosau.github.io/Yue-Browser/
-// @version      1.3.1
+// @version      1.3.2
 // @description  Đọc to truyện chữ và bài báo trên mọi trang web. Dùng giọng đọc có sẵn trên máy, hoặc giọng Microsoft Hoài My, Nam Minh khi nhập key Azure Speech của riêng bạn (gói F0 miễn phí 500.000 ký tự mỗi tháng). Tự sang chương mới, hẹn giờ tắt và tô sáng đoạn đang đọc.
 // @author       Yue Browser Official Team
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABpUlEQVR42u3d0VFCMRBGYcnQhEVIYfIilfhkYzZhGdiAM1yEZP/cfOeZgd092SyBMBze3j+uLyijKQEBBIAAAkAAASCAABBAAAggAAQQAAIIAAEEgAAC0IfjTMF+f31ufuzpfJkip0PytZR7Cj6rkEgBzyx8uogoAT0LnyoiQsDIwqeJaCsXP+H128rJJ8RRsgU9kvCWLaP3808t4D/FeaQoo18vWkD1QSrxIBf5UUSv5BMPY8M6YMvqG1mglHjaisUfMcxjBCQWP0lC+Qyo3pd3fRK+tXpShuKtOHp2wVTfB2yU/vNHgV9T422rr/7qLmiJya40D1rF6p94e1vjJLwSbYU2T45PB+ytA/a6//fK75je3hXv60/ny7CFZAtaaQjPsj2NjLPtObkZ4msVwadKqIi/Va2cNAlV8RvCq52EQQABIIAAEEAACCCAABBAAAggACXEX85NvlirAwgAAWaAmRHRAffeepvtBxq94m8VScz+A41nxt9GJzH79fRnx3/wV4beBREAAggAAQSAAAJAAAEggAAQQAAIIAAEEAACCEAffgFNXZ5Ngy12ZwAAAABJRU5ErkJggg==
@@ -74,7 +74,15 @@
     return e === 'azure' ? 'azure' : 'android';
   }
   function getAndroidVoice() { return String(initPref('android_voice', '')); }
-  function getAzureKey() { return String(initPref('azure_key', '')).trim(); }
+  // The key is trimmed once when saved; reading it avoids String.prototype methods a page could hook.
+  function getAzureKey() { return String(initPref('azure_key', '')); }
+  function saveAzureKey(raw) {
+    GM_setValue('azure_key', String(raw || '').trim());
+    state.azureBlocked = '';
+    sheetState.keyStatus = null;
+    sheetState.keyEditing = false;
+    clearAzureCache();
+  }
   function getAzureRegion() {
     var r = String(initPref('azure_region', 'southeastasia')).trim().toLowerCase();
     return /^[a-z0-9]+$/.test(r) ? r : 'southeastasia';
@@ -668,6 +676,7 @@
     '.tile.is-on .ck { display: block; }',
     // Inputs (YueDialogs text input: pill field radius 14)
     '.field { display: flex; align-items: center; gap: 6px; background: var(--y-surface); border-radius: 14px; padding: 0 6px 0 12px; min-height: 42px; }',
+    '.field-text { flex: 1; min-width: 0; color: var(--y-text); font-size: 13.5px; padding: 10px 0; }',
     '.field input, .field select { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--y-text); font: inherit; font-size: 13.5px; padding: 10px 0; -webkit-appearance: none; appearance: none; }',
     '.field select { padding-right: 22px; background-image: linear-gradient(45deg, transparent 50%, var(--y-sub) 50%), linear-gradient(135deg, var(--y-sub) 50%, transparent 50%); background-position: calc(100% - 12px) 50%, calc(100% - 7px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }',
     '.field option { color: #1A1D21; background: #FFFFFF; }',
@@ -911,7 +920,7 @@
 
   // ── Settings sheet ──────────────────────────────────────────────────────
 
-  var sheetState = { showGuide: false, keyVisible: false, keyStatus: null, engineInfo: null, voices: null };
+  var sheetState = { showGuide: false, keyEditing: false, keyStatus: null, engineInfo: null, voices: null };
 
   function renderSettings() {
     if (!ui.scroll) return;
@@ -1081,29 +1090,48 @@
     box.appendChild(vgrid);
 
     box.appendChild(el('div', 'field-label', 'Key (KEY 1)'));
+    // A saved key is never written back into the page DOM; it can only be replaced or removed.
+    var hasKey = !!getAzureKey();
     var keyField = el('div', 'field');
-    var keyInput = el('input');
-    keyInput.type = sheetState.keyVisible ? 'text' : 'password';
-    keyInput.autocomplete = 'off';
-    keyInput.spellcheck = false;
-    keyInput.placeholder = 'Dán key Azure Speech';
-    keyInput.value = getAzureKey();
-    keyInput.addEventListener('change', function () {
-      GM_setValue('azure_key', keyInput.value.trim());
-      state.azureBlocked = '';
-      sheetState.keyStatus = null;
-      clearAzureCache();
-      renderSettings();
-    });
-    keyField.appendChild(keyInput);
-    var eye = el('button', 'btn link', sheetState.keyVisible ? 'Ẩn' : 'Hiện');
-    eye.type = 'button';
-    eye.addEventListener('click', function () {
-      GM_setValue('azure_key', keyInput.value.trim());
-      sheetState.keyVisible = !sheetState.keyVisible;
-      renderSettings();
-    });
-    keyField.appendChild(eye);
+    var keyInput = null;
+    if (hasKey && !sheetState.keyEditing) {
+      keyField.appendChild(el('span', 'field-text', 'Đã lưu key'));
+      var replaceBtn = el('button', 'btn link', 'Thay key');
+      replaceBtn.type = 'button';
+      replaceBtn.addEventListener('click', function () {
+        sheetState.keyEditing = true;
+        renderSettings();
+      });
+      keyField.appendChild(replaceBtn);
+      var removeBtn = el('button', 'btn link', 'Xóa key');
+      removeBtn.type = 'button';
+      removeBtn.addEventListener('click', function () {
+        saveAzureKey('');
+        renderSettings();
+      });
+      keyField.appendChild(removeBtn);
+    } else {
+      keyInput = el('input');
+      keyInput.type = 'password';
+      keyInput.autocomplete = 'off';
+      keyInput.spellcheck = false;
+      keyInput.placeholder = 'Dán key Azure Speech';
+      keyInput.addEventListener('change', function () {
+        if (!keyInput.value) return;
+        saveAzureKey(keyInput.value);
+        renderSettings();
+      });
+      keyField.appendChild(keyInput);
+      if (hasKey) {
+        var cancelBtn = el('button', 'btn link', 'Hủy');
+        cancelBtn.type = 'button';
+        cancelBtn.addEventListener('click', function () {
+          sheetState.keyEditing = false;
+          renderSettings();
+        });
+        keyField.appendChild(cancelBtn);
+      }
+    }
     box.appendChild(keyField);
 
     box.appendChild(el('div', 'field-label', 'Vùng (Location/Region)'));
@@ -1122,7 +1150,7 @@
     var check = el('button', 'btn', 'Kiểm tra key');
     check.type = 'button';
     check.addEventListener('click', function () {
-      GM_setValue('azure_key', keyInput.value.trim());
+      if (keyInput && keyInput.value) saveAzureKey(keyInput.value);
       checkAzureKey(check);
     });
     btns.appendChild(check);
