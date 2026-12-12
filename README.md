@@ -139,6 +139,27 @@ python3 -B scripts/verify_yue_apk.py
 
 ---
 
+## Nhật ký thay đổi — `v1.0.6`
+
+Hoàn thiện khung tiện ích mở rộng và ra mắt 2 tiện ích chính chủ của Yue.
+
+- **Ra mắt Yue Voice — Đọc truyện và báo:** Đọc to truyện chữ và bài báo bằng giọng có sẵn trên máy, hoặc giọng Microsoft Hoài My, Nam Minh khi nhập key Azure Speech của riêng bạn (gói F0 miễn phí 500.000 ký tự mỗi tháng). Tự sang chương mới, hẹn giờ tắt, tô sáng đoạn đang đọc, và tự chuyển về giọng của máy khi giọng Microsoft gặp lỗi.
+- **Ra mắt Yue EQ — Âm thanh loa ngoài Honor:** 5 preset 10 băng tần cho loa ngoài (*Trầm Lực, Thanh Ca, Linh Tiêu, Hòa Tấu, Đàm Thoại*) cùng chế độ Tùy chỉnh, Psycho Bass làm dày tiếng trầm cho loa nhỏ, bộ giới hạn chống vỡ tiếng và tùy chọn tắt EQ riêng cho từng trang.
+- **Hoàn thiện khung tiện ích mở rộng:**
+  - Thanh **Tiện ích đang bật** ngay trong menu, kèm bảng riêng cho từng tiện ích: chạy lệnh trên trang hiện tại, xem cấu hình đã lưu và khôi phục mặc định.
+  - Hiển thị icon riêng của tiện ích (`@icon`) và huy hiệu xác thực **Tiện ích chính chủ Yue**.
+  - Trang **Chi tiết tiện ích** hiển thị mô tả tính năng riêng của từng tiện ích.
+  - Tiện ích tự theo bảng màu, màu nhấn và chế độ sáng, tối đang dùng của Yue.
+  - API giọng đọc `GM_tts` cho tiện ích, hỗ trợ đổi bộ đọc và mở nhanh cài đặt giọng nói Android.
+- **Bảo mật:**
+  - Vá lỗ hổng ở XHR cùng nguồn khiến một trang web có thể mượn cookie đăng nhập để đọc dữ liệu của trang khác.
+  - Cách ly API tiện ích: trang web không còn đọc được dữ liệu tiện ích đã lưu (ví dụ key Azure) hay giả danh tiện ích; tiện ích chỉ gọi được các API `GM_*` đã khai báo trong `@grant`.
+  - Không ghi nội dung đang đọc vào nhật ký hệ thống.
+
+> **Dành cho người viết tiện ích:** Nếu tiện ích có khai báo `@grant`, hãy khai báo đủ mọi API `GM_*` đang dùng (giống Tampermonkey). Tiện ích không khai báo `@grant` nào vẫn chạy như trước.
+
+---
+
 ## Nhật ký thay đổi — `v1.0.5`
 
 - Sửa lỗi không xóa được tiện ích mở rộng / dữ liệu tiện ích trong trang quản lý Tiện ích.
