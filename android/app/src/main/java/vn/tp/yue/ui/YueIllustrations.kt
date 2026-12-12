@@ -21,6 +21,8 @@ object YueIllustrations {
 
     enum class HeroType {
         APPEARANCE,
+        NEW_TAB,
+        GESTURES,
         BROWSING,
         LANGUAGE,
         PRIVACY,
@@ -355,6 +357,8 @@ object YueIllustrations {
 
         val mainIconPath = when (type) {
             HeroType.APPEARANCE -> YueIcons.LAYOUT
+            HeroType.GESTURES -> YueIcons.GESTURE
+            HeroType.NEW_TAB -> YueIcons.HOME
             HeroType.BROWSING -> YueIcons.SEARCH
             HeroType.LANGUAGE -> YueIcons.LANGUAGE
             HeroType.PRIVACY -> YueIcons.SHIELD
@@ -372,6 +376,8 @@ object YueIllustrations {
         }
         val sideLeftPath = when (type) {
             HeroType.APPEARANCE -> YueIcons.IMAGE
+            HeroType.GESTURES -> YueIcons.YUE_WIND
+            HeroType.NEW_TAB -> YueIcons.IMAGE
             HeroType.BROWSING -> YueIcons.DESKTOP
             HeroType.LANGUAGE -> YueIcons.CODE
             HeroType.PRIVACY -> YueIcons.LOCK
@@ -389,6 +395,8 @@ object YueIllustrations {
         }
         val sideRightPath = when (type) {
             HeroType.APPEARANCE -> YueIcons.SETTINGS
+            HeroType.GESTURES -> YueIcons.FORWARD
+            HeroType.NEW_TAB -> YueIcons.BOOKMARK
             HeroType.BROWSING -> YueIcons.EXTERNAL
             HeroType.LANGUAGE -> YueIcons.CHECK
             HeroType.PRIVACY -> YueIcons.DNS

@@ -141,7 +141,7 @@ python3 -B scripts/verify_yue_apk.py
 
 ## Nhật ký thay đổi — `v1.0.6`
 
-Hoàn thiện khung tiện ích mở rộng và ra mắt 2 tiện ích chính chủ của Yue.
+Hoàn thiện khung tiện ích mở rộng, ra mắt 2 tiện ích chính chủ của Yue, sắp xếp lại toàn bộ cài đặt và đưa Yue lên đảo động trên thanh trạng thái.
 
 - **Ra mắt Yue Voice — Đọc truyện và báo:** Đọc to truyện chữ và bài báo bằng giọng có sẵn trên máy, hoặc giọng Microsoft Hoài My, Nam Minh khi nhập key Azure Speech của riêng bạn (gói F0 miễn phí 500.000 ký tự mỗi tháng). Tự sang chương mới, hẹn giờ tắt, tô sáng đoạn đang đọc, và tự chuyển về giọng của máy khi giọng Microsoft gặp lỗi.
 - **Ra mắt Yue EQ — Âm thanh loa ngoài Honor:** 5 preset 10 băng tần cho loa ngoài (*Trầm Lực, Thanh Ca, Linh Tiêu, Hòa Tấu, Đàm Thoại*) cùng chế độ Tùy chỉnh, Psycho Bass làm dày tiếng trầm cho loa nhỏ, bộ giới hạn chống vỡ tiếng và tùy chọn tắt EQ riêng cho từng trang.
@@ -155,6 +155,29 @@ Hoàn thiện khung tiện ích mở rộng và ra mắt 2 tiện ích chính ch
   - Vá lỗ hổng ở XHR cùng nguồn khiến một trang web có thể mượn cookie đăng nhập để đọc dữ liệu của trang khác.
   - Cách ly API tiện ích: trang web không còn đọc được dữ liệu tiện ích đã lưu (ví dụ key Azure) hay giả danh tiện ích; tiện ích chỉ gọi được các API `GM_*` đã khai báo trong `@grant`.
   - Không ghi nội dung đang đọc vào nhật ký hệ thống.
+- **Đảo động trên thanh trạng thái:**
+  - **Yue Voice lên đảo của mọi hãng:** khi đang đọc truyện, tên chương và tiến độ (đoạn x trên y) hiện ở viên nhạc của Honor Magic Capsule, Xiaomi HyperIsland, Samsung Now Bar, OPPO / OnePlus Fluid Cloud, vivo Origin Island và màn hình khóa. Điều khiển ngay trên đảo: phát, tạm dừng, đoạn trước, đoạn sau, kéo thanh tiến độ để nhảy đoạn.
+  - **Đọc tiếp khi khóa màn hình:** Yue Voice không còn ngừng đọc khi tắt màn hình hoặc chuyển sang ứng dụng khác.
+  - **Tiến độ tải xuống lên đảo** trên Android 16 trở lên (Live Updates): phần trăm hiện ngay trên thanh trạng thái.
+  - Mục **Media › Đảo động trên thanh trạng thái**: bật/tắt và xem nhanh quyền Live Updates của hệ thống.
+- **Trang cài đặt Thao tác mới**, gom mọi cử chỉ về một chỗ:
+  - Cuộn trang: **Cuộn quán tính mượt** (mới), tự ẩn thanh công cụ, kéo để tải lại.
+  - Vuốt: vuốt cạnh để lùi/tiến, cử chỉ trên video toàn màn hình.
+  - Nhấn giữ: nút Home, nút Menu.
+  - Phím cứng: **Phím âm lượng để lật trang** (mới), tự trả về chỉnh âm lượng khi đang phát âm thanh.
+- **Tùy chọn mới:**
+  - **Trang chủ cho nút Home:** chọn Trang tab mới của Yue hoặc một địa chỉ riêng.
+  - **Luôn cho phép phóng to:** chụm hai ngón để phóng to cả trên trang chặn thu phóng.
+  - **Giữ màn hình sáng** khi đọc truyện, đọc báo dài.
+  - **Chặn video tự phát:** video và âm thanh chỉ chạy khi bấm phát.
+- **Cài đặt gọn và khoa học hơn:**
+  - Trang **Trang chủ & Tab mới** riêng (nút Home, logo, lối tắt, hình nền), tách khỏi Giao diện.
+  - Duyệt web chia rõ: Tab & trang, Đọc & thu phóng, Dịch trang, Bản desktop & User-Agent, Ứng dụng ngoài.
+  - Quyền riêng tư chia rõ: Bảo vệ khi duyệt, Mật khẩu, Xóa dữ liệu; bỏ các mục trùng với trang chính.
+- **Sửa lỗi:**
+  - Nút điều khiển trên thông báo phát nhạc/video bị tính hai lần (bấm +10s tua 20 giây, bấm Tiếp bỏ qua hai mục).
+  - Nút Home ở bố cục mặc định không mở trang chủ đã chọn.
+- **Yue Voice 1.3.3:** công bố phiên đọc lên đảo động và nhận lệnh điều khiển từ đảo và màn hình khóa.
 
 > **Dành cho người viết tiện ích:** Nếu tiện ích có khai báo `@grant`, hãy khai báo đủ mọi API `GM_*` đang dùng (giống Tampermonkey). Tiện ích không khai báo `@grant` nào vẫn chạy như trước.
 

@@ -440,6 +440,24 @@ object YueUserscriptEngine {
                 YueTtsController.stop(tab.id)
                 return true
             }
+            "US_TTS_SESSION" -> {
+                val sessionWv = wv ?: return true
+                YueReadingSession.update(
+                    ctx,
+                    tab.id,
+                    sessionWv,
+                    obj.optString("title", "").take(200).ifBlank { tab.title },
+                    YueNative.nativeExtractHost(tab.url),
+                    obj.optInt("index", 0),
+                    obj.optInt("total", 1).coerceIn(1, 100_000),
+                    obj.optBoolean("playing", true)
+                )
+                return true
+            }
+            "US_TTS_SESSION_END" -> {
+                YueReadingSession.end(ctx, tab.id)
+                return true
+            }
             "US_TTS_INSTALL_VOICE" -> {
                 YueTtsController.openInstallVoiceData(ctx)
                 return true
@@ -512,6 +530,8 @@ object YueUserscriptEngine {
         "US_TTS_SPEAK" to listOf("GM_tts", "GM.tts"),
         "US_TTS_VOICES" to listOf("GM_tts", "GM.tts"),
         "US_TTS_STOP" to listOf("GM_tts", "GM.tts"),
+        "US_TTS_SESSION" to listOf("GM_tts", "GM.tts"),
+        "US_TTS_SESSION_END" to listOf("GM_tts", "GM.tts"),
         "US_TTS_INSTALL_VOICE" to listOf("GM_tts", "GM.tts"),
         "US_TTS_ENGINE_SETTINGS" to listOf("GM_tts", "GM.tts"),
         "US_TTS_ENGINES" to listOf("GM_tts", "GM.tts")
@@ -955,6 +975,8 @@ object YueUserscriptEngine {
           var __dlMap = Object.create(null);
           var __ttsMap = Object.create(null);
           var __ttsVoiceMap = Object.create(null);
+          var __ttsControlMap = Object.create(null);
+          var __ttsSessionSid = '';
           var __menuMap = Object.create(null);
           var __valListeners = Object.create(null);
           var __pendingNodes = [];
@@ -1376,6 +1398,28 @@ object YueUserscriptEngine {
                 var rid = __rid('te_' + sid + '_');
                 __ttsVoiceMap[rid] = cb;
                 post({ type: 'US_TTS_ENGINES', sid: sid, reqId: rid });
+              },
+              // Publishes the reading session to the system media controls / status bar island.
+              setSession: function(info) {
+                var o = info || {};
+                __ttsSessionSid = sid;
+                post({
+                  type: 'US_TTS_SESSION',
+                  sid: sid,
+                  title: String(__own(o, 'title') || ''),
+                  index: Number(__own(o, 'index') || 0),
+                  total: Number(__own(o, 'total') || 1),
+                  playing: __own(o, 'playing') !== false
+                });
+              },
+              endSession: function() {
+                if (__ttsSessionSid === sid) __ttsSessionSid = '';
+                post({ type: 'US_TTS_SESSION_END', sid: sid });
+              },
+              // cb(action, value): action is play | pause | toggle | next | prev | seek | stop.
+              onControl: function(cb) {
+                if (typeof cb === 'function') __ttsControlMap[sid] = cb;
+                else delete __ttsControlMap[sid];
               }
             };
 
@@ -1485,6 +1529,10 @@ object YueUserscriptEngine {
               var cb = __ttsVoiceMap[reqId];
               delete __ttsVoiceMap[reqId];
               if (typeof cb === 'function') { try { cb(info && typeof info === 'object' ? info : {}); } catch (_) {} }
+            },
+            onTtsControl: function(action, value) {
+              var cb = __ttsSessionSid ? __ttsControlMap[__ttsSessionSid] : null;
+              if (typeof cb === 'function') { try { cb(String(action), Number(value) || 0); } catch (_) {} }
             },
             onTtsEvent: function(uid, state, err) {
               var opts = __ttsMap[uid];

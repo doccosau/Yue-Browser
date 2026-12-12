@@ -49,6 +49,7 @@ object YuePrefsClient {
     const val KEY_OPEN_NEW_TAB_ON_BLANK = "open_new_tab_on_blank"
     const val KEY_DYNAMIC_TAB_COLOR = "dynamic_tab_color"
     const val KEY_EDGE_GESTURES = "edge_gestures"
+    const val KEY_SMOOTH_FLING = "smooth_fling"
     const val KEY_HOME_LONG_PRESS = "home_long_press"    // 0=search, 1=tabs, 2=bookmarks, 3=copy_link, 4=qr_scan
     const val KEY_MENU_LONG_PRESS = "menu_long_press"    // 0=settings, 1=new_tab, 2=share, 3=reader, 4=copy_link
     const val KEY_TEXT_ZOOM = "text_zoom"                // 50..200 (%)
@@ -81,6 +82,12 @@ object YuePrefsClient {
     const val KEY_ONBOARDING_DONE = "onboarding_done"
     const val KEY_AUTO_TABLET_UI = "auto_tablet_ui"
     const val KEY_AUTO_DESKTOP_WIDE = "auto_desktop_wide"
+    const val KEY_HOMEPAGE_URL = "homepage_url"        // "" = Yue new tab page
+    const val KEY_BLOCK_AUTOPLAY = "block_autoplay"    // media waits for a tap
+    const val KEY_FORCE_ZOOM = "force_zoom"            // ignore user-scalable=no
+    const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
+    const val KEY_VOLUME_KEY_SCROLL = "volume_key_scroll"
+    const val KEY_LIVE_UPDATES = "live_updates"          // status bar island / Live Updates
 
     private val incognitoSiteOverrides = ConcurrentHashMap<String, SiteSetting>()
 

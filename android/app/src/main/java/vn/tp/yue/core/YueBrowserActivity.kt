@@ -20,6 +20,7 @@ import android.os.Message
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -169,6 +170,12 @@ open class YueBrowserActivity : Activity() {
     private var openNewTabOnBlankCache = true
     @Volatile
     private var edgeGesturesCache = true
+    private var smoothFlingCache = true
+    private var homepageUrlCache = ""
+    private var blockAutoplayCache = false
+    private var forceZoomCache = false
+    private var keepScreenOnCache = false
+    private var volumeKeyScrollCache = false
     @Volatile
     private var textZoomCache = 100
     @Volatile
@@ -189,6 +196,8 @@ open class YueBrowserActivity : Activity() {
     private var pendingRuntimePermsDeny: (() -> Unit)? = null
 
     private fun handleMediaControlCommand(cmd: String, arg: Int) {
+        // A Yue Voice read-aloud session owns the media controls / island while it is active.
+        if (vn.tp.yue.userscripts.YueReadingSession.handleCommand(cmd, arg)) return
         val lastMediaId = bgMediaController.latestMedia?.tabId ?: -1
         val targetTab = tabManager.findTabById(lastMediaId)
             ?: tabManager.tabs.firstOrNull { it.isMediaProtected() }
@@ -230,6 +239,10 @@ open class YueBrowserActivity : Activity() {
             if (action == MediaPlaybackService.ACTION_REMOTE_MEDIA_CMD) {
                 val targetIncog = intent.getBooleanExtra(MediaPlaybackService.EXTRA_TARGET_INCOGNITO, false)
                 if (targetIncog != isIncognito) return
+                // In the main process the service already delivered this command through
+                // commandListener; the broadcast copy exists for the :incognito process only.
+                // Handling both doubled every command (+10s seeked 20s, Next skipped two items).
+                if (!isIncognito && MediaPlaybackService.commandListener != null) return
                 val cmd = intent.getStringExtra(MediaPlaybackService.EXTRA_CMD) ?: return
                 val arg = intent.getIntExtra(MediaPlaybackService.EXTRA_ARG, 0)
                 handleMediaControlCommand(cmd, arg)
@@ -270,6 +283,12 @@ open class YueBrowserActivity : Activity() {
         autoHideToolbarCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_HIDE_TOOLBAR, true)
         openNewTabOnBlankCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_OPEN_NEW_TAB_ON_BLANK, true)
         edgeGesturesCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_EDGE_GESTURES, true)
+        smoothFlingCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_SMOOTH_FLING, true)
+        homepageUrlCache = YuePrefsClient.getString(this, YuePrefsClient.KEY_HOMEPAGE_URL, "").trim()
+        blockAutoplayCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_BLOCK_AUTOPLAY, false)
+        forceZoomCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_FORCE_ZOOM, false)
+        keepScreenOnCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_KEEP_SCREEN_ON, false)
+        volumeKeyScrollCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_VOLUME_KEY_SCROLL, false)
         textZoomCache = YuePrefsClient.getInt(this, YuePrefsClient.KEY_TEXT_ZOOM, 100).coerceIn(50, 200)
         videoGesturesCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_VIDEO_GESTURES, true)
         dynamicTabColorCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_DYNAMIC_TAB_COLOR, true)
@@ -509,7 +528,7 @@ open class YueBrowserActivity : Activity() {
         toolbarHost = YueToolbarHost(this, object : YueToolbarHost.Callbacks {
             override fun onBackClicked() = handleToolbarBack()
             override fun onForwardClicked() { tabManager.activeTab()?.webView?.goForward() }
-            override fun onHomeClicked() = navigateActiveTab("yue://newtab")
+            override fun onHomeClicked() = navigateActiveTab(homeDestination())
             override fun onOmniboxClicked() {
                 omniboxOverlay.applyPalette(palette)
                 omniboxOverlay.show(tabManager.activeTab()?.url ?: "")
@@ -623,7 +642,7 @@ open class YueBrowserActivity : Activity() {
                     this@YueBrowserActivity,
                     palette,
                     onChanged = { refreshUi() },
-                    onOpenAppearanceSettings = { openSettingsPage(YueSettingsActivity.PAGE_KEY_APPEARANCE) }
+                    onOpenAppearanceSettings = { openSettingsPage(YueSettingsActivity.PAGE_KEY_NEW_TAB) }
                 )
             }
         })
@@ -1334,7 +1353,7 @@ open class YueBrowserActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            mediaPlaybackRequiresUserGesture = false
+            mediaPlaybackRequiresUserGesture = blockAutoplayCache
             userAgentString = UserAgentManager.resolveFor(this@YueBrowserActivity, tab.url, tab.desktopMode)
             if (Build.VERSION.SDK_INT >= 26) {
                 safeBrowsingEnabled = false
@@ -1459,6 +1478,8 @@ open class YueBrowserActivity : Activity() {
                 tab.isLoading = true
                 tab.progress = 15
                 tab.loadErrorDesc = null
+                // The page's scripts are gone: drop a read-aloud session they owned (the next page re-publishes it).
+                vn.tp.yue.userscripts.YueReadingSession.onTabGone(this@YueBrowserActivity, tab.id)
                 if (prevHost != nextHost) {
                     tab.themeColor = null
                     bgMediaController.clearTabMeta(tab.id)
@@ -1487,6 +1508,7 @@ open class YueBrowserActivity : Activity() {
                 tab.progress = 100
                 swipeRefresh.setRefreshing(false)
                 onPageNavigationFinished(tab, view, url)
+                if (forceZoomCache) view.evaluateJavascript(FORCE_ZOOM_JS, null)
                 if (tab.id == tabManager.activeTab()?.id) {
                     toolbarHost.resetScrollVisibility()
                 }
@@ -2101,8 +2123,16 @@ open class YueBrowserActivity : Activity() {
         val wv = tab.webView
         if (!tab.isNtp && wv != null && wv.canGoBack()) {
             wv.goBack()
-        } else if (!tab.isNtp) {
-            navigateActiveTab("yue://newtab")
+            return
+        }
+        // Nothing to go back to: the button is (or acts as) Home. Honour the user's homepage,
+        // and fall back to the new tab page when already on it.
+        val home = homeDestination()
+        val onHome = home != "yue://newtab" && tab.url.trimEnd('/') == home.trimEnd('/')
+        when {
+            tab.isNtp -> if (home != "yue://newtab" && toolbarHost.backDoublesAsHome()) navigateActiveTab(home)
+            onHome -> navigateActiveTab("yue://newtab")
+            else -> navigateActiveTab(home)
         }
     }
 
@@ -2753,18 +2783,70 @@ open class YueBrowserActivity : Activity() {
         }
     }
 
+    /** Where the toolbar Home button goes: the user's homepage, or Yue's new tab page. */
+    private fun homeDestination(): String {
+        val url = homepageUrlCache
+        return if (url.startsWith("https://") || url.startsWith("http://")) url else "yue://newtab"
+    }
+
+    private fun applyKeepScreenOn() {
+        if (keepScreenOnCache) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else if (fullscreenVideoContainer.visibility != View.VISIBLE) {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    /**
+     * Volume keys page through the article (reading mode), like dedicated reader apps.
+     * Skipped while audio is playing (the keys must stay volume controls), in fullscreen
+     * video, and on Yue's own new tab page.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (volumeKeyScrollCache && (code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_UP)) {
+            val tab = tabManager.activeTab()
+            val wv = tab?.webView
+            val audio = getSystemService(AUDIO_SERVICE) as? android.media.AudioManager
+            val usable = wv != null && wv.isShown && !tab.url.startsWith("yue://") &&
+                fullscreenVideoContainer.visibility != View.VISIBLE &&
+                audio?.isMusicActive != true
+            if (usable) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    val dir = if (code == KeyEvent.KEYCODE_VOLUME_DOWN) 1 else -1
+                    if (wv!!.settings.javaScriptEnabled) {
+                        wv.evaluateJavascript(
+                            "window.scrollBy({top:$dir*Math.round(window.innerHeight*0.85),behavior:'smooth'})",
+                            null
+                        )
+                    } else if (dir > 0) wv.pageDown(false) else wv.pageUp(false)
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun refreshRuntimeSettingCaches() {
         bgPlayEnabledCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_BG_PLAY, true)
         autoPipEnabledCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_PIP, true)
         autoHideToolbarCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_AUTO_HIDE_TOOLBAR, true)
         openNewTabOnBlankCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_OPEN_NEW_TAB_ON_BLANK, true)
         edgeGesturesCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_EDGE_GESTURES, true)
+        smoothFlingCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_SMOOTH_FLING, true)
+        homepageUrlCache = YuePrefsClient.getString(this, YuePrefsClient.KEY_HOMEPAGE_URL, "").trim()
+        blockAutoplayCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_BLOCK_AUTOPLAY, false)
+        forceZoomCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_FORCE_ZOOM, false)
+        keepScreenOnCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_KEEP_SCREEN_ON, false)
+        volumeKeyScrollCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_VOLUME_KEY_SCROLL, false)
         textZoomCache = YuePrefsClient.getInt(this, YuePrefsClient.KEY_TEXT_ZOOM, 100).coerceIn(50, 200)
         videoGesturesCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_VIDEO_GESTURES, true)
         dynamicTabColorCache = YuePrefsClient.getBool(this, YuePrefsClient.KEY_DYNAMIC_TAB_COLOR, true)
         fullscreenVideoContainer.gesturesEnabled = videoGesturesCache
+        applyKeepScreenOn()
         for (t in tabManager.tabs) {
             t.webView?.settings?.textZoom = textZoomCache
+            t.webView?.settings?.mediaPlaybackRequiresUserGesture = blockAutoplayCache
             if (Build.VERSION.SDK_INT >= 26) {
                 t.webView?.importantForAutofill = resolveWebViewAutofillImportance()
             }
@@ -3029,6 +3111,7 @@ open class YueBrowserActivity : Activity() {
     }
 
     protected open fun onBeforeWebViewDestroy(tab: TabManager.BrowserTab) {
+        vn.tp.yue.userscripts.YueReadingSession.onTabGone(this, tab.id)
         mediaSnifferRegistry.clearTab(tab.id)
         ShieldsManager.clearTabCount(tab.id)
         YueUserscriptEngine.releaseWebViewHandlers(tab.id)
@@ -3330,7 +3413,10 @@ open class YueBrowserActivity : Activity() {
         val triggerPx = YueTheme.dpF(this, 76f)
         val hideTriggerPx = YueTheme.dpF(this, 44f)
         val showTriggerPx = YueTheme.dpF(this, 36f)
+        val smoothFling = YueSmoothFling(wv)
         wv.setOnTouchListener { view, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) smoothFling.enabled = smoothFlingCache
+            smoothFling.track(ev)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     edgeStartX = ev.x
@@ -3365,6 +3451,9 @@ open class YueBrowserActivity : Activity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     accumScrollDy = 0f
+                    if (edgeActive == 0 && smoothFling.onRelease(ev)) {
+                        return@setOnTouchListener true
+                    }
                     if (edgeGesturesCache && edgeActive != 0) {
                         val dx = ev.x - edgeStartX
                         val dy = ev.y - edgeStartY
@@ -3576,7 +3665,7 @@ open class YueBrowserActivity : Activity() {
         // and causes black screen flashes during YouTube fullscreen transitions!
         if (fullscreen) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
+        } else if (!keepScreenOnCache) {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         if (!isInPictureInPictureMode) {
@@ -3925,6 +4014,11 @@ open class YueBrowserActivity : Activity() {
     }
 
     companion object {
+        /** Re-enables pinch zoom on pages whose viewport meta forbids it (accessibility). */
+        private const val FORCE_ZOOM_JS = "(function(){var ms=document.querySelectorAll('meta[name=viewport]');" +
+            "for(var i=0;i<ms.length;i++){var c=(ms[i].getAttribute('content')||'')" +
+            ".replace(/(^|,)\\s*(user-scalable|maximum-scale|minimum-scale)\\s*=\\s*[^,]*/gi,'')" +
+            ".replace(/^\\s*,/,'');ms[i].setAttribute('content',(c?c+',':'')+'user-scalable=yes,maximum-scale=5');}})()"
         private const val REQ_FILE_CHOOSER = 4501
         private const val REQ_VOICE = 4502
         private const val REQ_QR = 4503

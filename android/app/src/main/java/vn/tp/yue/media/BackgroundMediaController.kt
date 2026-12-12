@@ -102,6 +102,11 @@ class BackgroundMediaController(
         if (!bgOn) return
         val tab = activeTab ?: return
         val meta = latestMedia
+        if (vn.tp.yue.userscripts.YueReadingSession.isActiveFor(tab.id)) {
+            // Keep the page alive for the read-aloud script; its session already owns the notification.
+            sendControl(tab.webView, "ENTER_BG_WINDOW")
+            return
+        }
         if (tab.isMediaProtected() || (meta != null && meta.tabId == tab.id && meta.playing)) {
             sendControl(tab.webView, "ENTER_BG_WINDOW")
             MediaPlaybackService.updateOrStart(
@@ -240,7 +245,10 @@ class BackgroundMediaController(
 
                 val bgOn = YuePrefsClient.getBool(context, YuePrefsClient.KEY_BG_PLAY, true)
                 val forceSeek = obj.optBoolean("seeked", false)
-                if (bgOn && playing) {
+                if (vn.tp.yue.userscripts.YueReadingSession.isActiveFor(tab.id)) {
+                    // Read-aloud audio (e.g. Azure voice) plays through a page <audio>; the reading
+                    // session already owns the media notification, so do not overwrite it.
+                } else if (bgOn && playing) {
                     MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artworkUrl, true, dur, pos, isIncognito = isIncognito, forcePositionPush = forceSeek)
                 } else if (!playing && latestMedia?.tabId == tab.id && MediaPlaybackService.isSessionActiveInProcess()) {
                     MediaPlaybackService.updateOrStart(context, title, artist, pageHost, artworkUrl, false, dur, pos, isIncognito = isIncognito, forcePositionPush = forceSeek)

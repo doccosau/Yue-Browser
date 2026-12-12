@@ -880,6 +880,8 @@ class YueDownloadService : Service() {
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         }
+        // Status bar island (Live Updates): chip shows the percentage once the size is known.
+        vn.tp.yue.core.YueLiveUpdate.promote(this, builder, if ((live?.totalBytes ?: 0L) > 0L) "$pct%" else null)
 
         val reqBase = ((ctrl?.taskId ?: 0L) and 0x1FFF).toInt() * 4
         if (ctrl != null && !ctrl.isHls) {

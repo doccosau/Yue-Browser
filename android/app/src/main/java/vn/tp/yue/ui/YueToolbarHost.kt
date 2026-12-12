@@ -55,6 +55,10 @@ class YueToolbarHost(
     private var scrollHidden = false
 
     private var preset: BrowserLayoutPreset = BrowserLayoutPreset.DEFAULT
+
+    /** In these presets the Back button turns into Home when there is no history to go back to. */
+    fun backDoublesAsHome(): Boolean =
+        preset == BrowserLayoutPreset.VIA_CLASSIC || preset == BrowserLayoutPreset.TICH_PHONG_ZEN
     private var palette: YueTheme.Palette = YueTheme.resolve(context, false)
 
     private var backBtn: ImageView? = null
@@ -525,7 +529,7 @@ class YueToolbarHost(
         pipChipBtn?.visibility = if (videoPlaying && !isNtp) View.VISIBLE else View.GONE
         tabCountTv?.text = if (tabCount > 99) "99+" else tabCount.toString()
         backBtn?.apply {
-            val showHomeWhenCantBack = preset == BrowserLayoutPreset.VIA_CLASSIC || preset == BrowserLayoutPreset.TICH_PHONG_ZEN
+            val showHomeWhenCantBack = backDoublesAsHome()
             val path = if (showHomeWhenCantBack && !canGoBack) YueIcons.HOME else YueIcons.BACK
             setImageDrawable(YueIcons.stroke(ctx, path, palette.textPrimary, 20f))
             alpha = if (canGoBack || showHomeWhenCantBack) 1f else 0.35f

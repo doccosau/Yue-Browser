@@ -43,7 +43,10 @@ class TabManager(
         var pendingFoldBackParentId: Int = -1
     ) {
         val isNtp: Boolean get() = url.equals("yue://newtab", ignoreCase = true) || url.isBlank()
-        fun isMediaProtected(): Boolean = isMediaPlaying || (System.currentTimeMillis() - lastMediaPlayingMs) < 5_000L
+        // A Yue Voice read-aloud session counts as media: the page must keep running in the background
+        // so it can queue the next paragraph while the screen is locked.
+        fun isMediaProtected(): Boolean = isMediaPlaying || (System.currentTimeMillis() - lastMediaPlayingMs) < 5_000L ||
+            vn.tp.yue.userscripts.YueReadingSession.isActiveFor(id)
         fun isVideoProtected(): Boolean = isVideoPlaying || (System.currentTimeMillis() - lastVideoPlayingMs) < 5_000L
     }
 

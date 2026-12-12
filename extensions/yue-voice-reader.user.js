@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Yue Voice — Đọc truyện và báo
 // @namespace    https://doccosau.github.io/Yue-Browser/
-// @version      1.3.2
+// @version      1.3.3
 // @description  Đọc to truyện chữ và bài báo trên mọi trang web. Dùng giọng đọc có sẵn trên máy, hoặc giọng Microsoft Hoài My, Nam Minh khi nhập key Azure Speech của riêng bạn (gói F0 miễn phí 500.000 ký tự mỗi tháng). Tự sang chương mới, hẹn giờ tắt và tô sáng đoạn đang đọc.
 // @author       Yue Browser Official Team
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABpUlEQVR42u3d0VFCMRBGYcnQhEVIYfIilfhkYzZhGdiAM1yEZP/cfOeZgd092SyBMBze3j+uLyijKQEBBIAAAkAAASCAABBAAAggAAQQAAIIAAEEgAAC0IfjTMF+f31ufuzpfJkip0PytZR7Cj6rkEgBzyx8uogoAT0LnyoiQsDIwqeJaCsXP+H128rJJ8RRsgU9kvCWLaP3808t4D/FeaQoo18vWkD1QSrxIBf5UUSv5BMPY8M6YMvqG1mglHjaisUfMcxjBCQWP0lC+Qyo3pd3fRK+tXpShuKtOHp2wVTfB2yU/vNHgV9T422rr/7qLmiJya40D1rF6p94e1vjJLwSbYU2T45PB+ytA/a6//fK75je3hXv60/ny7CFZAtaaQjPsj2NjLPtObkZ4msVwadKqIi/Va2cNAlV8RvCq52EQQABIIAAEEAACCCAABBAAAggACXEX85NvlirAwgAAWaAmRHRAffeepvtBxq94m8VScz+A41nxt9GJzH79fRnx3/wV4beBREAAggAAQSAAAJAAAEggAAQQAAIIAAEEAACCEAffgFNXZ5Ngy12ZwAAAABJRU5ErkJggg==
@@ -492,6 +492,7 @@
     state.index = idx;
     highlightChunk(state.chunks[idx]);
     renderPlayer();
+    publishSession();
 
     speakChunk(idx, {
       onDone: function () {
@@ -509,6 +510,35 @@
     });
   }
 
+  // System media controls / status bar island (Magic Capsule, HyperIsland, Now Bar, Fluid Cloud,
+  // Origin Island, lock screen, Bluetooth). Older Yue builds lack these GM_tts methods: skip quietly.
+  function publishSession() {
+    if (typeof GM_tts.setSession !== 'function' || !state.playing) return;
+    GM_tts.setSession({
+      title: (document.title || location.hostname || 'Yue Voice').trim(),
+      index: state.index,
+      total: state.chunks.length,
+      playing: !state.paused
+    });
+  }
+
+  function endSession() {
+    if (typeof GM_tts.endSession === 'function') GM_tts.endSession();
+  }
+
+  function onRemoteControl(action, value) {
+    if (!state.playing) return;
+    if (action === 'toggle') togglePause();
+    else if (action === 'play') { if (state.paused) togglePause(); }
+    else if (action === 'pause') { if (!state.paused) togglePause(); }
+    else if (action === 'next') { if (state.index + 1 < state.chunks.length) speakAt(state.index + 1); }
+    else if (action === 'prev') speakAt(Math.max(0, state.index - 1));
+    else if (action === 'seek') speakAt(Math.max(0, Math.min(state.chunks.length - 1, value | 0)));
+    else if (action === 'stop') stopReading();
+  }
+
+  if (typeof GM_tts.onControl === 'function') GM_tts.onControl(onRemoteControl);
+
   function togglePause() {
     if (!state.playing) return;
     if (state.paused) {
@@ -517,6 +547,7 @@
         var p = state.audio.play();
         if (p && p.catch) p.catch(function () { speakAt(state.index); });
         renderPlayer();
+        publishSession();
       } else {
         speakAt(state.index);
       }
@@ -525,6 +556,7 @@
       GM_tts.stop();
       if (state.audio) { try { state.audio.pause(); } catch (_) {} }
       renderPlayer();
+      publishSession();
     }
   }
 
@@ -543,6 +575,7 @@
   }
 
   function stopReading() {
+    if (state.playing) endSession();
     state.playing = false;
     state.paused = false;
     if (state.sleepTimerId) {
