@@ -312,7 +312,8 @@ class BackgroundMediaController(
             }
             else -> {
                 if (vn.tp.yue.userscripts.YueUserscriptEngine.handleChannelMessage(
-                        context, tab, tab.webView, obj.optString("type"), obj, isIncognito, isMainFrame
+                        context, tab, tab.webView, obj.optString("type"), obj, isIncognito, isMainFrame,
+                        sourceOrigin = origin
                     )
                 ) {
                     return

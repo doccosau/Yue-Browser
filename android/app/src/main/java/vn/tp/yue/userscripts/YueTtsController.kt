@@ -182,7 +182,6 @@ object YueTtsController {
         val engine = tts ?: return
         val targetLocale = resolveLocale(req.lang)
         val avail = runCatching { engine.isLanguageAvailable(targetLocale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-        Log.w("YueTts", "executeSpeak lang=${req.lang} locale=$targetLocale avail=$avail engine=$currentEnginePkg text=${req.text.take(30)}")
 
         if (avail < TextToSpeech.LANG_AVAILABLE && !triedGoogleFallback && currentEnginePkg != "com.google.android.tts") {
             triedGoogleFallback = true
@@ -223,7 +222,6 @@ object YueTtsController {
 
         val params = Bundle()
         val res = engine.speak(req.text, TextToSpeech.QUEUE_FLUSH, params, req.utteranceId)
-        Log.w("YueTts", "speak res=$res len=${req.text.length} lang=${req.lang}")
     }
 
     fun stop(tabId: Int = -1) {

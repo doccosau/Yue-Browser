@@ -61,6 +61,10 @@ object YueUserscriptEngine {
     private val scriptListGen = AtomicLong(1L)
     private val handlerRevisionGen = AtomicLong(1L)
     private val channelSecretToken: String = UUID.randomUUID().toString()
+    /** Per-process secret per installed script; only ever embedded in document-start code the page cannot read. */
+    private val scriptKeys = ConcurrentHashMap<Long, String>()
+
+    private fun scriptKey(sid: Long): String = scriptKeys.computeIfAbsent(sid) { UUID.randomUUID().toString() }
 
     @Volatile
     private var cachedScripts: List<YuePrefsClient.UserscriptEntry> = emptyList()
@@ -122,13 +126,10 @@ object YueUserscriptEngine {
         tabMenuCommands[tabId]?.values?.toList()?.sortedBy { it.scriptName.lowercase(Locale.ROOT) } ?: emptyList()
 
     fun invokeMenuCommand(wv: WebView?, cmdId: String) {
-        android.util.Log.w("YueTts", "invokeMenuCommand cmdId=$cmdId wv=${wv != null}")
         wv ?: return
         val qId = JSONObject.quote(cmdId)
         wv.post {
-            wv.evaluateJavascript("(function(){try{if(!window.__yueGmRuntime)return 'no_rt';return window.__yueGmRuntime.invokeMenu($qId);}catch(e){return 'js_err:'+e;}})();") { res ->
-                android.util.Log.w("YueTts", "invokeMenu evalResult=$res")
-            }
+            wv.evaluateJavascript("(function(){try{if(!window.__yueGmRuntime)return 'no_rt';return window.__yueGmRuntime.invokeMenu($qId);}catch(e){return 'js_err:'+e;}})();", null)
         }
     }
 
@@ -156,7 +157,7 @@ object YueUserscriptEngine {
         val enabled = ensureLoaded(ctx).filter { it.enabled }
         if (enabled.isNotEmpty()) {
             runCatching {
-                newHandlers += WebViewCompat.addDocumentStartJavaScript(wv, buildRuntimePreambleJs(), setOf("*"))
+                newHandlers += WebViewCompat.addDocumentStartJavaScript(wv, buildRuntimePreambleJs(ctx), setOf("*"))
             }
             for (script in enabled) {
                 val js = buildScriptRegistrationJs(ctx, script)
@@ -182,7 +183,7 @@ object YueUserscriptEngine {
         val list = matchingScripts(ctx, url, null).filter { legacyNoDocStart || it.id in oversizedScriptIds }
         if (list.isEmpty()) return emptyList()
         val out = ArrayList<String>(list.size + 1)
-        out += buildRuntimePreambleJs()
+        out += buildRuntimePreambleJs(ctx)
         for (s in list) {
             out += buildScriptRegistrationJs(ctx, s)
         }
@@ -275,15 +276,19 @@ object YueUserscriptEngine {
         type: String,
         obj: JSONObject,
         isIncognito: Boolean,
-        isMainFrame: Boolean = true
+        isMainFrame: Boolean = true,
+        sourceOrigin: String? = null
     ): Boolean {
         if (!type.startsWith("US_")) return false
-        if (type.startsWith("US_TTS_")) {
-            android.util.Log.w("YueTts", "handleChannelMessage type=$type incognito=$isIncognito tokOk=${obj.optString("tok", "") == channelSecretToken}")
-        }
         if (isIncognito) return true
         // Authenticate message origin via per-process closure secret token
         if (obj.optString("tok", "") != channelSecretToken) return true
+        // Defence in depth: the sender must be an enabled script that may run on the frame's real
+        // origin (as reported by WebView, not the page) and that declared the API it is using.
+        val gateSid = obj.optLong("sid", 0L)
+        val gateScript = ensureLoaded(ctx).firstOrNull { it.id == gateSid && it.enabled } ?: return true
+        if (sourceOrigin != null && !scriptMayRunOnOrigin(gateScript, sourceOrigin)) return true
+        if (!hasGrantFor(gateScript, type)) return true
 
         when (type) {
             "US_GM_SET" -> {
@@ -409,7 +414,7 @@ object YueUserscriptEngine {
                 return true
             }
             "US_GM_XHR" -> {
-                handleXhrRequest(ctx, tab.url, wv, obj)
+                handleXhrRequest(ctx, sourceOrigin?.let { "$it/" } ?: tab.url, wv, obj)
                 return true
             }
             "US_TTS_SPEAK" -> {
@@ -453,6 +458,64 @@ object YueUserscriptEngine {
         }
         return false
     }
+
+    /** Host-level check of @match rules against the frame's verified origin; @include rules are trusted as-is. */
+    private fun scriptMayRunOnOrigin(script: YuePrefsClient.UserscriptEntry, origin: String): Boolean {
+        val u = runCatching { java.net.URI(origin) }.getOrNull() ?: return false
+        val scheme = u.scheme?.lowercase(Locale.ROOT) ?: return false
+        val host = u.host?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        if (script.includeRules.isNotBlank()) return true
+        for (raw in script.matchRules.lines()) {
+            val p = raw.trim()
+            if (p.isEmpty()) continue
+            if (p == "<all_urls>" || p == "*") return true
+            val idx = p.indexOf("://")
+            if (idx <= 0) continue
+            val sch = p.substring(0, idx).lowercase(Locale.ROOT)
+            if (sch != "*" && sch != "http*" && sch != scheme) continue
+            val hostPat = p.substring(idx + 3).substringBefore('/').substringBefore(':').lowercase(Locale.ROOT)
+            when {
+                hostPat == "*" || hostPat.contains(".tld") -> return true
+                hostPat.startsWith("*.") -> {
+                    val base = hostPat.removePrefix("*.")
+                    if (host == base || host.endsWith(".$base")) return true
+                }
+                host == hostPat -> return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Grants are enforced like Tampermonkey once a script declares any; scripts with no @grant
+     * lines keep the legacy "everything available" behaviour so older scripts do not break.
+     */
+    private fun hasGrantFor(script: YuePrefsClient.UserscriptEntry, type: String): Boolean {
+        val needed = GRANTS_BY_MESSAGE[type] ?: return true
+        val grants = UserscriptAssetStore.parseMetaJson(script.metaJson).grants
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        if (grants.isEmpty()) return true
+        return grants.any { g -> needed.any { it.equals(g, ignoreCase = true) } }
+    }
+
+    private val GRANTS_BY_MESSAGE: Map<String, List<String>> = mapOf(
+        "US_GM_SET" to listOf("GM_setValue", "GM.setValue"),
+        "US_GM_DEL" to listOf("GM_deleteValue", "GM.deleteValue"),
+        "US_MENU_REG" to listOf("GM_registerMenuCommand", "GM.registerMenuCommand"),
+        "US_MENU_UNREG" to listOf("GM_registerMenuCommand", "GM.registerMenuCommand", "GM_unregisterMenuCommand", "GM.unregisterMenuCommand"),
+        "US_GM_OPEN_TAB" to listOf("GM_openInTab", "GM.openInTab"),
+        "US_GM_CLIP" to listOf("GM_setClipboard", "GM.setClipboard"),
+        "US_GM_NOTIFY" to listOf("GM_notification", "GM.notification"),
+        "US_GM_DL" to listOf("GM_download", "GM.download"),
+        "US_GM_XHR" to listOf("GM_xmlhttpRequest", "GM.xmlHttpRequest", "GM.xmlhttpRequest"),
+        "US_TTS_SPEAK" to listOf("GM_tts", "GM.tts"),
+        "US_TTS_VOICES" to listOf("GM_tts", "GM.tts"),
+        "US_TTS_STOP" to listOf("GM_tts", "GM.tts"),
+        "US_TTS_INSTALL_VOICE" to listOf("GM_tts", "GM.tts"),
+        "US_TTS_ENGINE_SETTINGS" to listOf("GM_tts", "GM.tts"),
+        "US_TTS_ENGINES" to listOf("GM_tts", "GM.tts")
+    )
 
     private fun sendDlDone(wv: WebView?, dlId: String, ok: Boolean, err: String) {
         if (dlId.isEmpty() || wv == null) return
@@ -744,6 +807,7 @@ object YueUserscriptEngine {
         }
 
         val sid = script.id
+        val keyJson = JSONObject.quote(scriptKey(sid))
         val nameJson = JSONObject.quote(script.name)
         val runAtJson = JSONObject.quote(script.runAt)
         val noFrames = meta.noframes || Regex("(?m)^\\s*//\\s*@noframes\\b").containsMatchIn(script.code)
@@ -774,9 +838,9 @@ object YueUserscriptEngine {
               var GM_tts = gm.tts;
               $requiresCode
               ${script.code}
-              rt.reportStatus($sid, $nameJson, true, '');
+              gm.__status(true, '');
             } catch (e) {
-              rt.reportStatus($sid, $nameJson, false, e && e.message ? e.message : String(e));
+              gm.__status(false, e && e.message ? e.message : String(e));
               try { console.error('[Userscript] ' + $nameJson + ': ' + (e && e.message ? e.message : String(e))); } catch (_) {}
             }
             """.trimIndent()
@@ -786,9 +850,9 @@ object YueUserscriptEngine {
               try {
                 $requiresCode
                 ${script.code}
-                rt.reportStatus($sid, $nameJson, true, '');
+                gm.__status(true, '');
               } catch (e) {
-                rt.reportStatus($sid, $nameJson, false, e && e.message ? e.message : String(e));
+                gm.__status(false, e && e.message ? e.message : String(e));
                 try { console.error('[Userscript] ' + $nameJson + ': ' + (e && e.message ? e.message : String(e))); } catch (_) {}
               }
             })(window, gm.info, gm.GM, gm.addStyle, gm.addElement, gm.getValue, gm.setValue, gm.deleteValue, gm.listValues, gm.addValueChangeListener, gm.removeValueChangeListener, gm.openInTab, gm.xmlhttpRequest, gm.registerMenuCommand, gm.unregisterMenuCommand, gm.setClipboard, gm.download, gm.notification, gm.log, gm.getResourceText, gm.getResourceURL, gm.tts);
@@ -800,45 +864,111 @@ object YueUserscriptEngine {
               if (${if (noFrames) "window !== window.top" else "false"}) return;
               var rt = window.__yueGmRuntime;
               if (!rt) return;
-              var __matches = $matchArrJson;
-              var __includes = $incArrJson;
-              var __excludes = $excArrJson;
-              var __execFn = function() {
-                if (rt.ran[$sid]) return;
-                rt.ran[$sid] = true;
-                var gm = rt.createScope($sid, $nameJson, $infoObj, $initialStoreJson, $resTextObj, $resUrlObj);
+              rt.registerScript({
+                sid: $sid,
+                key: $keyJson,
+                runAt: $runAtJson,
+                m: $matchArrJson,
+                i: $incArrJson,
+                e: $excArrJson,
+                name: $nameJson,
+                info: $infoObj,
+                store: $initialStoreJson,
+                resT: $resTextObj,
+                resU: $resUrlObj
+              }, function(gm) {
                 $bodyExecution
-              };
-              rt.registerScript($sid, $runAtJson, __matches, __includes, __excludes, __execFn);
+              });
             })();
         """.trimIndent()
     }
 
-    private fun buildRuntimePreambleJs(): String {
+    private fun buildRuntimePreambleJs(ctx: Context): String {
         val tokJson = JSONObject.quote(channelSecretToken)
+        val keysJson = JSONObject().apply {
+            for (sc in ensureLoaded(ctx)) if (sc.enabled) put(sc.id.toString(), scriptKey(sc.id))
+        }.toString()
         return """
         (function() {
           if (window.__yueGmRuntime) return;
           if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
 
+          // Primordials captured before any page script runs, so later page monkey-patching
+          // (JSON, Object.prototype setters, Function.prototype.call...) cannot observe GM traffic.
+          var __apply = Reflect.apply;
+          var __jsonStringify = JSON.stringify;
+          var __jsonParse = JSON.parse;
+          var __objKeys = Object.keys;
+          var __hasOwnFn = Object.prototype.hasOwnProperty;
+          var __isArray = Array.isArray;
+          var __freeze = Object.freeze;
+          var __defProp = Object.defineProperty;
+          var __strSlice = String.prototype.slice;
+          var __U32 = Uint32Array;
+          var __cryptoObj = window.crypto || null;
+          var __grv = __cryptoObj ? __cryptoObj.getRandomValues : null;
+          var __chan = window.__yueChannel || null;
+          var __chanPost = __chan ? __chan.postMessage : null;
           var __tok = $tokJson;
+          var __keys = $keysJson;
+          var __regSids = Object.create(null);
+
+          function __has(o, k) {
+            return o !== null && o !== undefined && __apply(__hasOwnFn, o, [k]);
+          }
+          function __own(o, k) {
+            return __has(o, k) ? o[k] : undefined;
+          }
+          function __rid(prefix) {
+            var a = new __U32(2);
+            try { if (__grv) __apply(__grv, __cryptoObj, [a]); } catch (_) {}
+            if (!a[0] && !a[1]) { a[0] = (Math.random() * 4294967295) >>> 0; a[1] = (Math.random() * 4294967295) >>> 0; }
+            return prefix + a[0] + '_' + a[1];
+          }
+          function __ser(v, d) {
+            if (v === null) return 'null';
+            var t = typeof v;
+            if (t === 'string') return __jsonStringify(v);
+            if (t === 'number') return (v === v && v !== Infinity && v !== -Infinity) ? __jsonStringify(v) : 'null';
+            if (t === 'boolean') return v ? 'true' : 'false';
+            if (t !== 'object' || d > 10) return undefined;
+            var out, i, s;
+            if (__isArray(v)) {
+              out = '[';
+              for (i = 0; i < v.length; i++) {
+                s = __ser(v[i], d + 1);
+                out += (i ? ',' : '') + (s === undefined ? 'null' : s);
+              }
+              return out + ']';
+            }
+            var ks = __objKeys(v), first = true;
+            out = '{';
+            for (i = 0; i < ks.length; i++) {
+              s = __ser(v[ks[i]], d + 1);
+              if (s === undefined) continue;
+              out += (first ? '' : ',') + __jsonStringify(ks[i]) + ':' + s;
+              first = false;
+            }
+            return out + '}';
+          }
           var __xhrMap = Object.create(null);
           var __dlMap = Object.create(null);
           var __ttsMap = Object.create(null);
           var __ttsVoiceMap = Object.create(null);
-          var __ttsSeq = 0;
           var __menuMap = Object.create(null);
           var __valListeners = Object.create(null);
           var __pendingNodes = [];
           var __mountScheduled = false;
           var __registered = [];
           var __ran = Object.create(null);
-          var __nextId = 1;
 
           function post(obj) {
             try {
-              obj.tok = __tok;
-              if (window.__yueChannel) window.__yueChannel.postMessage(JSON.stringify(obj));
+              if (!__chanPost) return;
+              var body = __ser(obj, 0);
+              var head = '{"tok":' + __jsonStringify(__tok);
+              var msg = body.length > 2 ? head + ',' + __apply(__strSlice, body, [1]) : head + '}';
+              __apply(__chanPost, __chan, [msg]);
             } catch (_) {}
           }
 
@@ -1032,7 +1162,7 @@ object YueUserscriptEngine {
             try {
               var el = document.createElement(tag);
               for (var k in attrs) {
-                if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+                if (!__has(attrs, k)) continue;
                 if (k === 'textContent') el.textContent = attrs[k];
                 else el.setAttribute(k, String(attrs[k]));
               }
@@ -1052,13 +1182,12 @@ object YueUserscriptEngine {
           function createScope(sid, scriptName, infoObj, initStore, resTexts, resUrls) {
             var store = Object.create(null);
             if (initStore) {
-              for (var ik in initStore) {
-                if (Object.prototype.hasOwnProperty.call(initStore, ik)) store[ik] = initStore[ik];
-              }
+              var iks = __objKeys(initStore);
+              for (var ii = 0; ii < iks.length; ii++) store[iks[ii]] = initStore[iks[ii]];
             }
             function getVal(k, def) {
               var key = String(k);
-              try { return Object.prototype.hasOwnProperty.call(store, key) ? JSON.parse(store[key]) : def; }
+              try { return __has(store, key) ? __jsonParse(store[key]) : def; }
               catch (_) { return def; }
             }
             function notifyWatchers(k, oldVal, newVal) {
@@ -1073,7 +1202,7 @@ object YueUserscriptEngine {
               try {
                 var key = String(k);
                 var oldVal = getVal(key, undefined);
-                var enc = JSON.stringify(v === undefined ? null : v);
+                var enc = __jsonStringify(v === undefined ? null : v);
                 store[key] = enc;
                 post({ type: 'US_GM_SET', sid: sid, k: key, v: enc });
                 notifyWatchers(key, oldVal, v);
@@ -1088,9 +1217,9 @@ object YueUserscriptEngine {
                 notifyWatchers(key, oldVal, undefined);
               } catch (_) {}
             }
-            function listVals() { return Object.keys(store); }
+            function listVals() { return __objKeys(store); }
             function addValListener(k, cb) {
-              var lid = 'vl_' + (__nextId++);
+              var lid = __rid('vl_');
               __valListeners[lid] = { sid: sid, k: String(k), cb: cb };
               return lid;
             }
@@ -1099,13 +1228,13 @@ object YueUserscriptEngine {
               try {
                 var resolved = new URL(String(u), location.href).href;
                 var active = opts === undefined ? true : (typeof opts === 'boolean' ? !opts : (opts && opts.active !== false));
-                post({ type: 'US_GM_OPEN_TAB', url: resolved, active: !!active });
+                post({ type: 'US_GM_OPEN_TAB', sid: sid, url: resolved, active: !!active });
                 return { close: function(){}, closed: false };
               } catch (_) { return null; }
             }
             function setClipboard(txt, infoOrCb, maybeCb) {
               var s = String(txt === undefined || txt === null ? '' : txt);
-              post({ type: 'US_GM_CLIP', text: s });
+              post({ type: 'US_GM_CLIP', sid: sid, text: s });
               try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).catch(function(){}); } catch (_) {}
               var cb = typeof infoOrCb === 'function' ? infoOrCb : (typeof maybeCb === 'function' ? maybeCb : null);
               if (cb) { try { setTimeout(cb, 0); } catch (_) {} }
@@ -1120,17 +1249,17 @@ object YueUserscriptEngine {
                   fetch(resolved).then(function(r){ return r.blob(); }).then(function(bl){
                     var fr = new FileReader();
                     fr.onload = function() {
-                      var dlId = 'dl_' + (__nextId++);
+                      var dlId = __rid('dl_');
                       if (typeof urlOrOpts === 'object' && urlOrOpts) __dlMap[dlId] = urlOrOpts;
-                      post({ type: 'US_GM_DL', url: String(fr.result || ''), name: String(n), dlId: dlId });
+                      post({ type: 'US_GM_DL', sid: sid, url: String(fr.result || ''), name: String(n), dlId: dlId });
                     };
                     fr.readAsDataURL(bl);
                   }).catch(function(){});
                   return;
                 }
-                var dlId = 'dl_' + (__nextId++);
+                var dlId = __rid('dl_');
                 if (typeof urlOrOpts === 'object' && urlOrOpts) __dlMap[dlId] = urlOrOpts;
-                post({ type: 'US_GM_DL', url: String(resolved), name: String(n), dlId: dlId });
+                post({ type: 'US_GM_DL', sid: sid, url: String(resolved), name: String(n), dlId: dlId });
               } catch (_) {}
             }
             function dlAsync(urlOrOpts, fname) {
@@ -1145,7 +1274,7 @@ object YueUserscriptEngine {
             function notify(textOrOpts, title, image, onClick) {
               var text = typeof textOrOpts === 'string' ? textOrOpts : (textOrOpts && textOrOpts.text ? textOrOpts.text : '');
               var ttl = typeof textOrOpts === 'string' ? (title || scriptName) : (textOrOpts && textOrOpts.title ? textOrOpts.title : scriptName);
-              post({ type: 'US_GM_NOTIFY', title: String(ttl), text: String(text) });
+              post({ type: 'US_GM_NOTIFY', sid: sid, title: String(ttl), text: String(text) });
               var doneCb = (typeof textOrOpts === 'object' && textOrOpts && typeof textOrOpts.ondone === 'function') ? textOrOpts.ondone : null;
               if (doneCb) try { setTimeout(doneCb, 0); } catch (_) {}
             }
@@ -1153,7 +1282,7 @@ object YueUserscriptEngine {
               try { console.log.apply(console, ['[' + scriptName + ']'].concat([].slice.call(arguments))); } catch (_) {}
             }
             function regMenu(caption, cb) {
-              var cid = 'cmd_' + sid + '_' + (__nextId++);
+              var cid = __rid('cmd_' + sid + '_');
               __menuMap[cid] = cb;
               post({ type: 'US_MENU_REG', sid: sid, scriptName: scriptName, cmdId: cid, caption: String(caption || 'Action') });
               return cid;
@@ -1163,30 +1292,33 @@ object YueUserscriptEngine {
               post({ type: 'US_MENU_UNREG', sid: sid, cmdId: String(cid) });
             }
             function xhr(details) {
+              // Only own properties are read, so Object.prototype getters cannot inject handlers or headers.
               var opts = details || {};
-              var reqId = 'xhr_' + (__nextId++);
-              var rType = String(opts.responseType || 'text').toLowerCase();
+              var reqId = __rid('xhr_');
+              var rType = String(__own(opts, 'responseType') || 'text').toLowerCase();
+              var rawUrl = String(__own(opts, 'url') || '');
               var resolvedUrl = '';
-              try { resolvedUrl = new URL(String(opts.url || ''), location.href).href; }
-              catch (_) { resolvedUrl = String(opts.url || ''); }
+              try { resolvedUrl = new URL(rawUrl, location.href).href; }
+              catch (_) { resolvedUrl = rawUrl; }
+              var data = __own(opts, 'data');
               __xhrMap[reqId] = {
                 responseType: rType,
-                onload: opts.onload,
-                onerror: opts.onerror,
-                ontimeout: opts.ontimeout,
-                onreadystatechange: opts.onreadystatechange
+                onload: __own(opts, 'onload'),
+                onerror: __own(opts, 'onerror'),
+                ontimeout: __own(opts, 'ontimeout'),
+                onreadystatechange: __own(opts, 'onreadystatechange')
               };
               post({
                 type: 'US_GM_XHR',
                 reqId: reqId,
                 sid: sid,
-                method: String(opts.method || 'GET'),
+                method: String(__own(opts, 'method') || 'GET'),
                 url: resolvedUrl,
-                headers: opts.headers || {},
-                data: (opts.data === undefined || opts.data === null) ? null : String(opts.data),
-                timeout: Number(opts.timeout || 15000),
+                headers: __own(opts, 'headers') || {},
+                data: (data === undefined || data === null) ? null : String(data),
+                timeout: Number(__own(opts, 'timeout') || 15000),
                 binary: (rType === 'arraybuffer' || rType === 'blob'),
-                anonymous: !!opts.anonymous
+                anonymous: !!__own(opts, 'anonymous')
               });
               return { abort: function() { delete __xhrMap[reqId]; } };
             }
@@ -1201,43 +1333,49 @@ object YueUserscriptEngine {
                 xhr(o);
               });
             }
-            function getResText(name) { return Object.prototype.hasOwnProperty.call(resTexts, name) ? resTexts[name] : ''; }
-            function getResUrl(name) { return Object.prototype.hasOwnProperty.call(resUrls, name) ? resUrls[name] : ''; }
+            function getResText(name) { return __has(resTexts, name) ? resTexts[name] : ''; }
+            function getResUrl(name) { return __has(resUrls, name) ? resUrls[name] : ''; }
             var ttsApi = {
               speak: function(text, opts) {
                 var o = opts || {};
-                var uid = 'tts_' + sid + '_' + (++__ttsSeq);
-                __ttsMap[uid] = o;
+                var uid = __rid('tts_' + sid + '_');
+                __ttsMap[uid] = {
+                  onStart: __own(o, 'onStart'),
+                  onDone: __own(o, 'onDone'),
+                  onError: __own(o, 'onError'),
+                  onMissingVoice: __own(o, 'onMissingVoice')
+                };
                 post({
                   type: 'US_TTS_SPEAK',
+                  sid: sid,
                   uid: uid,
                   text: String(text || ''),
-                  rate: Number(o.rate || 1.0),
-                  pitch: Number(o.pitch || 1.0),
-                  lang: String(o.lang || 'vi-VN'),
-                  voice: String(o.voice || '')
+                  rate: Number(__own(o, 'rate') || 1.0),
+                  pitch: Number(__own(o, 'pitch') || 1.0),
+                  lang: String(__own(o, 'lang') || 'vi-VN'),
+                  voice: String(__own(o, 'voice') || '')
                 });
                 return uid;
               },
               getVoices: function(cb) {
-                var rid = 'tv_' + sid + '_' + (++__ttsSeq);
+                var rid = __rid('tv_' + sid + '_');
                 __ttsVoiceMap[rid] = cb;
-                post({ type: 'US_TTS_VOICES', reqId: rid });
+                post({ type: 'US_TTS_VOICES', sid: sid, reqId: rid });
               },
               stop: function() {
                 __ttsMap = Object.create(null);
-                post({ type: 'US_TTS_STOP' });
+                post({ type: 'US_TTS_STOP', sid: sid });
               },
               openVoiceSettings: function() {
-                post({ type: 'US_TTS_INSTALL_VOICE' });
+                post({ type: 'US_TTS_INSTALL_VOICE', sid: sid });
               },
               openEngineSettings: function() {
-                post({ type: 'US_TTS_ENGINE_SETTINGS' });
+                post({ type: 'US_TTS_ENGINE_SETTINGS', sid: sid });
               },
               getEngineInfo: function(cb) {
-                var rid = 'te_' + sid + '_' + (++__ttsSeq);
+                var rid = __rid('te_' + sid + '_');
                 __ttsVoiceMap[rid] = cb;
-                post({ type: 'US_TTS_ENGINES', reqId: rid });
+                post({ type: 'US_TTS_ENGINES', sid: sid, reqId: rid });
               }
             };
 
@@ -1284,22 +1422,33 @@ object YueUserscriptEngine {
               log: log,
               getResourceText: getResText,
               getResourceURL: getResUrl,
-              tts: ttsApi
+              tts: ttsApi,
+              __status: function(ok, err) {
+                post({ type: 'US_STATUS', sid: sid, name: String(scriptName), ok: !!ok, err: String(err || ''), url: String(location.href || '') });
+              }
             };
           }
 
-          window.__yueGmRuntime = {
-            ran: __ran,
-            matchUrl: matchUrl,
-            createScope: createScope,
-            reportStatus: function(sid, name, ok, err) {
-              post({ type: 'US_STATUS', sid: sid, name: name, ok: !!ok, err: String(err || ''), url: String(location.href || '') });
-            },
-            registerScript: function(sid, runAt, matches, includes, excludes, execFn) {
-              var entry = { sid: sid, runAt: runAt, m: matches, i: includes, e: excludes, fn: execFn };
-              __registered.push(entry);
-              if (!__ran[sid] && matchUrl(String(location.href || ''), matches, includes, excludes)) {
-                scheduleByPhase(runAt, execFn);
+          var __rtObj = {
+            // Each script proves its identity with the per-script key baked into its own
+            // document-start code; a page cannot register as (or pre-empt) an installed script.
+            registerScript: function(spec, bodyFn) {
+              if (!spec || typeof bodyFn !== 'function') return;
+              var sid = __own(spec, 'sid');
+              var sidKey = String(sid);
+              if (!__has(__keys, sidKey) || __keys[sidKey] !== __own(spec, 'key')) return;
+              if (__regSids[sidKey]) return;
+              __regSids[sidKey] = true;
+              var execFn = function() {
+                if (__ran[sidKey]) return;
+                __ran[sidKey] = true;
+                var gm = createScope(sid, __own(spec, 'name'), __own(spec, 'info'), __own(spec, 'store'), __own(spec, 'resT') || {}, __own(spec, 'resU') || {});
+                bodyFn(gm);
+              };
+              var entry = { sid: sidKey, runAt: __own(spec, 'runAt'), m: __own(spec, 'm') || [], i: __own(spec, 'i') || [], e: __own(spec, 'e') || [], fn: execFn };
+              __registered[__registered.length] = entry;
+              if (matchUrl(String(location.href || ''), entry.m, entry.i, entry.e)) {
+                scheduleByPhase(entry.runAt, execFn);
               }
             },
             onSpaUrlChange: function(newUrl) {
@@ -1365,7 +1514,7 @@ object YueUserscriptEngine {
                 readyState: 4
               };
               if (h.responseType === 'json' && respObj.responseText) {
-                try { respObj.response = JSON.parse(respObj.responseText); } catch (_) { respObj.response = null; }
+                try { respObj.response = __jsonParse(respObj.responseText); } catch (_) { respObj.response = null; }
               } else if ((h.responseType === 'arraybuffer' || h.responseType === 'blob') && payload.responseB64) {
                 try {
                   var bytes = b64ToBytes(payload.responseB64);
@@ -1383,6 +1532,9 @@ object YueUserscriptEngine {
               }
             }
           };
+          try {
+            __defProp(window, '__yueGmRuntime', { value: __freeze(__rtObj), writable: false, configurable: false, enumerable: false });
+          } catch (_) {}
         })();
         """.trimIndent()
     }
