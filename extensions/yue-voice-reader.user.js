@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Yue Voice — Đọc truyện & Báo
 // @namespace    https://doccosau.github.io/Yue-Browser/
-// @version      1.1.0
-// @description  Nghe đọc truyện chữ và báo mạng bằng giọng đọc hệ thống Android hoặc Gemini AI TTS (BYOK). Có bảng tùy chỉnh chuyên sâu, chọn giọng, hẹn giờ tắt và tự chuyển chương.
+// @version      1.3.0
+// @description  Nghe đọc truyện chữ và báo mạng bằng giọng của máy (miễn phí) hoặc giọng Microsoft Neural HoaiMy, NamMinh (Azure, gói miễn phí). Tự chuyển chương, hẹn giờ tắt, tô sáng đoạn đang đọc.
 // @author       Yue Browser Official Team
 // @icon         data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAYAAADimHc4AAABpUlEQVR42u3d0VFCMRBGYcnQhEVIYfIilfhkYzZhGdiAM1yEZP/cfOeZgd092SyBMBze3j+uLyijKQEBBIAAAkAAASCAABBAAAggAAQQAAIIAAEEgAAC0IfjTMF+f31ufuzpfJkip0PytZR7Cj6rkEgBzyx8uogoAT0LnyoiQsDIwqeJaCsXP+H128rJJ8RRsgU9kvCWLaP3808t4D/FeaQoo18vWkD1QSrxIBf5UUSv5BMPY8M6YMvqG1mglHjaisUfMcxjBCQWP0lC+Qyo3pd3fRK+tXpShuKtOHp2wVTfB2yU/vNHgV9T422rr/7qLmiJya40D1rF6p94e1vjJLwSbYU2T45PB+ytA/a6//fK75je3hXv60/ny7CFZAtaaQjPsj2NjLPtObkZ4msVwadKqIi/Va2cNAlV8RvCq52EQQABIIAAEEAACCCAABBAAAggACXEX85NvlirAwgAAWaAmRHRAffeepvtBxq94m8VScz+A41nxt9GJzH79fRnx3/wV4beBREAAggAAQSAAAJAAAEggAAQQAAIIAAEEAACCEAffgFNXZ5Ngy12ZwAAAABJRU5ErkJggg==
 // @match        https://*/*
@@ -10,12 +10,14 @@
 // @run-at       document-idle
 // @noframes
 // @grant        GM_tts
-// @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_deleteValue
 // @grant        GM_registerMenuCommand
 // @grant        GM_addStyle
-// @connect      generativelanguage.googleapis.com
+// @grant        GM_xmlhttpRequest
+// @grant        GM_openInTab
+// @connect      tts.speech.microsoft.com
 // ==/UserScript==
 
 (function () {
@@ -34,20 +36,54 @@
     return val;
   }
 
-  // Persisted settings (all editable in Pro UI AND in Yue's Extension Custom Settings sheet)
-  function getEngineMode() { return String(initPref('tts_engine', 'android')); } // 'android' | 'gemini'
+  function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Settings (also editable in Yue's Extension Custom Settings sheet)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  var AZURE_VOICES = [
+    { id: 'vi-VN-HoaiMyNeural', name: 'Hoài My', sub: 'Giọng nữ', lang: 'vi-VN' },
+    { id: 'vi-VN-NamMinhNeural', name: 'Nam Minh', sub: 'Giọng nam', lang: 'vi-VN' }
+  ];
+  var AZURE_REGIONS = [
+    { id: 'southeastasia', name: 'Southeast Asia (Singapore)' },
+    { id: 'eastasia', name: 'East Asia (Hồng Kông)' },
+    { id: 'japaneast', name: 'Japan East' },
+    { id: 'koreacentral', name: 'Korea Central' },
+    { id: 'australiaeast', name: 'Australia East' },
+    { id: 'centralindia', name: 'Central India' },
+    { id: 'eastus', name: 'East US' },
+    { id: 'westus2', name: 'West US 2' },
+    { id: 'westeurope', name: 'West Europe' },
+    { id: 'northeurope', name: 'North Europe' }
+  ];
+  var AZURE_PORTAL_URL = 'https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices';
+  var SPEEDS = [1.0, 1.25, 1.5, 1.75, 2.0];
+
   function getRate() {
     var r = parseFloat(initPref('tts_rate', '1.0'));
-    return isFinite(r) ? Math.min(2.2, Math.max(0.6, r)) : 1.0;
+    return isFinite(r) ? clamp(r, 0.6, 2.2) : 1.0;
   }
   function getPitch() {
     var p = parseFloat(initPref('tts_pitch', '1.0'));
-    return isFinite(p) ? Math.min(1.6, Math.max(0.6, p)) : 1.0;
+    return isFinite(p) ? clamp(p, 0.6, 1.6) : 1.0;
+  }
+  function getEngine() {
+    var e = String(initPref('voice_engine', 'android'));
+    return e === 'azure' ? 'azure' : 'android';
   }
   function getAndroidVoice() { return String(initPref('android_voice', '')); }
-  function getGeminiKey() { return String(initPref('gemini_api_key', '')); }
-  function getGeminiModel() { return String(initPref('gemini_model', 'gemini-3.8-flash-tts')); }
-  function getGeminiVoice() { return String(initPref('gemini_voice', 'Aoede')); }
+  function getAzureKey() { return String(initPref('azure_key', '')).trim(); }
+  function getAzureRegion() {
+    var r = String(initPref('azure_region', 'southeastasia')).trim().toLowerCase();
+    return /^[a-z0-9]+$/.test(r) ? r : 'southeastasia';
+  }
+  function getAzureVoice() {
+    var v = String(initPref('azure_voice', AZURE_VOICES[0].id));
+    for (var i = 0; i < AZURE_VOICES.length; i++) if (AZURE_VOICES[i].id === v) return AZURE_VOICES[i];
+    return AZURE_VOICES[0];
+  }
   function getAutoNext() { return !!initPref('auto_next_chapter', true); }
   function getHighlight() { return !!initPref('highlight_paragraph', true); }
   function getShowFab() { return !!initPref('show_fab_button', true); }
@@ -57,15 +93,14 @@
     return isFinite(m) && m >= 0 ? m : 0;
   }
 
-  var GEMINI_MODELS = [
-    'gemini-3.8-flash-tts',
-    'gemini-3.8-flash-lite-tts',
-    'gemini-3.1-flash-tts-preview',
-    'gemini-2.5-flash-tts',
-    'gemini-2.5-pro-tts'
-  ];
-  var GEMINI_VOICES = ['Aoede', 'Charon', 'Fenrir', 'Kore', 'Puck', 'Zephyr'];
-  var SPEEDS = [1.0, 1.25, 1.5, 1.75, 2.0];
+  function azureActive() {
+    return getEngine() === 'azure' && !!getAzureKey() && !state.azureBlocked;
+  }
+
+  // Azure F0 allows ~20 requests/minute: send longer chunks to it.
+  function chunkTargetLen() {
+    return azureActive() ? 600 : 260;
+  }
 
   var state = {
     playing: false,
@@ -73,50 +108,15 @@
     chunks: [],
     index: 0,
     activeEl: null,
-    playerEl: null,
-    fabEl: null,
-    settingsEl: null,
-    audioEl: null,
-    audioUrl: null,
-    prefetchCache: Object.create(null),
     sleepTimerId: null,
-    missingWarned: false
+    missingWarned: false,
+    // Azure playback
+    audio: null,
+    audioIdx: -1,
+    cache: Object.create(null), // idx -> { sig, status: 'loading'|'ready'|'error', url, waiters: [] }
+    azureBlocked: '',           // reason when the key is rejected; falls back to Android for this page
+    notice: ''
   };
-
-  GM_addStyle([
-    ':root { --yv-bg: #F3F5F1; --yv-card: #FFFFFF; --yv-pill: #E8EEEA; --yv-text: #151F24; --yv-sub: #52616A; --yv-accent: #2D6A70; --yv-on-accent: #FFFFFF; --yv-accent-soft: rgba(45,106,112,0.12); --yv-border: rgba(21,31,36,0.08); }',
-    '@media (prefers-color-scheme: dark) { :root { --yv-bg: #0F1723; --yv-card: #16202F; --yv-pill: #1E2B3D; --yv-text: #EEF2F5; --yv-sub: #98A7B5; --yv-accent: #56B4BC; --yv-on-accent: #0B141A; --yv-accent-soft: rgba(86,180,188,0.16); --yv-border: rgba(238,242,245,0.10); } }',
-    '.yue-tts-active { background: var(--yv-accent-soft) !important; border-radius: 8px; transition: background 0.25s ease; }',
-    '#yue-tts-fab { position: fixed; right: 16px; bottom: 86px; z-index: 2147483640; width: 46px; height: 46px; border-radius: 16px; background: var(--yv-accent); color: var(--yv-on-accent); border: 1px solid var(--yv-border); box-shadow: 0 8px 22px rgba(15,23,35,0.24); display: flex; align-items: center; justify-content: center; cursor: pointer; }',
-    '#yue-tts-player { position: fixed; left: 12px; right: 12px; bottom: 14px; z-index: 2147483644; max-width: 520px; margin: 0 auto; padding: 12px 14px; border-radius: 22px; background: var(--yv-card); color: var(--yv-text); border: 1px solid var(--yv-border); box-shadow: 0 14px 36px rgba(15,23,35,0.22); font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; gap: 9px; }',
-    '#yue-tts-player .yt-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }',
-    '#yue-tts-player .yt-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; color: var(--yv-text); }',
-    '#yue-tts-player .yt-prog { font-size: 11.5px; color: var(--yv-sub); font-variant-numeric: tabular-nums; }',
-    '#yue-tts-player .yt-controls { display: flex; align-items: center; gap: 6px; }',
-    '#yue-tts-player button { border: none; background: var(--yv-pill); color: var(--yv-text); height: 36px; padding: 0 11px; border-radius: 12px; font-size: 12px; font-weight: 600; cursor: pointer; }',
-    '#yue-tts-player button.yt-main { background: var(--yv-accent); color: var(--yv-on-accent); flex: 1; }',
-    '#yue-tts-modal-bg { position: fixed; inset: 0; z-index: 2147483647; background: rgba(9, 14, 22, 0.54); backdrop-filter: blur(6px); display: flex; align-items: flex-end; justify-content: center; padding: 10px; font-family: system-ui, -apple-system, sans-serif; }',
-    '#yue-tts-modal { width: 100%; max-width: 520px; max-height: 86vh; overflow-y: auto; border-radius: 24px; background: var(--yv-bg); color: var(--yv-text); border: 1px solid var(--yv-border); box-shadow: 0 24px 60px rgba(0,0,0,0.32); padding: 10px 16px 18px; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }',
-    '#yue-tts-modal * { box-sizing: border-box; font-family: inherit; }',
-    '#yue-tts-modal .ym-handle { width: 38px; height: 4px; border-radius: 99px; background: var(--yv-border); margin: 2px auto 4px; }',
-    '#yue-tts-modal .ym-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }',
-    '#yue-tts-modal .ym-title { font-size: 16.5px; font-weight: 700; color: var(--yv-text); }',
-    '#yue-tts-modal .ym-sec { font-size: 12px; font-weight: 600; color: var(--yv-accent); margin-top: 2px; padding-left: 2px; }',
-    '#yue-tts-modal .ym-card { background: var(--yv-card); border-radius: 18px; padding: 12px 14px; border: 1px solid var(--yv-border); display: flex; flex-direction: column; gap: 11px; }',
-    '#yue-tts-modal .ym-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; color: var(--yv-text); }',
-    '#yue-tts-modal .ym-seg { display: flex; gap: 6px; background: var(--yv-pill); padding: 4px; border-radius: 14px; }',
-    '#yue-tts-modal .ym-pill { flex: 1; border: none; background: transparent; color: var(--yv-sub); border-radius: 11px; padding: 8px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: center; }',
-    '#yue-tts-modal .ym-pill.is-on { background: var(--yv-card); color: var(--yv-accent); box-shadow: 0 2px 6px rgba(0,0,0,0.08); }',
-    '#yue-tts-modal input[type="password"], #yue-tts-modal input[type="text"], #yue-tts-modal select { width: 100%; background: var(--yv-pill); color: var(--yv-text); border: 1px solid var(--yv-border); border-radius: 13px; padding: 10px 12px; font-size: 13px; }',
-    '#yue-tts-modal input[type="range"] { width: 100%; accent-color: var(--yv-accent); }',
-    '#yue-tts-modal .ym-switch { appearance: none; -webkit-appearance: none; width: 44px; height: 26px; border-radius: 99px; background: var(--yv-pill); border: 1px solid var(--yv-border); position: relative; cursor: pointer; flex-shrink: 0; transition: background 0.2s ease; }',
-    '#yue-tts-modal .ym-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--yv-sub); transition: transform 0.2s ease, background 0.2s ease; }',
-    '#yue-tts-modal .ym-switch:checked { background: var(--yv-accent); border-color: var(--yv-accent); }',
-    '#yue-tts-modal .ym-switch:checked::after { transform: translateX(18px); background: var(--yv-on-accent); }',
-    '#yue-tts-modal .ym-btn { border: none; border-radius: 14px; padding: 11px 14px; font-size: 13.5px; font-weight: 600; cursor: pointer; background: var(--yv-accent); color: var(--yv-on-accent); }',
-    '#yue-tts-modal .ym-btn-soft { border: none; border-radius: 12px; padding: 9px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; background: var(--yv-pill); color: var(--yv-text); }',
-    '#yue-tts-modal .ym-note { font-size: 11.5px; color: var(--yv-sub); line-height: 1.45; }'
-  ].join('\n'));
 
   var NOVEL_SELECTORS = [
     '#chapter-c', '.chapter-c', '#chapter-content', '.chapter-content',
@@ -196,7 +196,7 @@
     var chunks = [];
     var skipJunk = getSkipJunk();
 
-    var targetLen = getEngineMode() === 'gemini' ? 520 : 260;
+    var targetLen = chunkTargetLen();
 
     if (blocks.length >= 3) {
       for (var i = 0; i < blocks.length; i++) {
@@ -256,252 +256,203 @@
     return null;
   }
 
-  // Convert raw PCM16 mono 24kHz from Gemini TTS into playable WAV Blob
-  function pcmBase64ToWavUrl(b64, sampleRate) {
-    var bin = atob(b64);
-    var pcmLen = bin.length;
-    var buf = new ArrayBuffer(44 + pcmLen);
-    var view = new DataView(buf);
-    function wrStr(off, s) { for (var i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); }
-    wrStr(0, 'RIFF');
-    view.setUint32(4, 36 + pcmLen, true);
-    wrStr(8, 'WAVEfmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    wrStr(36, 'data');
-    view.setUint32(40, pcmLen, true);
-    var bytes = new Uint8Array(buf, 44);
-    for (var i = 0; i < pcmLen; i++) bytes[i] = bin.charCodeAt(i);
-    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Microsoft Azure Speech (official REST API, user's own free F0 key)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  function xmlEscape(s) {
+    return String(s).replace(/[<>&'"]/g, function (c) {
+      return { '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c];
+    });
   }
 
-  function stopAudioEl() {
-    if (state.audioEl) {
-      try { state.audioEl.pause(); } catch (_) {}
-      state.audioEl.onended = null;
-      state.audioEl.onerror = null;
-      state.audioEl = null;
-    }
-    if (state.audioUrl) {
-      try { URL.revokeObjectURL(state.audioUrl); } catch (_) {}
-      state.audioUrl = null;
-    }
+  function pct(v) {
+    var n = Math.round(v);
+    return (n >= 0 ? '+' : '') + n + '%';
   }
 
-  function clearPrefetchCache() {
-    for (var k in state.prefetchCache) {
-      var u = state.prefetchCache[k];
-      if (u && u.indexOf('blob:') === 0) {
-        try { URL.revokeObjectURL(u); } catch (_) {}
-      }
-    }
-    state.prefetchCache = Object.create(null);
+  function azureSignature() {
+    return [getAzureRegion(), getAzureVoice().id, getRate().toFixed(2), getPitch().toFixed(2)].join('|');
   }
 
-  function fetchGeminiAudioUrl(text, onOk, onErr, modelOverride) {
-    var key = getGeminiKey().trim();
-    if (!key) {
-      onErr('Thiếu Gemini API Key');
-      return;
-    }
-    var modelName = modelOverride || getGeminiModel();
-    var voiceName = getGeminiVoice();
-    var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(key);
+  function buildSsml(text) {
+    var v = getAzureVoice();
+    return "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='" + v.lang + "'>" +
+      "<voice name='" + v.id + "'>" +
+      "<prosody rate='" + pct((getRate() - 1) * 100) + "' pitch='" + pct((getPitch() - 1) * 50) + "'>" +
+      xmlEscape(text) +
+      '</prosody></voice></speak>';
+  }
+
+  function azureErrorText(status) {
+    if (status === 401 || status === 403) return 'Key Azure không đúng, hoặc không khớp vùng đã chọn';
+    if (status === 429) return 'Azure báo vượt giới hạn (gói miễn phí: khoảng 20 lượt mỗi phút và 0,5 triệu ký tự mỗi tháng)';
+    if (status === 400) return 'Azure không đọc được đoạn văn này';
+    if (status >= 500) return 'Máy chủ Azure đang lỗi (' + status + ')';
+    if (status === 0) return 'Không kết nối được tới Azure';
+    return 'Azure lỗi ' + status;
+  }
+
+  // onOk(blobUrl) | onErr({ status, text, fatal })
+  function azureSynthesize(text, onOk, onErr, attempt) {
+    attempt = attempt || 0;
     GM_xmlhttpRequest({
       method: 'POST',
-      url: endpoint,
-      headers: { 'Content-Type': 'application/json' },
-      data: JSON.stringify({
-        contents: [{ parts: [{ text: text }] }],
-        generationConfig: {
-          responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName } } }
-        }
-      }),
-      onload: function (res) {
-        try {
-          if (res.status === 404 && !modelOverride && modelName !== 'gemini-3.8-flash-tts') {
-            fetchGeminiAudioUrl(text, onOk, onErr, 'gemini-3.8-flash-tts');
-            return;
-          }
-          if (res.status < 200 || res.status >= 300) {
-            var errMsg = 'Gemini HTTP ' + res.status;
-            try {
-              var errJson = JSON.parse(res.responseText);
-              if (errJson && errJson.error && errJson.error.message) errMsg = errJson.error.message;
-            } catch (_) {}
-            onErr(errMsg);
-            return;
-          }
-          var json = JSON.parse(res.responseText);
-          var part = json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0];
-          var inline = part && part.inlineData;
-          if (!inline || !inline.data) {
-            onErr('Không có dữ liệu âm thanh');
-            return;
-          }
-          var mime = inline.mimeType || 'audio/L16;rate=24000';
-          var rateMatch = /rate=(\d+)/.exec(mime);
-          var sr = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
-          var url = mime.indexOf('wav') !== -1
-            ? ('data:' + mime + ';base64,' + inline.data)
-            : pcmBase64ToWavUrl(inline.data, sr);
-          onOk(url);
-        } catch (e) {
-          onErr(String(e));
-        }
+      url: 'https://' + getAzureRegion() + '.tts.speech.microsoft.com/cognitiveservices/v1',
+      headers: {
+        'Ocp-Apim-Subscription-Key': getAzureKey(),
+        'Content-Type': 'application/ssml+xml',
+        'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
+        'User-Agent': 'YueVoice'
       },
-      onerror: function () { onErr('Lỗi kết nối Gemini API'); }
+      data: buildSsml(text),
+      responseType: 'arraybuffer',
+      timeout: 25000,
+      onload: function (res) {
+        if (res.status >= 200 && res.status < 300 && res.response && res.response.byteLength > 0) {
+          onOk(URL.createObjectURL(new Blob([res.response], { type: 'audio/mpeg' })));
+          return;
+        }
+        if (res.status === 429 && attempt < 2) {
+          setTimeout(function () { azureSynthesize(text, onOk, onErr, attempt + 1); }, 3500 * (attempt + 1));
+          return;
+        }
+        onErr({ status: res.status, text: azureErrorText(res.status), fatal: res.status === 401 || res.status === 403 });
+      },
+      onerror: function () { onErr({ status: 0, text: azureErrorText(0), fatal: false }); },
+      ontimeout: function () { onErr({ status: 0, text: 'Azure phản hồi quá lâu', fatal: false }); }
     });
   }
 
-  function playGeminiAudioUrl(url, onDone, onErr) {
-    stopAudioEl();
-    if (url.indexOf('blob:') === 0) state.audioUrl = url;
-    var audio = new Audio(url);
-    audio.playbackRate = getRate();
-    audio.onended = function () { onDone(); };
-    audio.onerror = function () { onErr('Lỗi phát audio'); };
-    state.audioEl = audio;
-    audio.play().catch(function (e) { onErr(String(e)); });
+  function revokeEntry(entry) {
+    if (entry && entry.url) {
+      try { URL.revokeObjectURL(entry.url); } catch (_) {}
+      entry.url = null;
+    }
   }
 
-  function speakWithGemini(text, idx, onDone, onErr) {
-    var cached = idx >= 0 ? state.prefetchCache[idx] : null;
-    if (cached) {
-      delete state.prefetchCache[idx];
-      playGeminiAudioUrl(cached, onDone, onErr);
+  function clearAzureCache() {
+    for (var k in state.cache) revokeEntry(state.cache[k]);
+    state.cache = Object.create(null);
+  }
+
+  function requestChunkAudio(idx) {
+    var sig = azureSignature();
+    var entry = state.cache[idx];
+    if (entry && entry.sig === sig && entry.status !== 'error') return entry;
+    if (entry) revokeEntry(entry);
+    entry = { sig: sig, status: 'loading', url: null, err: null, waiters: [] };
+    state.cache[idx] = entry;
+    azureSynthesize(state.chunks[idx].text, function (url) {
+      if (state.cache[idx] !== entry) { try { URL.revokeObjectURL(url); } catch (_) {} return; }
+      entry.status = 'ready';
+      entry.url = url;
+      flushWaiters(entry);
+    }, function (err) {
+      if (state.cache[idx] !== entry) return;
+      entry.status = 'error';
+      entry.err = err;
+      flushWaiters(entry);
+    });
+    return entry;
+  }
+
+  function flushWaiters(entry) {
+    var list = entry.waiters;
+    entry.waiters = [];
+    for (var i = 0; i < list.length; i++) { try { list[i](entry); } catch (_) {} }
+  }
+
+  function prefetchAzure(idx) {
+    if (!azureActive() || idx < 0 || idx >= state.chunks.length) return;
+    requestChunkAudio(idx);
+    // drop audio that is no longer needed
+    for (var k in state.cache) {
+      var n = Number(k);
+      if (n < state.index - 1 || n > state.index + 2) {
+        revokeEntry(state.cache[k]);
+        delete state.cache[k];
+      }
+    }
+  }
+
+  function stopAudio() {
+    if (state.audio) {
+      try { state.audio.pause(); } catch (_) {}
+      state.audio.onended = null;
+      state.audio.onerror = null;
+      try { state.audio.removeAttribute('src'); state.audio.load(); } catch (_) {}
+    }
+    state.audioIdx = -1;
+  }
+
+  function playUrl(url, idx, callbacks) {
+    if (!state.audio) state.audio = new Audio();
+    var a = state.audio;
+    stopAudio();
+    a.onended = function () { if (state.audioIdx === idx) callbacks.onDone(); };
+    a.onerror = function () { if (state.audioIdx === idx) callbacks.onFail({ text: 'Không phát được âm thanh Azure', fatal: false }); };
+    a.src = url;
+    a.playbackRate = 1;
+    state.audioIdx = idx;
+    var p = a.play();
+    if (p && p.catch) p.catch(function () { if (state.audioIdx === idx) callbacks.onFail({ text: 'Trình duyệt chặn tự phát âm thanh', fatal: false }); });
+  }
+
+  function speakAndroid(text, callbacks) {
+    GM_tts.speak(text, {
+      rate: getRate(),
+      pitch: getPitch(),
+      lang: detectLang(),
+      voice: getAndroidVoice(),
+      onStart: callbacks.onStart,
+      onDone: callbacks.onDone,
+      onMissingVoice: callbacks.onMissingVoice,
+      onError: callbacks.onError
+    });
+  }
+
+  function setNotice(text) {
+    state.notice = text || '';
+    renderPlayer();
+  }
+
+  // Speak chunk idx with the chosen engine; Azure failures fall back to the device voice for that chunk.
+  function speakChunk(idx, callbacks) {
+    var text = state.chunks[idx].text;
+    if (!azureActive()) {
+      speakAndroid(text, callbacks);
       return;
     }
-    fetchGeminiAudioUrl(text, function (url) {
-      playGeminiAudioUrl(url, onDone, onErr);
-    }, onErr);
-  }
-
-  function prefetchNextGemini(nextIdx) {
-    if (getEngineMode() !== 'gemini' || !getGeminiKey().trim()) return;
-    if (nextIdx < 0 || nextIdx >= state.chunks.length) return;
-    if (state.prefetchCache[nextIdx]) return;
-    state.prefetchCache[nextIdx] = 'PENDING';
-    fetchGeminiAudioUrl(state.chunks[nextIdx].text, function (url) {
-      if (state.playing && state.prefetchCache[nextIdx] === 'PENDING') {
-        state.prefetchCache[nextIdx] = url;
-      } else if (url && url.indexOf('blob:') === 0) {
-        try { URL.revokeObjectURL(url); } catch (_) {}
-      }
-    }, function () {
-      delete state.prefetchCache[nextIdx];
-    });
-  }
-
-  function speakTextUnified(text, idx, callbacks) {
-    if (getEngineMode() === 'gemini' && getGeminiKey().trim()) {
-      var cacheVal = idx >= 0 ? state.prefetchCache[idx] : null;
-      if (cacheVal === 'PENDING') delete state.prefetchCache[idx];
-      speakWithGemini(text, idx, callbacks.onDone, function (err) {
-        if (callbacks.onGeminiFallback) callbacks.onGeminiFallback(err);
-        GM_tts.speak(text, {
-          rate: getRate(),
-          pitch: getPitch(),
-          lang: detectLang(),
-          voice: getAndroidVoice(),
+    var entry = requestChunkAudio(idx);
+    var handle = function (e) {
+      if (!state.playing || state.paused || state.index !== idx) return;
+      if (e.status === 'ready') {
+        playUrl(e.url, idx, {
           onDone: callbacks.onDone,
-          onMissingVoice: callbacks.onMissingVoice,
-          onError: callbacks.onError
+          onFail: function (err) { fallback(err); }
         });
-      });
-    } else {
-      GM_tts.speak(text, {
-        rate: getRate(),
-        pitch: getPitch(),
-        lang: detectLang(),
-        voice: getAndroidVoice(),
-        onDone: callbacks.onDone,
-        onMissingVoice: callbacks.onMissingVoice,
-        onError: callbacks.onError
-      });
-    }
-  }
-
-  function mkBtn(cls, label, onClick) {
-    var b = document.createElement('button');
-    b.type = 'button';
-    if (cls) b.className = cls;
-    b.textContent = label;
-    b.addEventListener('click', onClick);
-    return b;
-  }
-
-  function updatePlayerUi() {
-    if (!state.playerEl) return;
-    var prog = state.playerEl.querySelector('.yt-prog');
-    var playBtn = state.playerEl.querySelector('.yt-main');
-    var speedBtn = state.playerEl.querySelector('.yt-speed');
-    if (prog) prog.textContent = (state.index + 1) + ' / ' + state.chunks.length;
-    if (playBtn) playBtn.textContent = state.paused ? 'Tiếp tục' : 'Tạm dừng';
-    if (speedBtn) speedBtn.textContent = getRate().toFixed(2).replace(/\.00$/, '.0') + 'x';
-  }
-
-  function ensurePlayerUi() {
-    if (state.playerEl) {
-      updatePlayerUi();
-      return;
-    }
-    var box = document.createElement('div');
-    box.id = 'yue-tts-player';
-    var top = document.createElement('div');
-    top.className = 'yt-top';
-    var titleEl = document.createElement('span');
-    titleEl.className = 'yt-title';
-    titleEl.textContent = (document.title || 'Yue Voice').trim();
-    var progEl = document.createElement('span');
-    progEl.className = 'yt-prog';
-    top.appendChild(titleEl);
-    top.appendChild(progEl);
-
-    var controls = document.createElement('div');
-    controls.className = 'yt-controls';
-    controls.appendChild(mkBtn('yt-prev', 'Lùi', function () {
-      if (state.index > 0) speakAt(state.index - 1);
-    }));
-    controls.appendChild(mkBtn('yt-main', 'Tạm dừng', function () {
-      if (state.paused) {
-        state.paused = false;
-        speakAt(state.index);
+        prefetchAzure(idx + 1);
       } else {
-        state.paused = true;
-        GM_tts.stop();
-        stopAudioEl();
-        updatePlayerUi();
+        fallback(e.err || { text: 'Azure lỗi', fatal: false });
       }
-    }));
-    controls.appendChild(mkBtn('yt-next', 'Tới', function () {
-      if (state.index + 1 < state.chunks.length) speakAt(state.index + 1);
-    }));
-    controls.appendChild(mkBtn('yt-speed', '1.0x', function () {
-      var cur = getRate();
-      var idx = 0;
-      for (var i = 0; i < SPEEDS.length; i++) {
-        if (Math.abs(SPEEDS[i] - cur) < 0.05) { idx = (i + 1) % SPEEDS.length; break; }
+    };
+    function fallback(err) {
+      if (err && err.fatal) {
+        state.azureBlocked = err.text;
+        clearAzureCache();
       }
-      GM_setValue('tts_rate', String(SPEEDS[idx]));
-      updatePlayerUi();
-      if (!state.paused && state.playing) speakAt(state.index);
-    }));
-    controls.appendChild(mkBtn('yt-cfg', 'Cài đặt', openSettingsModal));
-    controls.appendChild(mkBtn('yt-close', 'Đóng', stopReading));
-
-    box.appendChild(top);
-    box.appendChild(controls);
-    document.body.appendChild(box);
-    state.playerEl = box;
-    updatePlayerUi();
+      setNotice(err.text + '. Đang đọc tạm bằng giọng của máy.');
+      speakAndroid(text, callbacks);
+    }
+    if (entry.status === 'loading') entry.waiters.push(handle);
+    else handle(entry);
   }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Reading flow
+  // ─────────────────────────────────────────────────────────────────────────
 
   function armSleepTimer() {
     if (state.sleepTimerId) {
@@ -509,9 +460,7 @@
       state.sleepTimerId = null;
     }
     var mins = getSleepMinutes();
-    if (mins > 0) {
-      state.sleepTimerId = setTimeout(stopReading, mins * 60000);
-    }
+    if (mins > 0) state.sleepTimerId = setTimeout(stopReading, mins * 60000);
   }
 
   function speakAt(idx) {
@@ -528,40 +477,59 @@
       stopReading();
       return;
     }
+    GM_tts.stop();
+    stopAudio();
     state.playing = true;
     state.paused = false;
     state.index = idx;
-    var chunk = state.chunks[idx];
-    highlightChunk(chunk);
-    ensurePlayerUi();
+    highlightChunk(state.chunks[idx]);
+    renderPlayer();
 
-    speakTextUnified(chunk.text, idx, {
+    speakChunk(idx, {
       onDone: function () {
         if (state.playing && !state.paused && state.index === idx) speakAt(idx + 1);
       },
       onMissingVoice: function () {
         if (!state.missingWarned) {
           state.missingWarned = true;
-          if (confirm('Máy chưa có gói giọng tiếng Việt. Mở cài đặt giọng đọc Android ngay?')) {
-            GM_tts.openVoiceSettings();
-          }
+          setNotice('Máy chưa có giọng tiếng Việt. Mở Cài đặt giọng đọc để tải hoặc đổi bộ đọc.');
         }
       },
       onError: function () {
         if (state.playing && !state.paused && state.index === idx) speakAt(idx + 1);
       }
     });
-    prefetchNextGemini(idx + 1);
+  }
+
+  function togglePause() {
+    if (!state.playing) return;
+    if (state.paused) {
+      state.paused = false;
+      if (state.audio && state.audioIdx === state.index && state.audio.src) {
+        var p = state.audio.play();
+        if (p && p.catch) p.catch(function () { speakAt(state.index); });
+        renderPlayer();
+      } else {
+        speakAt(state.index);
+      }
+    } else {
+      state.paused = true;
+      GM_tts.stop();
+      if (state.audio) { try { state.audio.pause(); } catch (_) {} }
+      renderPlayer();
+    }
   }
 
   function startReading() {
     var rootInfo = findContentRoot();
     var chunks = extractChunks(rootInfo);
     if (!chunks.length) {
-      alert('Không tìm thấy nội dung bài viết hoặc chương truyện để đọc trên trang này.');
+      toast('Không tìm thấy nội dung bài viết hoặc chương truyện để đọc trên trang này.');
       return;
     }
+    clearAzureCache();
     state.chunks = chunks;
+    state.notice = '';
     armSleepTimer();
     speakAt(0);
   }
@@ -575,362 +543,786 @@
     }
     clearHighlight();
     GM_tts.stop();
-    stopAudioEl();
-    clearPrefetchCache();
-    if (state.playerEl && state.playerEl.parentNode) state.playerEl.parentNode.removeChild(state.playerEl);
-    state.playerEl = null;
+    stopAudio();
+    clearAzureCache();
+    state.notice = '';
+    renderPlayer();
   }
 
-  // ==================== PRO SETTINGS MODAL (TRUSTEDHTML-SAFE) ====================
+  function restartCurrent() {
+    clearAzureCache();
+    if (state.playing && !state.paused) speakAt(state.index);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Yue design tokens (vn.tp.yue.ui.YueTheme) — live palette from GM_info.yueTheme,
+  // otherwise Yue's default "Theo hệ thống" palettes with the Thiên Thanh accent.
+  // ─────────────────────────────────────────────────────────────────────────
+
+  var YUE_FALLBACK = {
+    followSystem: true,
+    light: { bg: '#F4F6F8', surface: '#FFFFFF', pillBg: '#ECEFF2', divider: '#E2E6EB', textPrimary: '#1A1D21', textSecondary: '#636B75', accent: '#1A6E7A', accentSoft: '#E2F2F4', danger: '#D93025', isDark: false },
+    dark: { bg: '#141619', surface: '#20242A', pillBg: '#292E36', divider: '#333942', textPrimary: '#EDF0F4', textSecondary: '#9AA3AE', accent: '#7BD1D8', accentSoft: '#173A3F', danger: '#F28B82', isDark: true }
+  };
+  var HEX_RE = /^#[0-9a-fA-F]{6}$/;
+  var TOKEN_KEYS = ['bg', 'surface', 'pillBg', 'divider', 'textPrimary', 'textSecondary', 'accent', 'accentSoft'];
+
+  function validPalette(p) {
+    if (!p || typeof p !== 'object') return false;
+    for (var i = 0; i < TOKEN_KEYS.length; i++) if (!HEX_RE.test(String(p[TOKEN_KEYS[i]] || ''))) return false;
+    return true;
+  }
+
+  var themeSrc = (function () {
+    var t = null;
+    try { t = GM_info && GM_info.yueTheme; } catch (_) {}
+    return t && validPalette(t.light) && validPalette(t.dark) ? t : YUE_FALLBACK;
+  })();
+  var darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function currentPalette() {
+    if (themeSrc.followSystem) return darkMq && darkMq.matches ? themeSrc.dark : themeSrc.light;
+    return themeSrc.active === 'dark' ? themeSrc.dark : themeSrc.light;
+  }
+
+  function hexRgb(hex) {
+    var n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function rgba(hex, alpha255) {
+    var c = hexRgb(hex);
+    return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (alpha255 / 255).toFixed(3) + ')';
+  }
+  function contrastOn(hex) {
+    var c = hexRgb(hex);
+    return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255 >= 0.54 ? '#11161C' : '#FFFFFF';
+  }
+
+  function paletteVars(p) {
+    var dark = p.isDark === true || p.isDark === 'true';
+    var danger = HEX_RE.test(String(p.danger || '')) ? p.danger : (dark ? '#F28B82' : '#D93025');
+    return [
+      '--y-bg:' + p.bg, '--y-surface:' + p.surface, '--y-pill:' + p.pillBg, '--y-divider:' + p.divider,
+      '--y-text:' + p.textPrimary, '--y-sub:' + p.textSecondary, '--y-accent:' + p.accent, '--y-accent-soft:' + p.accentSoft,
+      '--y-on-accent:' + contrastOn(p.accent), '--y-danger:' + danger,
+      '--y-sw-track-on:' + rgba(p.accent, 118),
+      '--y-sw-thumb-off:' + (dark ? '#D4DBE4' : '#FFFFFF'),
+      '--y-sw-track-off:' + rgba(p.textSecondary, dark ? 82 : 68),
+      '--y-sheet-border:' + (dark ? p.divider : 'transparent'),
+      '--y-ripple:' + (dark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.086)')
+    ].join(';');
+  }
+
+  var CSS = [
+    ':host { all: initial; }',
+    '* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }',
+    '.root { font-family: Roboto, "Google Sans", "Noto Sans", system-ui, sans-serif; color: var(--y-text); font-size: 13.5px; line-height: 1.35; -webkit-font-smoothing: antialiased; }',
+    'button { font: inherit; }',
+    // Floating entry button
+    '.fab { position: fixed; right: 16px; bottom: 86px; z-index: 2147483640; width: 46px; height: 46px; border-radius: 16px; background: var(--y-surface); color: var(--y-accent); border: 0.8px solid var(--y-divider); box-shadow: 0 6px 18px rgba(0,0,0,0.18); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }',
+    // Player bar
+    '.player { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 2147483644; max-width: 520px; margin: 0 auto; background: var(--y-surface); border: 0.8px solid var(--y-sheet-border); border-radius: 20px; box-shadow: 0 10px 28px rgba(0,0,0,0.22); padding: 12px 12px 10px 14px; animation: y-rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }',
+    '.p-top { display: flex; align-items: center; gap: 10px; }',
+    '.p-ic { width: 36px; height: 36px; border-radius: 11px; background: var(--y-accent-soft); color: var(--y-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }',
+    '.p-tx { flex: 1; min-width: 0; }',
+    '.p-title { font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.p-sub { font-size: 11.5px; color: var(--y-sub); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+    '.p-notice { margin-top: 8px; font-size: 11.5px; line-height: 1.4; color: var(--y-sub); background: var(--y-pill); border-radius: 12px; padding: 7px 10px; }',
+    '.p-ctl { display: flex; align-items: center; gap: 6px; margin-top: 10px; }',
+    '.ib { width: 40px; height: 40px; flex-shrink: 0; border: none; border-radius: 12px; background: var(--y-pill); color: var(--y-text); display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }',
+    '.ib:active, .btn:active, .tile:active { background-image: linear-gradient(var(--y-ripple), var(--y-ripple)); }',
+    '.ib.main { flex: 1; width: auto; background: var(--y-accent); color: var(--y-on-accent); }',
+    '.ib.speed { width: auto; padding: 0 10px; font-size: 12.5px; font-weight: 500; font-variant-numeric: tabular-nums; }',
+    '.ib.ghost { background: transparent; color: var(--y-sub); width: 32px; height: 32px; }',
+    // Sheet (createBottomDialog)
+    '.scrim { position: fixed; inset: 0; z-index: 2147483647; background: rgba(0,0,0,0.48); display: flex; align-items: flex-end; justify-content: center; padding: 0 10px 10px; animation: y-fade 0.18s ease-out; }',
+    '.sheet { width: 100%; max-width: 520px; max-height: 80vh; display: flex; flex-direction: column; background: var(--y-surface); border: 0.8px solid var(--y-sheet-border); border-radius: 24px; box-shadow: 0 10px 28px rgba(0,0,0,0.22); padding: 10px 0 12px; overflow: hidden; animation: y-rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }',
+    '.handle { width: 36px; height: 4px; border-radius: 3px; background: var(--y-divider); margin: 0 auto 10px; flex-shrink: 0; }',
+    '.scroll { overflow-y: auto; padding: 0 16px 4px; overscroll-behavior: contain; }',
+    '@keyframes y-fade { from { opacity: 0; } to { opacity: 1; } }',
+    '@keyframes y-rise { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }',
+    '.head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; }',
+    '.head-ic { width: 36px; height: 36px; border-radius: 11px; background: var(--y-accent-soft); color: var(--y-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }',
+    '.head-tx { flex: 1; min-width: 0; }',
+    '.title { font-size: 15.5px; font-weight: 500; }',
+    '.subtitle { font-size: 11.5px; color: var(--y-sub); margin-top: 1px; }',
+    '.sec { font-size: 12px; font-weight: 500; color: var(--y-sub); padding: 6px 0 6px; }',
+    '.box { background: var(--y-pill); border-radius: 16px; padding: 10px 12px 10px 14px; margin-bottom: 8px; }',
+    '.note { font-size: 11.5px; color: var(--y-sub); line-height: 1.45; }',
+    '.note.err { color: var(--y-danger); }',
+    '.note.ok { color: var(--y-accent); }',
+    '.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }',
+    '.row + .row { margin-top: 4px; }',
+    '.row-label { font-size: 13.5px; font-weight: 500; }',
+    '.row-val { font-size: 12px; color: var(--y-sub); text-align: right; }',
+    '.stack > * + * { margin-top: 8px; }',
+    // Choice tiles
+    '.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }',
+    '.tile { position: relative; text-align: left; border: none; background: var(--y-pill); color: var(--y-text); border-radius: 16px; padding: 10px 12px; cursor: pointer; overflow: hidden; }',
+    '.box .tile { background: var(--y-surface); }',
+    '.tile.is-on, .box .tile.is-on { background: var(--y-accent-soft); }',
+    '.tile .tn { display: block; font-size: 13.5px; font-weight: 500; padding-right: 18px; }',
+    '.tile.is-on .tn { color: var(--y-accent); }',
+    '.tile .ts { display: block; font-size: 11.5px; color: var(--y-sub); margin-top: 2px; }',
+    '.tile .ck { position: absolute; top: 9px; right: 9px; color: var(--y-accent); display: none; }',
+    '.tile.is-on .ck { display: block; }',
+    // Inputs (YueDialogs text input: pill field radius 14)
+    '.field { display: flex; align-items: center; gap: 6px; background: var(--y-surface); border-radius: 14px; padding: 0 6px 0 12px; min-height: 42px; }',
+    '.field input, .field select { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--y-text); font: inherit; font-size: 13.5px; padding: 10px 0; -webkit-appearance: none; appearance: none; }',
+    '.field select { padding-right: 22px; background-image: linear-gradient(45deg, transparent 50%, var(--y-sub) 50%), linear-gradient(135deg, var(--y-sub) 50%, transparent 50%); background-position: calc(100% - 12px) 50%, calc(100% - 7px) 50%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }',
+    '.field option { color: #1A1D21; background: #FFFFFF; }',
+    '.field-label { font-size: 12px; color: var(--y-sub); margin: 2px 0 6px 2px; }',
+    // Buttons
+    '.btn { border: none; border-radius: 14px; padding: 10px 14px; font-size: 13px; font-weight: 500; cursor: pointer; background: var(--y-surface); color: var(--y-text); }',
+    '.btn.primary { background: var(--y-accent); color: var(--y-on-accent); width: 100%; padding: 11px 14px; font-size: 13.5px; }',
+    '.btn.link { background: transparent; color: var(--y-accent); padding: 6px 4px; }',
+    '.btns { display: flex; gap: 8px; flex-wrap: wrap; }',
+    '.btns .btn { flex: 1; }',
+    '.steps { margin: 6px 0 2px; padding-left: 18px; font-size: 12.5px; line-height: 1.5; color: var(--y-text); }',
+    '.steps li + li { margin-top: 4px; }',
+    '.steps b { font-weight: 500; }',
+    // Switch / SeekBar (YueTheme.tintSwitch / tintSeekBar)
+    '.sw { -webkit-appearance: none; appearance: none; position: relative; width: 38px; height: 24px; margin: 0; flex-shrink: 0; cursor: pointer; background: none; border: none; outline: none; }',
+    '.sw::before { content: ""; position: absolute; left: 2px; right: 2px; top: 5px; height: 14px; border-radius: 7px; background: var(--y-sw-track-off); transition: background 0.15s; }',
+    '.sw::after { content: ""; position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--y-sw-thumb-off); box-shadow: 0 1px 3px rgba(0,0,0,0.32); transition: transform 0.15s, background 0.15s; }',
+    '.sw:checked::before { background: var(--y-sw-track-on); }',
+    '.sw:checked::after { background: var(--y-accent); transform: translateX(18px); }',
+    '.sk { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; --p: 50%; }',
+    '.sk::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: linear-gradient(to right, var(--y-accent) var(--p), var(--y-divider) var(--p)); }',
+    '.sk::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -7px; border-radius: 50%; background: var(--y-accent); border: none; }',
+    '.sk:active::-webkit-slider-thumb { box-shadow: 0 0 0 9px var(--y-accent-soft); }',
+    '.band { display: grid; grid-template-columns: 64px 1fr 48px; align-items: center; gap: 8px; font-size: 12px; color: var(--y-sub); font-variant-numeric: tabular-nums; }',
+    '.band .bv { text-align: right; color: var(--y-text); }',
+    // Toast
+    '.toast { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 2147483647; max-width: 86vw; background: var(--y-text); color: var(--y-surface); border-radius: 14px; padding: 10px 14px; font-size: 13px; box-shadow: 0 6px 18px rgba(0,0,0,0.25); animation: y-fade 0.18s ease-out; }'
+  ].join('\n');
+
+  // YueIcons (Lucide 24×24, stroke 1.65)
+  var ICON = {
+    headphones: 'M4 13.5V12A8 8 0 0 1 20 12V13.5M4 13.5H6.8A1.2 1.2 0 0 1 8 14.7V18.3A1.2 1.2 0 0 1 6.8 19.5H5.5A1.5 1.5 0 0 1 4 18ZM17.2 13.5H20V18A1.5 1.5 0 0 1 18.5 19.5H17.2A1.2 1.2 0 0 1 16 18.3V14.7A1.2 1.2 0 0 1 17.2 13.5Z',
+    play: 'M7 5.5L19 12L7 18.5Z',
+    pause: 'M7 5H10V19H7ZM14 5H17V19H14Z',
+    back: 'M15 18L9 12L15 6',
+    forward: 'M9 18L15 12L9 6',
+    settings: 'M12 8.5A3.5 3.5 0 1 0 12 15.5A3.5 3.5 0 1 0 12 8.5M12 2.5V4.8M12 19.2V21.5M5.3 5.3L6.9 6.9M17.1 17.1L18.7 18.7M2.5 12H4.8M19.2 12H21.5M5.3 18.7L6.9 17.1M17.1 6.9L18.7 5.3',
+    close: 'M18 6L6 18M6 6L18 18',
+    check: 'M5 12.5L9.5 17L19 7.5'
+  };
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function icon(name, size, filled) {
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', filled ? 'currentColor' : 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', filled ? '1.2' : '1.65');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    var path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', ICON[name]);
+    svg.appendChild(path);
+    return svg;
+  }
+
   function el(tag, cls, text) {
-    var node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
-    return node;
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
   }
 
-  function openSettingsModal() {
-    if (state.settingsEl) return;
+  function iconBtn(cls, name, label, onClick, filled) {
+    var b = el('button', 'ib ' + (cls || ''));
+    b.type = 'button';
+    b.setAttribute('aria-label', label);
+    b.appendChild(icon(name, 20, filled));
+    b.addEventListener('click', onClick);
+    return b;
+  }
 
-    var bg = el('div');
-    bg.id = 'yue-tts-modal-bg';
-    var modal = el('div');
-    modal.id = 'yue-tts-modal';
-    modal.appendChild(el('div', 'ym-handle'));
+  var ui = { host: null, root: null, fab: null, player: null, scrim: null, scroll: null, toastTimer: null };
 
-    // Header
-    var head = el('div', 'ym-head');
-    head.appendChild(el('span', 'ym-title', 'Tùy chỉnh Yue Voice (Nguyệt Sắc)'));
-    var closeBtn = el('button', 'ym-btn-soft', 'Đóng');
-    closeBtn.type = 'button';
-    closeBtn.addEventListener('click', closeSettingsModal);
-    head.appendChild(closeBtn);
-    modal.appendChild(head);
+  function ensureHost() {
+    if (ui.host && ui.host.isConnected) return true;
+    if (!document.body) return false;
+    var host = document.createElement('yue-voice-ui');
+    host.style.cssText = 'all: initial; position: static;';
+    var shadow = host.attachShadow({ mode: 'closed' });
+    var style = document.createElement('style');
+    style.textContent = CSS;
+    shadow.appendChild(style);
+    var root = el('div', 'root');
+    shadow.appendChild(root);
+    document.body.appendChild(host);
+    ui.host = host;
+    ui.root = root;
+    applyPalette();
+    return true;
+  }
 
-    // 1. Engine Mode
-    modal.appendChild(el('div', 'ym-sec', '1. Nguồn giọng đọc'));
-    var engCard = el('div', 'ym-card');
-    var seg = el('div', 'ym-seg');
-    var btnAndroid = el('button', 'ym-pill' + (getEngineMode() === 'android' ? ' is-on' : ''), 'Android TTS (Miễn phí)');
-    var btnGemini = el('button', 'ym-pill' + (getEngineMode() === 'gemini' ? ' is-on' : ''), 'Gemini AI (API Key)');
-    btnAndroid.type = 'button';
-    btnGemini.type = 'button';
-    seg.appendChild(btnAndroid);
-    seg.appendChild(btnGemini);
-    engCard.appendChild(seg);
+  // Paragraph highlight lives in the page itself
+  var highlightStyle = GM_addStyle('');
+  function applyPalette() {
+    var p = currentPalette();
+    if (ui.root) ui.root.style.cssText = paletteVars(p);
+    var css = '.yue-tts-active { background: ' + rgba(p.accent, p.isDark ? 56 : 34) + ' !important; border-radius: 8px; box-shadow: 0 0 0 4px ' + rgba(p.accent, p.isDark ? 56 : 34) + ' !important; transition: background 0.25s ease; }';
+    if (highlightStyle && 'textContent' in highlightStyle) highlightStyle.textContent = css;
+    else GM_addStyle(css);
+  }
 
-    // Android voice picker
-    var androidBox = el('div');
-    androidBox.style.display = getEngineMode() === 'android' ? 'flex' : 'none';
-    androidBox.style.flexDirection = 'column';
-    androidBox.style.gap = '8px';
+  if (darkMq && themeSrc.followSystem) {
+    var onScheme = function () { applyPalette(); };
+    if (darkMq.addEventListener) darkMq.addEventListener('change', onScheme);
+    else if (darkMq.addListener) darkMq.addListener(onScheme);
+  }
 
-    var voiceSelect = el('select');
-    var defOpt = el('option', '', 'Mặc định theo ngôn ngữ trang (vi-VN)');
-    defOpt.value = '';
-    voiceSelect.appendChild(defOpt);
-    voiceSelect.value = getAndroidVoice();
-    voiceSelect.addEventListener('change', function () {
-      GM_setValue('android_voice', voiceSelect.value);
-    });
-    androidBox.appendChild(voiceSelect);
+  function toast(text) {
+    if (!ensureHost()) return;
+    var t = el('div', 'toast', text);
+    ui.root.appendChild(t);
+    clearTimeout(ui.toastTimer);
+    ui.toastTimer = setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 3200);
+  }
 
-    var androidNote = el('div', 'ym-note', 'Đang tải danh sách giọng trên máy...');
-    androidBox.appendChild(androidNote);
+  function makeSwitch(checked, label, onChange) {
+    var cb = el('input', 'sw');
+    cb.type = 'checkbox';
+    cb.checked = checked;
+    cb.setAttribute('aria-label', label);
+    cb.addEventListener('change', function () { onChange(cb.checked); });
+    return cb;
+  }
 
-    var sysVoiceBtn = el('button', 'ym-btn-soft', 'Tải thêm giọng tiếng Việt của Android');
-    sysVoiceBtn.type = 'button';
-    sysVoiceBtn.addEventListener('click', function () { GM_tts.openVoiceSettings(); });
-    androidBox.appendChild(sysVoiceBtn);
-    engCard.appendChild(androidBox);
+  function switchRow(parent, label, checked, onChange) {
+    var row = el('label', 'row');
+    row.appendChild(el('span', 'row-label', label));
+    row.appendChild(makeSwitch(checked, label, onChange));
+    parent.appendChild(row);
+  }
 
-    if (typeof GM_tts.getVoices === 'function') {
-      GM_tts.getVoices(function (list) {
-        var viList = [];
-        var otherList = [];
-        for (var i = 0; i < list.length; i++) {
-          var v = list[i];
-          if ((v.lang || '').toLowerCase().indexOf('vi') === 0) viList.push(v);
-          else otherList.push(v);
-        }
-        var merged = viList.concat(otherList.slice(0, 20));
-        for (var j = 0; j < merged.length; j++) {
-          var mv = merged[j];
-          var opt = el('option', '', (mv.lang || '') + ' — ' + mv.name + (mv.network ? ' (Mạng)' : ' (Offline)'));
-          opt.value = mv.name;
-          voiceSelect.appendChild(opt);
-        }
-        voiceSelect.value = getAndroidVoice();
-        androidNote.textContent = viList.length
-          ? ('Tìm thấy ' + viList.length + ' giọng tiếng Việt trên thiết bị.')
-          : 'Chưa thấy giọng tiếng Việt offline — bấm nút dưới để tải từ Google TTS.';
-      });
+  function makeSeek(min, max, step, value, onInput, onCommit) {
+    var inp = el('input', 'sk');
+    inp.type = 'range';
+    inp.min = String(min);
+    inp.max = String(max);
+    inp.step = String(step);
+    inp.value = String(value);
+    function paint() {
+      inp.style.setProperty('--p', (((parseFloat(inp.value) - min) / (max - min)) * 100).toFixed(2) + '%');
     }
+    paint();
+    inp.addEventListener('input', function () { paint(); onInput(parseFloat(inp.value)); });
+    if (onCommit) inp.addEventListener('change', function () { onCommit(parseFloat(inp.value)); });
+    return inp;
+  }
 
-    // Gemini AI BYOK box
-    var geminiBox = el('div');
-    geminiBox.style.display = getEngineMode() === 'gemini' ? 'flex' : 'none';
-    geminiBox.style.flexDirection = 'column';
-    geminiBox.style.gap = '8px';
-
-    var keyRow = el('div', 'ym-row');
-    var keyInput = el('input');
-    keyInput.type = 'password';
-    keyInput.placeholder = 'Dán Gemini API Key (AIza...)';
-    keyInput.value = getGeminiKey();
-    keyInput.addEventListener('input', function () {
-      GM_setValue('gemini_api_key', keyInput.value.trim());
+  function makeSelect(options, value, onChange) {
+    var wrap = el('div', 'field');
+    var sel = el('select');
+    options.forEach(function (o) {
+      var opt = el('option', '', o.label);
+      opt.value = o.value;
+      sel.appendChild(opt);
     });
-    var eyeBtn = el('button', 'ym-btn-soft', 'Hiện');
-    eyeBtn.type = 'button';
-    eyeBtn.addEventListener('click', function () {
-      var show = keyInput.type === 'password';
-      keyInput.type = show ? 'text' : 'password';
-      eyeBtn.textContent = show ? 'Ẩn' : 'Hiện';
-    });
-    keyRow.appendChild(keyInput);
-    keyRow.appendChild(eyeBtn);
-    geminiBox.appendChild(keyRow);
+    sel.value = value;
+    sel.addEventListener('change', function () { onChange(sel.value); });
+    wrap.appendChild(sel);
+    return { wrap: wrap, select: sel };
+  }
 
-    var modRow = el('div', 'ym-row');
-    var modSelect = el('select');
-    function fillModelOptions(list) {
-      while (modSelect.firstChild) modSelect.removeChild(modSelect.firstChild);
-      for (var m = 0; m < list.length; m++) {
-        var mOpt = el('option', '', 'Model: ' + list[m]);
-        mOpt.value = list[m];
-        modSelect.appendChild(mOpt);
+  function tile(name, sub, on, onClick) {
+    var b = el('button', 'tile' + (on ? ' is-on' : ''));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.appendChild(el('span', 'tn', name));
+    b.appendChild(el('span', 'ts', sub));
+    var ck = el('span', 'ck');
+    ck.appendChild(icon('check', 16));
+    b.appendChild(ck);
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function fmtRate(r) { return r.toFixed(2).replace(/0$/, '').replace(/\.$/, '.0') + 'x'; }
+
+  function engineLabel() {
+    if (azureActive()) return 'Microsoft · ' + getAzureVoice().name;
+    if (getEngine() === 'azure' && state.azureBlocked) return 'Giọng của máy (Azure đang lỗi)';
+    return 'Giọng của máy';
+  }
+
+  // ── Player bar ──────────────────────────────────────────────────────────
+
+  function renderPlayer() {
+    if (!state.playing) {
+      if (ui.player && ui.player.parentNode) ui.player.parentNode.removeChild(ui.player);
+      ui.player = null;
+      updateFab();
+      return;
+    }
+    if (!ensureHost()) return;
+    var p = ui.player;
+    if (!p) {
+      p = el('div', 'player');
+      p.setAttribute('role', 'region');
+      p.setAttribute('aria-label', 'Yue Voice');
+      ui.root.appendChild(p);
+      ui.player = p;
+    }
+    while (p.firstChild) p.removeChild(p.firstChild);
+
+    var top = el('div', 'p-top');
+    var ic = el('div', 'p-ic');
+    ic.appendChild(icon('headphones', 20));
+    top.appendChild(ic);
+    var tx = el('div', 'p-tx');
+    tx.appendChild(el('div', 'p-title', (document.title || 'Yue Voice').trim()));
+    tx.appendChild(el('div', 'p-sub', 'Đoạn ' + (state.index + 1) + ' / ' + state.chunks.length + ' · ' + engineLabel()));
+    top.appendChild(tx);
+    top.appendChild(iconBtn('ghost', 'close', 'Dừng đọc', stopReading));
+    p.appendChild(top);
+
+    if (state.notice) p.appendChild(el('div', 'p-notice', state.notice));
+
+    var ctl = el('div', 'p-ctl');
+    ctl.appendChild(iconBtn('', 'back', 'Đoạn trước', function () { if (state.index > 0) speakAt(state.index - 1); }));
+    ctl.appendChild(iconBtn('main', state.paused ? 'play' : 'pause', state.paused ? 'Tiếp tục' : 'Tạm dừng', togglePause, true));
+    ctl.appendChild(iconBtn('', 'forward', 'Đoạn sau', function () { if (state.index + 1 < state.chunks.length) speakAt(state.index + 1); }));
+    var speed = el('button', 'ib speed', fmtRate(getRate()));
+    speed.type = 'button';
+    speed.setAttribute('aria-label', 'Đổi tốc độ đọc');
+    speed.addEventListener('click', function () {
+      var cur = getRate();
+      var next = SPEEDS[0];
+      for (var i = 0; i < SPEEDS.length; i++) {
+        if (Math.abs(SPEEDS[i] - cur) < 0.05) { next = SPEEDS[(i + 1) % SPEEDS.length]; break; }
       }
-      var cur = getGeminiModel();
-      if (list.indexOf(cur) !== -1) modSelect.value = cur;
-      else if (list.length) {
-        modSelect.value = list[0];
-        GM_setValue('gemini_model', list[0]);
-      }
-    }
-    fillModelOptions(GEMINI_MODELS);
-    modSelect.addEventListener('change', function () {
-      GM_setValue('gemini_model', modSelect.value);
+      GM_setValue('tts_rate', String(next));
+      renderPlayer();
+      restartCurrent();
     });
-    var checkModBtn = el('button', 'ym-btn-soft', 'Kiểm tra');
-    checkModBtn.type = 'button';
-    checkModBtn.style.whiteSpace = 'nowrap';
-    var gemStatusNote = el('div', 'ym-note', 'Key lưu cục bộ qua GM_setValue. Bấm "Kiểm tra" để lấy danh sách model TTS khả dụng từ API Key.');
-    checkModBtn.addEventListener('click', function () {
-      var k = keyInput.value.trim();
-      if (!k) { gemStatusNote.textContent = 'Vui lòng nhập API Key trước khi kiểm tra.'; return; }
-      checkModBtn.textContent = 'Đang tải...';
-      GM_xmlhttpRequest({
-        method: 'GET',
-        url: 'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(k),
-        onload: function (res) {
-          checkModBtn.textContent = 'Kiểm tra';
-          try {
-            var data = JSON.parse(res.responseText);
-            if (res.status < 200 || res.status >= 300) {
-              gemStatusNote.textContent = 'Lỗi API: ' + (data && data.error ? data.error.message : ('HTTP ' + res.status));
-              return;
-            }
-            var liveTts = [];
-            var models = Array.isArray(data.models) ? data.models : [];
-            for (var i = 0; i < models.length; i++) {
-              var md = models[i];
-              var id = String(md.name || '').replace(/^models\//, '');
-              var methods = md.supportedGenerationMethods || [];
-              if (id.toLowerCase().indexOf('tts') !== -1 && methods.indexOf('generateContent') !== -1) {
-                liveTts.push(id);
-              }
-            }
-            if (liveTts.length) {
-              fillModelOptions(liveTts);
-              gemStatusNote.textContent = 'Tìm thấy ' + liveTts.length + ' model TTS khả dụng: ' + liveTts.join(', ');
-            } else {
-              gemStatusNote.textContent = 'API Key hợp lệ nhưng không có model TTS nào trong ListModels.';
-            }
-          } catch (e) {
-            gemStatusNote.textContent = 'Không đọc được danh sách model: ' + e;
-          }
-        },
-        onerror: function () {
-          checkModBtn.textContent = 'Kiểm tra';
-          gemStatusNote.textContent = 'Lỗi kết nối tới generativelanguage.googleapis.com';
-        }
-      });
-    });
-    modRow.appendChild(modSelect);
-    modRow.appendChild(checkModBtn);
-    geminiBox.appendChild(modRow);
+    ctl.appendChild(speed);
+    ctl.appendChild(iconBtn('', 'settings', 'Cài đặt Yue Voice', openSettings));
+    p.appendChild(ctl);
+    updateFab();
+  }
 
-    var gemSelect = el('select');
-    for (var g = 0; g < GEMINI_VOICES.length; g++) {
-      var gOpt = el('option', '', 'Giọng Gemini: ' + GEMINI_VOICES[g]);
-      gOpt.value = GEMINI_VOICES[g];
-      gemSelect.appendChild(gOpt);
-    }
-    gemSelect.value = getGeminiVoice();
-    gemSelect.addEventListener('change', function () {
-      GM_setValue('gemini_voice', gemSelect.value);
-    });
-    geminiBox.appendChild(gemSelect);
-    geminiBox.appendChild(gemStatusNote);
-    engCard.appendChild(geminiBox);
+  // ── Settings sheet ──────────────────────────────────────────────────────
 
-    btnAndroid.addEventListener('click', function () {
-      GM_setValue('tts_engine', 'android');
-      btnAndroid.className = 'ym-pill is-on';
-      btnGemini.className = 'ym-pill';
-      androidBox.style.display = 'flex';
-      geminiBox.style.display = 'none';
-    });
-    btnGemini.addEventListener('click', function () {
-      GM_setValue('tts_engine', 'gemini');
-      btnGemini.className = 'ym-pill is-on';
-      btnAndroid.className = 'ym-pill';
-      geminiBox.style.display = 'flex';
-      androidBox.style.display = 'none';
-    });
+  var sheetState = { showGuide: false, keyVisible: false, keyStatus: null, engineInfo: null, voices: null };
 
-    var testBtn = el('button', 'ym-btn', 'Nghe thử giọng hiện tại');
+  function renderSettings() {
+    if (!ui.scroll) return;
+    var col = ui.scroll;
+    var scrollTop = col.scrollTop;
+    while (col.firstChild) col.removeChild(col.firstChild);
+
+    var head = el('div', 'head');
+    var hic = el('div', 'head-ic');
+    hic.appendChild(icon('headphones', 20));
+    head.appendChild(hic);
+    var htx = el('div', 'head-tx');
+    htx.appendChild(el('div', 'title', 'Yue Voice'));
+    htx.appendChild(el('div', 'subtitle', 'Đọc truyện & báo · ' + engineLabel()));
+    head.appendChild(htx);
+    col.appendChild(head);
+
+    // Engine choice
+    col.appendChild(el('div', 'sec', 'Giọng đọc'));
+    var grid = el('div', 'grid');
+    grid.appendChild(tile('Giọng của máy', 'Miễn phí · không cần mạng', getEngine() === 'android', function () {
+      GM_setValue('voice_engine', 'android');
+      renderSettings();
+      restartCurrent();
+    }));
+    grid.appendChild(tile('Microsoft', 'Hoài My, Nam Minh · cần key', getEngine() === 'azure', function () {
+      GM_setValue('voice_engine', 'azure');
+      state.azureBlocked = '';
+      if (!getAzureKey()) sheetState.showGuide = true;
+      renderSettings();
+      restartCurrent();
+    }));
+    col.appendChild(grid);
+
+    if (getEngine() === 'azure') renderAzureBox(col);
+    else renderAndroidBox(col);
+
+    var testBtn = el('button', 'btn primary', 'Nghe thử');
     testBtn.type = 'button';
-    testBtn.addEventListener('click', function () {
-      testBtn.textContent = 'Đang phát thử...';
-      speakTextUnified('Xin chào, đây là giọng đọc của trình duyệt Yue — Nguyệt Sắc.', -1, {
-        onDone: function () { testBtn.textContent = 'Nghe thử giọng hiện tại'; },
-        onError: function (e) { testBtn.textContent = 'Lỗi: ' + e; },
-        onGeminiFallback: function (err) { alert('Gemini lỗi (' + err + '), chuyển sang đọc thử bằng Android TTS.'); }
-      });
+    testBtn.addEventListener('click', function () { previewVoice(testBtn); });
+    col.appendChild(testBtn);
+
+    // Speed & pitch
+    col.appendChild(el('div', 'sec', 'Tốc độ & cao độ'));
+    var tune = el('div', 'box');
+    var rateRow = el('div', 'band');
+    rateRow.appendChild(el('span', '', 'Tốc độ'));
+    var rateVal = el('span', 'bv', fmtRate(getRate()));
+    rateRow.appendChild(makeSeek(0.6, 2.2, 0.05, getRate(), function (v) {
+      GM_setValue('tts_rate', String(v));
+      rateVal.textContent = fmtRate(v);
+    }, function () { renderPlayer(); restartCurrent(); }));
+    rateRow.appendChild(rateVal);
+    tune.appendChild(rateRow);
+    var pitchRow = el('div', 'band');
+    pitchRow.appendChild(el('span', '', 'Cao độ'));
+    var pitchVal = el('span', 'bv', getPitch().toFixed(2));
+    pitchRow.appendChild(makeSeek(0.6, 1.6, 0.05, getPitch(), function (v) {
+      GM_setValue('tts_pitch', String(v));
+      pitchVal.textContent = v.toFixed(2);
+    }, function () { restartCurrent(); }));
+    pitchRow.appendChild(pitchVal);
+    tune.appendChild(pitchRow);
+    col.appendChild(tune);
+
+    // Reading behaviour
+    col.appendChild(el('div', 'sec', 'Khi đọc'));
+    var opt = el('div', 'box');
+    switchRow(opt, 'Tự chuyển chương tiếp theo', getAutoNext(), function (v) { GM_setValue('auto_next_chapter', v); });
+    switchRow(opt, 'Tô sáng đoạn đang đọc', getHighlight(), function (v) {
+      GM_setValue('highlight_paragraph', v);
+      if (!v) clearHighlight();
     });
-    engCard.appendChild(testBtn);
-    modal.appendChild(engCard);
-
-    // 2. Speed & Pitch
-    modal.appendChild(el('div', 'ym-sec', '2. Tốc độ & Cao độ'));
-    var tuneCard = el('div', 'ym-card');
-
-    function addSlider(labelTxt, min, max, step, curVal, suffix, onSave) {
-      var r = el('div', 'ym-row');
-      var lbl = el('span', '', labelTxt);
-      var valSpan = el('strong', '', curVal.toFixed(2) + suffix);
-      r.appendChild(lbl);
-      r.appendChild(valSpan);
-      tuneCard.appendChild(r);
-      var inp = el('input');
-      inp.type = 'range';
-      inp.min = String(min);
-      inp.max = String(max);
-      inp.step = String(step);
-      inp.value = String(curVal);
-      inp.addEventListener('input', function () {
-        var v = parseFloat(inp.value);
-        valSpan.textContent = v.toFixed(2) + suffix;
-        onSave(String(v));
-        if (state.playerEl) updatePlayerUi();
-      });
-      tuneCard.appendChild(inp);
-    }
-
-    addSlider('Tốc độ đọc', 0.6, 2.2, 0.05, getRate(), 'x', function (v) { GM_setValue('tts_rate', v); });
-    addSlider('Cao độ giọng (Android TTS)', 0.6, 1.6, 0.05, getPitch(), '', function (v) { GM_setValue('tts_pitch', v); });
-    modal.appendChild(tuneCard);
-
-    // 3. Behavior Switches & Sleep Timer
-    modal.appendChild(el('div', 'ym-sec', '3. Tiện ích đọc & Hẹn giờ'));
-    var optCard = el('div', 'ym-card');
-
-    function addSwitch(title, checked, onChange) {
-      var row = el('label', 'ym-row');
-      row.appendChild(el('span', '', title));
-      var cb = el('input', 'ym-switch');
-      cb.type = 'checkbox';
-      cb.checked = checked;
-      cb.addEventListener('change', function () { onChange(cb.checked); });
-      row.appendChild(cb);
-      optCard.appendChild(row);
-    }
-
-    addSwitch('Tự động chuyển chương tiếp theo', getAutoNext(), function (v) { GM_setValue('auto_next_chapter', v); });
-    addSwitch('Tô sáng & cuộn theo đoạn đang đọc', getHighlight(), function (v) { GM_setValue('highlight_paragraph', v); });
-    addSwitch('Hiện nút tai nghe nổi trên trang', getShowFab(), function (v) {
-      GM_setValue('show_fab_button', v);
-      if (state.fabEl) state.fabEl.style.display = v ? 'flex' : 'none';
-    });
-    addSwitch('Bỏ qua dòng chú thích / quảng cáo rác', getSkipJunk(), function (v) { GM_setValue('skip_junk_lines', v); });
-
-    var sleepRow = el('div', 'ym-row');
-    sleepRow.appendChild(el('span', '', 'Hẹn giờ tự tắt'));
-    var sleepSel = el('select');
-    sleepSel.style.width = 'auto';
-    [0, 15, 30, 45, 60].forEach(function (m) {
-      var o = el('option', '', m === 0 ? 'Không hẹn giờ' : (m + ' phút'));
-      o.value = String(m);
-      sleepSel.appendChild(o);
-    });
-    sleepSel.value = String(getSleepMinutes());
-    sleepSel.addEventListener('change', function () {
-      GM_setValue('sleep_minutes', sleepSel.value);
+    switchRow(opt, 'Bỏ qua dòng quảng cáo, chú thích', getSkipJunk(), function (v) { GM_setValue('skip_junk_lines', v); });
+    switchRow(opt, 'Hiện nút tai nghe nổi', getShowFab(), function (v) { GM_setValue('show_fab_button', v); updateFab(); });
+    var sleepRow = el('div', 'row');
+    sleepRow.appendChild(el('span', 'row-label', 'Hẹn giờ tắt'));
+    var sleep = makeSelect([0, 15, 30, 45, 60, 90].map(function (m) {
+      return { value: String(m), label: m === 0 ? 'Không' : (m + ' phút') };
+    }), String(getSleepMinutes()), function (v) {
+      GM_setValue('sleep_minutes', v);
       if (state.playing) armSleepTimer();
     });
-    sleepRow.appendChild(sleepSel);
-    optCard.appendChild(sleepRow);
-    modal.appendChild(optCard);
+    sleep.wrap.style.minWidth = '128px';
+    sleepRow.appendChild(sleep.wrap);
+    opt.appendChild(sleepRow);
+    col.appendChild(opt);
 
-    bg.appendChild(modal);
-    bg.addEventListener('click', function (e) { if (e.target === bg) closeSettingsModal(); });
-    document.body.appendChild(bg);
-    state.settingsEl = bg;
+    col.scrollTop = scrollTop;
   }
 
-  function closeSettingsModal() {
-    if (state.settingsEl && state.settingsEl.parentNode) {
-      state.settingsEl.parentNode.removeChild(state.settingsEl);
+  function renderAndroidBox(col) {
+    var box = el('div', 'box stack');
+
+    var engRow = el('div', 'row');
+    var engTx = el('div');
+    engTx.appendChild(el('div', 'row-label', 'Bộ đọc của máy'));
+    var info = sheetState.engineInfo;
+    engTx.appendChild(el('div', 'note', info ? (info.activeLabel || info.activeEngine || 'Không rõ') : 'Đang kiểm tra...'));
+    engRow.appendChild(engTx);
+    var changeBtn = el('button', 'btn', 'Đổi bộ đọc');
+    changeBtn.type = 'button';
+    changeBtn.addEventListener('click', function () {
+      if (typeof GM_tts.openEngineSettings === 'function') GM_tts.openEngineSettings();
+      else GM_tts.openVoiceSettings();
+      sheetState.engineInfo = null;
+      sheetState.voices = null;
+    });
+    engRow.appendChild(changeBtn);
+    box.appendChild(engRow);
+
+    var voices = sheetState.voices;
+    var viCount = 0;
+    var opts = [{ value: '', label: 'Tự chọn theo ngôn ngữ trang' }];
+    if (voices) {
+      var vi = voices.filter(function (v) { return (v.lang || '').toLowerCase().indexOf('vi') === 0; });
+      viCount = vi.length;
+      vi.forEach(function (v, i) {
+        opts.push({ value: v.name, label: 'Tiếng Việt ' + (i + 1) + (v.network ? ' · cần mạng' : ' · ngoại tuyến') });
+      });
     }
-    state.settingsEl = null;
+    box.appendChild(el('div', 'field-label', 'Giọng tiếng Việt'));
+    var sel = makeSelect(opts, getAndroidVoice(), function (v) {
+      GM_setValue('android_voice', v);
+      restartCurrent();
+    });
+    box.appendChild(sel.wrap);
+    if (voices) {
+      if (viCount) {
+        box.appendChild(el('div', 'note', 'Có ' + viCount + ' giọng tiếng Việt trên máy.'));
+      } else {
+        box.appendChild(el('div', 'note err', 'Bộ đọc này chưa có giọng tiếng Việt. Hãy tải giọng, hoặc đổi sang bộ đọc khác.'));
+        var dl = el('button', 'btn', 'Tải giọng tiếng Việt');
+        dl.type = 'button';
+        dl.addEventListener('click', function () { GM_tts.openVoiceSettings(); sheetState.voices = null; });
+        box.appendChild(dl);
+      }
+    }
+    col.appendChild(box);
+
+    if (!info && typeof GM_tts.getEngineInfo === 'function') {
+      GM_tts.getEngineInfo(function (i) { sheetState.engineInfo = i || {}; renderSettings(); });
+    } else if (!info) {
+      sheetState.engineInfo = { activeLabel: 'Mặc định của Android' };
+    }
+    if (!voices && typeof GM_tts.getVoices === 'function') {
+      GM_tts.getVoices(function (list) { sheetState.voices = Array.isArray(list) ? list : []; renderSettings(); });
+    }
   }
 
-  // Register menu commands for Yue's toolbar extension sheet
+  function renderAzureBox(col) {
+    var box = el('div', 'box stack');
+
+    if (state.azureBlocked) box.appendChild(el('div', 'note err', state.azureBlocked + '. Yue đang đọc bằng giọng của máy.'));
+
+    box.appendChild(el('div', 'field-label', 'Giọng Microsoft'));
+    var vgrid = el('div', 'grid');
+    vgrid.style.marginBottom = '0';
+    AZURE_VOICES.forEach(function (v) {
+      vgrid.appendChild(tile(v.name, v.sub, getAzureVoice().id === v.id, function () {
+        GM_setValue('azure_voice', v.id);
+        renderSettings();
+        renderPlayer();
+        restartCurrent();
+      }));
+    });
+    box.appendChild(vgrid);
+
+    box.appendChild(el('div', 'field-label', 'Key (KEY 1)'));
+    var keyField = el('div', 'field');
+    var keyInput = el('input');
+    keyInput.type = sheetState.keyVisible ? 'text' : 'password';
+    keyInput.autocomplete = 'off';
+    keyInput.spellcheck = false;
+    keyInput.placeholder = 'Dán key Azure Speech';
+    keyInput.value = getAzureKey();
+    keyInput.addEventListener('change', function () {
+      GM_setValue('azure_key', keyInput.value.trim());
+      state.azureBlocked = '';
+      sheetState.keyStatus = null;
+      clearAzureCache();
+      renderSettings();
+    });
+    keyField.appendChild(keyInput);
+    var eye = el('button', 'btn link', sheetState.keyVisible ? 'Ẩn' : 'Hiện');
+    eye.type = 'button';
+    eye.addEventListener('click', function () {
+      GM_setValue('azure_key', keyInput.value.trim());
+      sheetState.keyVisible = !sheetState.keyVisible;
+      renderSettings();
+    });
+    keyField.appendChild(eye);
+    box.appendChild(keyField);
+
+    box.appendChild(el('div', 'field-label', 'Vùng (Location/Region)'));
+    var region = makeSelect(AZURE_REGIONS.map(function (r) { return { value: r.id, label: r.name }; }), getAzureRegion(), function (v) {
+      GM_setValue('azure_region', v);
+      state.azureBlocked = '';
+      sheetState.keyStatus = null;
+      clearAzureCache();
+      renderSettings();
+    });
+    box.appendChild(region.wrap);
+
+    if (sheetState.keyStatus) box.appendChild(el('div', 'note ' + (sheetState.keyStatus.ok ? 'ok' : 'err'), sheetState.keyStatus.text));
+
+    var btns = el('div', 'btns');
+    var check = el('button', 'btn', 'Kiểm tra key');
+    check.type = 'button';
+    check.addEventListener('click', function () {
+      GM_setValue('azure_key', keyInput.value.trim());
+      checkAzureKey(check);
+    });
+    btns.appendChild(check);
+    var guideBtn = el('button', 'btn', sheetState.showGuide ? 'Ẩn hướng dẫn' : 'Cách lấy key');
+    guideBtn.type = 'button';
+    guideBtn.addEventListener('click', function () {
+      sheetState.showGuide = !sheetState.showGuide;
+      renderSettings();
+    });
+    btns.appendChild(guideBtn);
+    box.appendChild(btns);
+
+    if (sheetState.showGuide) {
+      var steps = el('ol', 'steps');
+      [
+        ['Mở ', 'Azure Portal', ' và đăng nhập bằng tài khoản Microsoft (Outlook, Hotmail…). Lần đầu Azure có thể hỏi thẻ để xác minh, gói miễn phí không trừ tiền.'],
+        ['Tạo tài nguyên ', 'Speech', ' (Dịch vụ giọng nói). Ở mục Pricing tier chọn ', 'Free F0', ', vùng chọn ', 'Southeast Asia', '.'],
+        ['Tạo xong, mở ', 'Keys and Endpoint', ', sao chép ', 'KEY 1', ' và xem ', 'Location/Region', '.'],
+        ['Dán key vào ô trên, chọn đúng vùng rồi bấm ', 'Kiểm tra key', '.']
+      ].forEach(function (parts) {
+        var li = el('li');
+        parts.forEach(function (t, i) { li.appendChild(i % 2 ? el('b', '', t) : document.createTextNode(t)); });
+        steps.appendChild(li);
+      });
+      box.appendChild(steps);
+      var portal = el('button', 'btn', 'Mở Azure Portal');
+      portal.type = 'button';
+      portal.addEventListener('click', function () {
+        if (typeof GM_openInTab === 'function') GM_openInTab(AZURE_PORTAL_URL, { active: true });
+        else window.open(AZURE_PORTAL_URL, '_blank');
+      });
+      box.appendChild(portal);
+    }
+
+    box.appendChild(el('div', 'note', 'Gói Free F0 miễn phí khoảng 0,5 triệu ký tự mỗi tháng. Key chỉ lưu trên máy này và chỉ gửi tới Microsoft. Khi Azure lỗi hoặc hết hạn mức, Yue tự đọc tiếp bằng giọng của máy.'));
+    col.appendChild(box);
+  }
+
+  function checkAzureKey(btn) {
+    var key = getAzureKey();
+    if (!key) {
+      sheetState.keyStatus = { ok: false, text: 'Hãy dán key trước.' };
+      renderSettings();
+      return;
+    }
+    btn.textContent = 'Đang kiểm tra...';
+    btn.disabled = true;
+    GM_xmlhttpRequest({
+      method: 'GET',
+      url: 'https://' + getAzureRegion() + '.tts.speech.microsoft.com/cognitiveservices/voices/list',
+      headers: { 'Ocp-Apim-Subscription-Key': key },
+      timeout: 15000,
+      onload: function (res) {
+        if (res.status >= 200 && res.status < 300) {
+          var vi = 0;
+          try {
+            var list = JSON.parse(res.responseText);
+            for (var i = 0; i < list.length; i++) if (String(list[i].Locale || '').indexOf('vi-') === 0) vi++;
+          } catch (_) {}
+          state.azureBlocked = '';
+          sheetState.keyStatus = { ok: true, text: 'Key hợp lệ' + (vi ? ', có ' + vi + ' giọng tiếng Việt.' : '.') };
+        } else {
+          sheetState.keyStatus = { ok: false, text: azureErrorText(res.status) + '.' };
+        }
+        renderSettings();
+      },
+      onerror: function () { sheetState.keyStatus = { ok: false, text: azureErrorText(0) + '.' }; renderSettings(); },
+      ontimeout: function () { sheetState.keyStatus = { ok: false, text: 'Azure phản hồi quá lâu.' }; renderSettings(); }
+    });
+  }
+
+  var PREVIEW_TEXT = 'Xin chào, đây là giọng đọc của trình duyệt Yue. Chúc bạn nghe truyện vui vẻ.';
+
+  function previewVoice(btn) {
+    var label = 'Nghe thử';
+    btn.textContent = 'Đang phát...';
+    function done() { btn.textContent = label; }
+    if (state.playing && !state.paused) togglePause();
+    GM_tts.stop();
+    stopAudio();
+    if (getEngine() === 'azure' && getAzureKey()) {
+      azureSynthesize(PREVIEW_TEXT, function (url) {
+        if (!state.audio) state.audio = new Audio();
+        var a = state.audio;
+        a.onended = function () { done(); try { URL.revokeObjectURL(url); } catch (_) {} };
+        a.onerror = done;
+        a.src = url;
+        state.audioIdx = -2;
+        var p = a.play();
+        if (p && p.catch) p.catch(done);
+      }, function (err) {
+        sheetState.keyStatus = { ok: false, text: err.text + '.' };
+        renderSettings();
+      });
+      return;
+    }
+    if (getEngine() === 'azure') {
+      sheetState.keyStatus = { ok: false, text: 'Hãy dán key Azure trước khi nghe thử.' };
+      renderSettings();
+      return;
+    }
+    speakAndroid(PREVIEW_TEXT, {
+      onDone: done,
+      onError: function () { btn.textContent = 'Không đọc được, hãy kiểm tra bộ đọc'; },
+      onMissingVoice: function () { btn.textContent = 'Máy chưa có giọng tiếng Việt'; }
+    });
+  }
+
+  function openSettings() {
+    if (ui.scrim || !ensureHost()) return;
+    sheetState.engineInfo = null;
+    sheetState.voices = null;
+    sheetState.keyStatus = null;
+    var scrim = el('div', 'scrim');
+    var sheet = el('div', 'sheet');
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-label', 'Cài đặt Yue Voice');
+    sheet.appendChild(el('div', 'handle'));
+    var scroll = el('div', 'scroll');
+    sheet.appendChild(scroll);
+    scrim.appendChild(sheet);
+    scrim.addEventListener('click', function (e) { if (e.target === scrim) closeSettings(); });
+    ui.root.appendChild(scrim);
+    ui.scrim = scrim;
+    ui.scroll = scroll;
+    renderSettings();
+  }
+
+  function closeSettings() {
+    if (ui.scrim && ui.scrim.parentNode) ui.scrim.parentNode.removeChild(ui.scrim);
+    ui.scrim = null;
+    ui.scroll = null;
+    renderPlayer();
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && ui.scrim) closeSettings();
+  }, true);
+
+  // When the user comes back from Android's TTS settings, refresh engine/voice info.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && ui.scrim && getEngine() === 'android') {
+      sheetState.engineInfo = null;
+      sheetState.voices = null;
+      renderSettings();
+    }
+  });
+
+  // ── Floating button ─────────────────────────────────────────────────────
+
+  var readable = null;
+
+  function updateFab() {
+    var want = getShowFab() && !!readable && !state.playing;
+    if (want && !ui.fab && ensureHost()) {
+      var fab = el('button', 'fab');
+      fab.type = 'button';
+      fab.setAttribute('aria-label', 'Đọc trang này');
+      fab.appendChild(icon('headphones', 22));
+      fab.addEventListener('click', startReading);
+      ui.root.appendChild(fab);
+      ui.fab = fab;
+    }
+    if (ui.fab) ui.fab.style.display = want ? 'flex' : 'none';
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Boot
+  // ─────────────────────────────────────────────────────────────────────────
+
   GM_registerMenuCommand('Đọc trang này ngay', startReading);
-  GM_registerMenuCommand('Cài đặt giọng & Tùy chỉnh', openSettingsModal);
+  GM_registerMenuCommand('Cài đặt giọng & Tùy chỉnh', openSettings);
   GM_registerMenuCommand('Dừng đọc', stopReading);
 
-  // Seed default preferences immediately so Yue's toolbar custom sheet always detects them
-  getEngineMode();
+  // Retired Gemini engine: wipe its stored key and options.
+  ['tts_engine', 'gemini_api_key', 'gemini_model', 'gemini_voice'].forEach(function (k) {
+    if (GM_getValue(k, undefined) !== undefined) GM_deleteValue(k);
+  });
+
+  // Seed defaults so Yue's toolbar custom-settings sheet lists them
+  getEngine();
   getRate();
   getPitch();
+  getAzureRegion();
+  getAzureVoice();
   getAutoNext();
   getHighlight();
   getShowFab();
+  getSkipJunk();
+  getSleepMinutes();
 
-  // Show discreet headphone SVG button only on readable pages
-  var detected = findContentRoot();
-  if (detected && getShowFab()) {
-    var fab = document.createElement('button');
-    fab.id = 'yue-tts-fab';
-    fab.type = 'button';
-    fab.setAttribute('aria-label', 'Đọc trang này');
-    var svgNs = 'http://www.w3.org/2000/svg';
-    var svg = document.createElementNS(svgNs, 'svg');
-    svg.setAttribute('width', '20');
-    svg.setAttribute('height', '20');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-    var p1 = document.createElementNS(svgNs, 'path');
-    p1.setAttribute('d', 'M3 18v-6a9 9 0 0 1 18 0v6');
-    var p2 = document.createElementNS(svgNs, 'path');
-    p2.setAttribute('d', 'M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z');
-    svg.appendChild(p1);
-    svg.appendChild(p2);
-    fab.appendChild(svg);
-    fab.addEventListener('click', function () {
-      if (state.playing) stopReading();
-      else startReading();
-    });
-    document.body.appendChild(fab);
-    state.fabEl = fab;
-  }
+  applyPalette();
+  readable = findContentRoot();
+  updateFab();
+
+  window.addEventListener('pagehide', function () {
+    GM_tts.stop();
+    stopAudio();
+    clearAzureCache();
+  });
 
   try {
     var ts = Number(sessionStorage.getItem('yue_voice_autonext') || 0);
