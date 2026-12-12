@@ -322,7 +322,11 @@ async function syncCatalog(env, previousCatalog) {
   const toEnrich = [];
   for (const seed of seeds) {
     const prev = prevByUrl.get(seed.codeUrl);
-    if (prev && prev.enriched === true) {
+    // First-party Yue scripts are always re-read so version/description bumps show up on the next sync.
+    const firstParty = seed.codeUrl.indexOf("/doccosau/Yue-Browser/") !== -1;
+    if (firstParty) {
+      toEnrich.unshift(seed);
+    } else if (prev && prev.enriched === true) {
       itemsByUrl.set(seed.codeUrl, { ...prev, stars: Math.max(prev.stars || 0, seed.stars || 0) });
     } else {
       toEnrich.push(seed);
@@ -338,7 +342,11 @@ async function syncCatalog(env, previousCatalog) {
     for (let j = 0; j < chunk.length; j++) {
       const seed = chunk[j];
       const meta = parsed[j];
-      if (!meta || !meta.ok) continue;
+      if (!meta || !meta.ok) {
+        const prevItem = prevByUrl.get(seed.codeUrl);
+        if (prevItem) itemsByUrl.set(seed.codeUrl, prevItem);
+        continue;
+      }
       if (isBlockedNoise(seed.codeUrl + " " + meta.name + " " + meta.description)) continue;
       itemsByUrl.set(seed.codeUrl, {
         id: seed.codeUrl,
