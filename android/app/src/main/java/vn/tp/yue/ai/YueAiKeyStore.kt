@@ -23,6 +23,10 @@ object YueAiKeyStore {
     private const val K_AUTO_VOICE_REPLY = "ai_auto_voice_reply"
     private const val K_ALWAYS_SPEAK_TEXT = "ai_always_speak_text"
     private const val K_CONTINUOUS_VOICE = "ai_continuous_voice_v2"
+    private const val K_ASSIST_LAUNCH_MODE = "ai_assist_launch_mode"
+    const val ASSIST_MODE_VOICE = "voice"
+    const val ASSIST_MODE_VOICE_SCREEN = "voice_screen"
+    const val ASSIST_MODE_TRANSLATE = "translate"
     private const val K_VOICE_ENGINE = "ai_voice_engine"
     private const val K_VOICE_STYLE = "ai_voice_style"
     private const val K_VOICE_EDGE_ID = "ai_voice_edge_id"
@@ -194,6 +198,22 @@ object YueAiKeyStore {
 
     fun setContinuousVoice(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(K_CONTINUOUS_VOICE, enabled).apply()
+    }
+
+    fun getAssistLaunchMode(ctx: Context): String {
+        val raw = prefs(ctx).getString(K_ASSIST_LAUNCH_MODE, ASSIST_MODE_VOICE) ?: ASSIST_MODE_VOICE
+        return when (raw) {
+            ASSIST_MODE_VOICE_SCREEN, ASSIST_MODE_TRANSLATE -> raw
+            else -> ASSIST_MODE_VOICE
+        }
+    }
+
+    fun setAssistLaunchMode(ctx: Context, mode: String) {
+        val clean = when (mode) {
+            ASSIST_MODE_VOICE_SCREEN, ASSIST_MODE_TRANSLATE -> mode
+            else -> ASSIST_MODE_VOICE
+        }
+        prefs(ctx).edit().putString(K_ASSIST_LAUNCH_MODE, clean).apply()
     }
 
     fun getVoiceEngine(ctx: Context): String {

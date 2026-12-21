@@ -156,4 +156,44 @@ object YueScreenCaptureHelper {
             Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
         }.getOrNull()
     }
+
+    /** Safely decodes a `content://` shared image URI down to <= [maxDim] px into app cache (max 12 MB read). */
+    fun saveSharedImageUriToCache(
+        ctx: Context,
+        uri: android.net.Uri,
+        outFileName: String = "ayue_shared_image.jpg",
+        maxDim: Int = 1600,
+        quality: Int = 86
+    ): String {
+        if (uri.scheme != "content") return ""
+        return runCatching {
+            val maxBytes = 12 * 1024 * 1024
+            val rawBytes = ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) return ""
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            } ?: return ""
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+            val srcMax = maxOf(bounds.outWidth, bounds.outHeight)
+            if (srcMax <= 0) return ""
+            var sample = 1
+            while (srcMax / sample > maxDim * 2) sample *= 2
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, opts) ?: return ""
+            try {
+                saveBitmapToCacheFile(ctx, bmp, outFileName, maxDim = maxDim, quality = quality)
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+        }.getOrDefault("")
+    }
 }

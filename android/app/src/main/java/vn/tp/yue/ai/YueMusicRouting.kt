@@ -47,6 +47,7 @@ object YueMusicRouting {
     sealed class Pending {
         data class SearchChieuAm(val query: String) : Pending()
         data class DeletePlaylist(val id: String, val name: String) : Pending()
+        data object ClearRadioBlocked : Pending()
     }
 
     private const val PENDING_MS = 3 * 60_000L

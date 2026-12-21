@@ -90,14 +90,15 @@ class YueSettingsActivity : Activity() {
         AI_SERVICE,
         AI_SKILLS,
         AI_REMINDERS,
-        AI_WATCHES;
+        AI_WATCHES,
+        AI_MACROS;
 
         /** The page a step back leads to; null on the hub. */
         val parent: Page?
             get() = when (this) {
                 ROOT -> null
                 AI_SERVICE -> AI_SERVICES
-                AI_ANSWERS, AI_VOICE, AI_LAUNCH, AI_ACCESS, AI_SERVICES, AI_SKILLS, AI_REMINDERS, AI_WATCHES -> AI
+                AI_ANSWERS, AI_VOICE, AI_LAUNCH, AI_ACCESS, AI_SERVICES, AI_SKILLS, AI_REMINDERS, AI_WATCHES, AI_MACROS -> AI
                 else -> ROOT
             }
 
@@ -441,6 +442,7 @@ class YueSettingsActivity : Activity() {
             Page.AI_SKILLS -> getString(R.string.ai_skills_title)
             Page.AI_REMINDERS -> getString(R.string.ai_row_reminders)
             Page.AI_WATCHES -> getString(R.string.ai_row_watches)
+            Page.AI_MACROS -> getString(R.string.ai_row_macros)
             Page.SHIELDS -> getString(R.string.shields)
             Page.SECURE_DNS -> getString(R.string.secure_dns)
             Page.PRIVACY -> getString(R.string.settings_privacy)
@@ -486,6 +488,7 @@ class YueSettingsActivity : Activity() {
             Page.AI_SKILLS -> aiPages().skills()
             Page.AI_REMINDERS -> aiPages().reminders()
             Page.AI_WATCHES -> aiPages().watches()
+            Page.AI_MACROS -> aiPages().macros()
             Page.SHIELDS -> {
                 val p = YueShieldsPage(this, palette, uiScope, listCol) {
                     setResult(RESULT_OK)
@@ -551,6 +554,7 @@ class YueSettingsActivity : Activity() {
                         YueAiSettingsPage.Target.Skills -> Page.AI_SKILLS
                         YueAiSettingsPage.Target.Reminders -> Page.AI_REMINDERS
                         YueAiSettingsPage.Target.Watches -> Page.AI_WATCHES
+                        YueAiSettingsPage.Target.Macros -> Page.AI_MACROS
                         is YueAiSettingsPage.Target.Service -> {
                             aiService = target.provider
                             Page.AI_SERVICE

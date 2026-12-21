@@ -25,11 +25,13 @@ import vn.tp.yue.R
 import vn.tp.yue.ai.AiModelTier
 import vn.tp.yue.ai.AiPersona
 import vn.tp.yue.ai.AiProvider
+import vn.tp.yue.ai.YueAgentMacros
 import vn.tp.yue.ai.YueAiClient
 import vn.tp.yue.ai.YueAiKeyStore
 import vn.tp.yue.ai.YueAiRepository
 import vn.tp.yue.ai.YueAiVoiceEngine
 import vn.tp.yue.ai.YueDailyBrief
+import vn.tp.yue.ai.YueLocalActionRouter
 import vn.tp.yue.ai.YuePageWatch
 import vn.tp.yue.ai.YueReminders
 import vn.tp.yue.ai.YueSkillHub
@@ -75,6 +77,7 @@ internal class YueAiSettingsPage(
         object Skills : Target()
         object Reminders : Target()
         object Watches : Target()
+        object Macros : Target()
     }
 
     companion object {
@@ -125,6 +128,9 @@ internal class YueAiSettingsPage(
             })
             row(act.buildNavRow(YueIcons.RELOAD, str(R.string.ai_row_watches), act.getString(R.string.ai_watches_sub, YuePageWatch.list(act).size)) {
                 open(Target.Watches)
+            })
+            row(act.buildNavRow(YueIcons.SLIDERS, str(R.string.ai_row_macros), act.getString(R.string.ai_macros_sub, YueAgentMacros.listAll(act).size)) {
+                open(Target.Macros)
             })
         }
 
@@ -396,6 +402,27 @@ internal class YueAiSettingsPage(
                 openDefaultAssistantSettings(act)
             })
             row(act.buildNavRow(YueIcons.EXTERNAL, str(R.string.ai_pin_shortcut), str(R.string.ai_pin_shortcut_sub)) { pinAyueHomeShortcut(act) })
+            row(act.buildNavRow(YueIcons.SHIELD, str(R.string.ai_battery_opt_title), str(R.string.ai_battery_opt_sub)) {
+                val ok = runCatching {
+                    act.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    true
+                }.getOrDefault(false)
+                if (!ok) openAppDetails()
+            })
+        }
+        section(R.string.ai_assist_mode_title)
+        val assistMode = YueAiKeyStore.getAssistLaunchMode(act)
+        card {
+            for ((id, titleRes, descRes) in listOf(
+                Triple(YueAiKeyStore.ASSIST_MODE_VOICE, R.string.ai_assist_mode_voice, R.string.ai_assist_mode_voice_sub),
+                Triple(YueAiKeyStore.ASSIST_MODE_VOICE_SCREEN, R.string.ai_assist_mode_screen, R.string.ai_assist_mode_screen_sub),
+                Triple(YueAiKeyStore.ASSIST_MODE_TRANSLATE, R.string.ai_assist_mode_translate, R.string.ai_assist_mode_translate_sub)
+            )) {
+                row(act.buildRadioRow(str(titleRes), str(descRes), id == assistMode) {
+                    YueAiKeyStore.setAssistLaunchMode(act, id)
+                    refresh()
+                })
+            }
         }
     }
 
@@ -875,6 +902,68 @@ internal class YueAiSettingsPage(
             }
         }
         listCol.addView(footnote(str(R.string.ai_watches_foot)))
+    }
+
+    fun macros() {
+        card {
+            row(act.buildActionRow(YueIcons.PLUS, str(R.string.ai_macros_add), str(R.string.ai_macros_add_sub), danger = false) {
+                YueDialogs.showDualInput(
+                    ctx = act,
+                    title = str(R.string.ai_macros_add),
+                    hint1 = str(R.string.ai_macros_name_hint),
+                    val1 = "",
+                    hint2 = str(R.string.ai_macros_steps_hint),
+                    val2 = "",
+                    positiveText = str(R.string.save),
+                    negativeText = str(R.string.cancel),
+                    iconPath = YueIcons.SLIDERS,
+                    palette = palette
+                ) { rawName, rawSteps ->
+                    val name = rawName.trim()
+                    val steps = YueAgentMacros.parseSteps(rawSteps)
+                    if (name.isEmpty() || steps.isEmpty()) {
+                        YueToast.show(act, str(R.string.ai_macros_invalid), YueToast.Kind.ERROR)
+                    } else {
+                        YueAgentMacros.saveCustom(act, name, steps)
+                        YueToast.show(act, act.getString(R.string.ai_macros_saved, name))
+                        refresh()
+                    }
+                }
+            })
+        }
+
+        val custom = YueAgentMacros.listCustom(act)
+        section(R.string.ai_macros_sec_custom)
+        if (custom.isEmpty()) {
+            listCol.addView(footnote(str(R.string.ai_macros_empty_hint)))
+        } else {
+            card {
+                for (m in custom) {
+                    row(itemRow(YueIcons.SLIDERS, m.name, m.steps.joinToString(" -> "), onClick = {
+                        val res = YueLocalActionRouter.tryHandle(act, "chạy macro ${m.name}")
+                        if (res is YueLocalActionRouter.RouteResult.Handled) {
+                            YueToast.show(act, res.replyText.lineSequence().firstOrNull().orEmpty().ifBlank { m.name })
+                        }
+                    }) { confirmDelete(m.name) { YueAgentMacros.deleteCustom(act, m.name); refresh() } })
+                }
+            }
+        }
+
+        section(R.string.ai_macros_sec_builtin)
+        card {
+            for (m in YueAgentMacros.BUILTIN_MACROS) {
+                row(act.buildNavRow(
+                    YueIcons.PLAY,
+                    "${m.name} (${str(R.string.ai_macros_builtin_tag)})",
+                    m.steps.joinToString(" -> ")
+                ) {
+                    val res = YueLocalActionRouter.tryHandle(act, "chạy macro ${m.name}")
+                    if (res is YueLocalActionRouter.RouteResult.Handled) {
+                        YueToast.show(act, res.replyText.lineSequence().firstOrNull().orEmpty().ifBlank { m.name })
+                    }
+                })
+            }
+        }
     }
 
     private fun notificationsBlock() {

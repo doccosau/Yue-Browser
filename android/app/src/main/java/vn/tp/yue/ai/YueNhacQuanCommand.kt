@@ -43,6 +43,17 @@ data class YueNhacQuanCommand(
         private val POLITE_SUFFIX = foldedRegex("(?i)(?:\\s+(?:giúp|giùm|hộ|cho)\\s+(?:anh|chị|mình|tôi|em))?(?:\\s+(?:đi|nha|nhé|nào|với|em|luôn|ạ))*\\s*[.!?]*$")
 
         private val CHIEU_AM_SUFFIX = re("(?:$PLAY|xem|tìm|tim|search)\\s+(?:mv\\s+|video\\s+|clip\\s+|nhạc\\s+|$SONG)?(.+?)\\s+(?:trên|bên|ở|qua|từ|trong|bằng|tren|ben|qua|tu)\\s+(?:chiếu âm|chieu am|chiếu ảnh|chieu anh)")
+        private val RADIO_FROM_THIS = re("(?:mở|mo|bật|bat|phát|phat)\\s+(?:đài|dai|radio)\\s+(?:từ|tu|theo)\\s+$SONG?(?:này|nay|đang phát|dang phat|đang nghe|dang nghe)")
+        private val RADIO_DISLIKE = re("(?:không thích|khong thich|dislike|ẩn|an)\\s+$SONG?(?:này|nay|đang phát|dang phat)(?:\\s+(?:khỏi|khoi)\\s+(?:đài|dai|radio))?")
+        private val RADIO_UNDO = re("(?:hoàn tác|hoan tac|khôi phục|khoi phuc)\\s+(?:lần\\s+)?(?:không thích|khong thich|bài vừa ẩn|bai vua an)")
+        private val RADIO_START = re("(?:mở|mo|bật|bat|phát|phat)\\s+(?:đài|dai|radio)\\s+(.{2,50})")
+        private val QUEUE_SHUFFLE = re("(?:xáo trộn|xao tron|trộn lại|tron lai)\\s+$QUEUE(?:\\s+hiện tại)?")
+        private val QUEUE_DEDUPE = re("(?:lọc|loc|xóa|xoá|xoa|bỏ|bo)\\s+(?:bài\\s+|bai\\s+)?trùng(?:\\s+lặp)?\\s+(?:trong\\s+)?$QUEUE")
+        private val RESTART = re("(?:phát lại|phat lai|nghe lại|nghe lai|replay|restart)(?:\\s+$SONG?(?:này|nay|từ đầu|tu dau))?")
+        private val AUDIO_INFO = re("(?:xem\\s+)?(?:chất lượng|chat luong|thông số|thong so)\\s+(?:âm thanh|am thanh|nhạc|nhac)(?:\\s+(?:đang phát|dang phat|hiện tại))?")
+        private val DOWNLOAD_CURRENT = re("(?:tải|tai|lưu offline|luu offline)\\s+$SONG?(?:này|nay|đang phát|dang phat)")
+        private val MEDITATION_STOP = re("(?:tắt|tat|dừng|dung)\\s+(?:toàn bộ\\s+)?(?:âm thanh\\s+)?(?:thiên nhiên|thiền|toa thien|tọa thiền)")
+        private val OPEN_SC = re("(?:mở|mo|vào|vao)\\s+(?:mini app\\s+)?(?:soundcloud|sound cloud|sc)")
         private val QUEUE_ADD = re("(?:thêm|them|cho)\\s+$SONG?(.+?)\\s+(?:vào|vao)\\s+(?:cuối\\s+)?$QUEUE")
         private val QUEUE_NEXT = re("(?:$PLAY|cho|thêm|them)\\s+$SONG?(.+?)\\s+(?:tiếp theo|tiep theo|kế tiếp|ke tiep|ngay sau bài này|sau bài này|sau bai nay)")
         private val QUEUE_REMOVE = re("(?:xóa|xoá|xoa|bỏ|bo|gỡ)\\s+$SONG?(.+?)\\s+(?:khỏi|khoi|ra khỏi|trong)\\s+$QUEUE")
@@ -99,6 +110,17 @@ data class YueNhacQuanCommand(
             }
 
             m(CHIEU_AM_SUFFIX)?.let { return YueNhacQuanCommand("chieu_am_search", it[1], videoMode = YueMusicRouting.wantsVideo(input)) }
+            m(RADIO_UNDO)?.let { return YueNhacQuanCommand("radio_undo_dislike") }
+            m(RADIO_DISLIKE)?.let { return YueNhacQuanCommand("radio_dislike") }
+            m(RADIO_FROM_THIS)?.let { return YueNhacQuanCommand("radio_track") }
+            m(RADIO_START)?.let { return YueNhacQuanCommand("radio_start", it[1]) }
+            m(QUEUE_SHUFFLE)?.let { return YueNhacQuanCommand("control", "shuffle_queue") }
+            m(QUEUE_DEDUPE)?.let { return YueNhacQuanCommand("queue_dedupe") }
+            m(RESTART)?.let { return YueNhacQuanCommand("control", "restart") }
+            m(AUDIO_INFO)?.let { return YueNhacQuanCommand("audio_info") }
+            m(DOWNLOAD_CURRENT)?.let { return YueNhacQuanCommand("download_song") }
+            m(MEDITATION_STOP)?.let { return YueNhacQuanCommand("meditation_stop") }
+            m(OPEN_SC)?.let { return YueNhacQuanCommand("navigate", "soundcloud") }
             m(PL_RENAME)?.let { return YueNhacQuanCommand("playlist_rename", playlist = it[1], newName = it[2]) }
             m(PL_ADD)?.let { return YueNhacQuanCommand("playlist_add", songOf(it[1]), playlist = it[2]) }
             m(PL_REMOVE)?.let { return YueNhacQuanCommand("playlist_remove", songOf(it[1]), playlist = it[2]) }

@@ -611,6 +611,10 @@ open class YueBrowserActivity : Activity() {
             return
         }
         handleIncomingIntent(intent)?.let { url ->
+            if (url.startsWith("yue://")) {
+                navigateActiveTab(url)
+                return@let
+            }
             if (UserscriptAssetStore.isUserscriptUrlCandidate(url)) {
                 promptInstallUserscriptInBrowser(url)
                 return@let
@@ -778,9 +782,14 @@ open class YueBrowserActivity : Activity() {
             ))
             canStartRefresh = {
                 val tab = tabManager.activeTab()
+                val wv = tab?.webView
                 activeCustomView == null && !isInPictureInPictureMode &&
                     YuePrefsClient.getBool(this@YueBrowserActivity, YuePrefsClient.KEY_PULL_TO_REFRESH, true) &&
-                    tab != null && !tab.isNtp && !tab.isVideoProtected() && (tab.webView?.scrollY ?: 0) == 0
+                    tab != null && !tab.isNtp && !tab.isVideoProtected() &&
+                    wv != null &&
+                    wv.scrollY <= 0 &&
+                    !wv.canScrollVertically(-1) &&
+                    ptrBlockedByWebView[wv] != true
             }
             onRefreshListener = {
                 reloadActiveTabWithFreshUa()
@@ -1442,7 +1451,12 @@ open class YueBrowserActivity : Activity() {
             }
         }
         if (incomingUrl != null) {
-            if (UserscriptAssetStore.isUserscriptUrlCandidate(incomingUrl)) {
+            if (incomingUrl.startsWith("yue://")) {
+                if (tabManager.tabs.isEmpty()) tabManager.createTab("yue://newtab", makeActive = true)
+                window.decorView.post {
+                    if (!isFinishing && !isDestroyed) navigateActiveTab(incomingUrl)
+                }
+            } else if (UserscriptAssetStore.isUserscriptUrlCandidate(incomingUrl)) {
                 if (tabManager.tabs.isEmpty()) tabManager.createTab("yue://newtab", makeActive = true)
                 window.decorView.post {
                     if (!isFinishing && !isDestroyed) promptInstallUserscriptInBrowser(incomingUrl)
@@ -1468,7 +1482,15 @@ open class YueBrowserActivity : Activity() {
 
     private fun handleIncomingIntent(intent: Intent): String? {
         return when (intent.action) {
-            Intent.ACTION_VIEW -> intent.dataString?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            Intent.ACTION_VIEW -> {
+                val raw = intent.dataString ?: return null
+                when {
+                    raw.startsWith("http://") || raw.startsWith("https://") -> raw
+                    raw.startsWith("yue://ai") || raw.startsWith("yue://lunar") ||
+                        raw.startsWith("yue://open") || raw.startsWith("yue://dl") -> raw
+                    else -> null
+                }
+            }
             Intent.ACTION_WEB_SEARCH -> {
                 val q = intent.getStringExtra("query") ?: return null
                 YueNative.nativeClassifyInput(q, YuePrefsClient.getSearchTemplate(this))
@@ -1551,6 +1573,33 @@ open class YueBrowserActivity : Activity() {
             "yue://dns" -> { onOpenSecureDns(); return }
             "yue://downloads" -> { onOpenDownloads(); return }
             "yue://settings" -> { openSettings(); return }
+            "yue://ai" -> {
+                val uri = Uri.parse(url)
+                val q = uri.getQueryParameter("q").orEmpty()
+                val voice = uri.getQueryParameter("voice") == "1"
+                startActivity(vn.tp.yue.ui.YueAiChatActivity.createBrowserIntent(this, initialQuery = q, autoVoice = voice, overlayMode = true))
+                return
+            }
+            "yue://lunar" -> {
+                startActivity(vn.tp.yue.ui.YueAiChatActivity.createBrowserIntent(this, initialQuery = "hôm nay âm lịch ngày mấy", overlayMode = true))
+                return
+            }
+            "yue://open" -> {
+                val target = Uri.parse(url).getQueryParameter("url").orEmpty().trim()
+                if (target.startsWith("https://") || target.startsWith("http://")) {
+                    openNewTab(target)
+                }
+                return
+            }
+            "yue://dl" -> {
+                val target = Uri.parse(url).getQueryParameter("url").orEmpty().trim()
+                if (target.startsWith("https://") || target.startsWith("http://")) {
+                    val tab = tabManager.activeTab() ?: tabManager.createTab("yue://newtab", makeActive = true)
+                    val rawName = DownloadCoordinator.resolveSmartFileName(target, "", "", "")
+                    promptOrStartDownload(tab, tab.webView, target, rawName, "", -1L, "")
+                }
+                return
+            }
         }
         if (UserscriptAssetStore.isUserscriptUrlCandidate(url)) {
             promptInstallUserscriptInBrowser(url)
@@ -1589,6 +1638,25 @@ open class YueBrowserActivity : Activity() {
         tabManager.hibernateExcessBackgroundTabs { onBeforeWebViewDestroy(it) }
     }
 
+    private val ptrBlockedByWebView: MutableMap<WebView, Boolean> =
+        java.util.Collections.synchronizedMap(java.util.WeakHashMap())
+
+    private fun attachPullToRefreshProbe(wv: WebView) {
+        if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            return
+        }
+        runCatching {
+            androidx.webkit.WebViewCompat.addWebMessageListener(
+                wv,
+                "__yuePtr",
+                setOf("*")
+            ) { view, message, _, isMainFrame, _ ->
+                if (!isMainFrame) return@addWebMessageListener
+                ptrBlockedByWebView[view] = message.data == "1"
+            }
+        }
+    }
+
     protected fun ensureWebView(tab: TabManager.BrowserTab): WebView {
         tab.webView?.let { return it }
         val wv = object : WebView(this) {
@@ -1612,6 +1680,7 @@ open class YueBrowserActivity : Activity() {
             }
         }
         configureWebView(wv, tab)
+        attachPullToRefreshProbe(wv)
         tab.webView = wv
         tabManager.ensureTimersResumed(wv)
         viewportContainer.addView(wv, FrameLayout.LayoutParams(
@@ -1803,6 +1872,7 @@ open class YueBrowserActivity : Activity() {
                 }
                 // A same-site stop on the way to an ad keeps the guard up.
                 if (!YuePlayerGuard.sameSite(tab.url, url)) tab.playerTapMs = 0L
+                ptrBlockedByWebView[view] = false
                 tab.playerSeen = false
                 tab.linkTapUrl = ""
                 if (url != "about:blank") {
@@ -3991,6 +4061,7 @@ open class YueBrowserActivity : Activity() {
             maybeAutoTranslatePage(tab, wv, url)
         }
         probeTabThemeColor(tab, wv, url)
+        wv.evaluateJavascript(PULL_TO_REFRESH_GUARD_JS, null)
     }
 
     private fun probeTabThemeColor(tab: TabManager.BrowserTab, wv: WebView, expectedUrl: String) {
@@ -5255,6 +5326,30 @@ open class YueBrowserActivity : Activity() {
         private const val REQ_HISTORY = 4507
         private const val REQ_AUTOFILL_AUTH = 4508
         private const val REQ_WEB_PERM = 4509
+
+        private const val PULL_TO_REFRESH_GUARD_JS =
+            "(function(){try{" +
+            "if(window.__yuePtrInstalled)return;window.__yuePtrInstalled=1;" +
+            "var send=function(b){try{if(window.__yuePtr&&window.__yuePtr.postMessage)window.__yuePtr.postMessage(b?'1':'0');}catch(_){}};" +
+            "var isScrollable=function(el){if(!el||el.nodeType!==1)return false;" +
+            "if(el.scrollHeight<=el.clientHeight+1)return false;" +
+            "var ov=(getComputedStyle(el).overflowY||'').toLowerCase();" +
+            "return ov==='auto'||ov==='scroll'||ov==='overlay';};" +
+            "var isBlocked=function(target){" +
+            "var se=document.scrollingElement||document.documentElement;" +
+            "if((window.scrollY||0)>1||(se&&se.scrollTop>1))return true;" +
+            "var h=(document.documentElement&&getComputedStyle(document.documentElement).overscrollBehaviorY)||'';" +
+            "var bd=(document.body&&getComputedStyle(document.body).overscrollBehaviorY)||'';" +
+            "if(h==='none'||bd==='none'||h==='contain'||bd==='contain')return true;" +
+            "var el=target;" +
+            "while(el&&el!==document&&el!==document.documentElement){" +
+            "if(el.nodeType===1){var st=getComputedStyle(el);" +
+            "if(st.overscrollBehaviorY==='none'||st.overscrollBehaviorY==='contain')return true;" +
+            "if(el.scrollTop>1&&isScrollable(el))return true;}" +
+            "el=el.parentElement;}return false;};" +
+            "document.addEventListener('touchstart',function(e){send(isBlocked(e.target));},{passive:true,capture:true});" +
+            "document.addEventListener('scroll',function(e){send(isBlocked(e.target===document?document.body:e.target));},{passive:true,capture:true});" +
+            "}catch(_){}})();"
 
         private const val THEME_COLOR_EXTRACT_JS =
             "(function(){try{" +

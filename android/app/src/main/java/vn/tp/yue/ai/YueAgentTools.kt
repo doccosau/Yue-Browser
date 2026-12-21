@@ -209,8 +209,8 @@ object YueAgentTools {
         ToolSpec(
             group = ToolGroup.NHAC_QUAN,
             name = "nhacquan_bridge",
-            description = "Controls the Tich Phong Nhac Quan music app. SOURCE RULE: songs come from Nhac Quan's own catalog (play_song) by default. Use chieu_am_search ONLY if the user says Chieu Am, YouTube, MV or video; if a song is missing the tool itself asks the user, so do not retry on Chieu Am. Actions: ask_triam (talk to Nhac Quan's AI: create a playlist by mood/theme, recommendations, Ancient Style knowledge; it remembers the conversation; save_playlist=true when creating), play_song, play_newest (play newest/latest releases), vault_play (source drive|telegram|local), browse (query: favorites|history|charts|shows|newest), control (query: play|pause|next|prev|shuffle|shuffle_on|shuffle_off|repeat_one|repeat_all|repeat_off), get_status (song, position, queue, volume, EQ, timer), favorite_add, favorite_remove, queue (view, or jump with index), queue_add, queue_next, queue_remove, queue_clear, playlist_list, playlist_show, playlist_play, playlist_create, playlist_add, playlist_remove, playlist_rename, playlist_delete (the app asks the user to confirm), volume (query: 0-100, up, down), speed (0.25-3), crossfade (seconds or off), seek_offset, seek_to (query: seconds), sleep_timer, lyrics (of the current song), set_eq (preset name, 'bass 70%', 5 or 10 gains like '3,2,0,-1,4', 432Hz, auto EQ, crossfeed, limiter, headphone model, reset, bypass), navigate (screen or artist name).",
-            paramsJson = """{"action":{"type":"string","description":"One action name from the list"},"query":{"type":"string","description":"Song, prompt, preset, value or screen. Empty or 'bài này' = the current song"},"playlist":{"type":"string","description":"Playlist name for playlist_* actions"},"new_name":{"type":"string","description":"For playlist_rename"},"source":{"type":"string","description":"For vault_play: drive, telegram or local"},"shuffle":{"type":"boolean"},"auto_play":{"type":"boolean","description":"Start playing the result (browse: default false)"},"video_mode":{"type":"boolean","description":"chieu_am_search: open the MV"},"save_playlist":{"type":"boolean","description":"ask_triam: save the created playlist"},"delta_seconds":{"type":"integer","description":"seek_offset: forward > 0, back < 0"},"minutes":{"type":"integer","description":"sleep_timer"},"end_of_track":{"type":"boolean","description":"sleep_timer: stop when this song ends"},"cancel":{"type":"boolean","description":"sleep_timer: turn it off"},"index":{"type":"integer","description":"1-based position for queue, queue_remove"}}""",
+            description = "Controls the Tich Phong Nhac Quan music app (v3 bridge). SOURCE RULE: songs come from Nhac Quan's catalog (play_song) by default. Use chieu_am_search ONLY if user says Chieu Am/YouTube/MV/video; use soundcloud_* ONLY if user says SoundCloud/SC. Actions: ask_triam, play_song, play_newest, play_artist, play_album, play_show, play_channel (tiet_khi|tuy_phong|phong_van), vault_play (source drive|telegram|local), browse (favorites|history|charts|shows|newest), control (play|pause|next|prev|restart|shuffle|shuffle_queue|shuffle_on|shuffle_off|repeat_one|repeat_all|repeat_off|video_on|video_off|video_toggle), get_status, audio_info, favorite_add, favorite_remove, queue (view/jump), queue_add, queue_next, queue_remove, queue_clear, queue_dedupe, queue_move (index, to_index), playlist_list|show|play|create|add|remove|rename|delete, radio_list|radio_start|radio_track|radio_scene|radio_tuning|radio_dislike|radio_undo_dislike|radio_unblock_song|radio_unblock_artist|radio_clear_blocked|radio_reset, soundcloud_search|soundcloud_feed|soundcloud_charts|soundcloud_mixed|soundcloud_station|soundcloud_playlist|soundcloud_like|soundcloud_repost|soundcloud_follow, download_song, download_playlist, meditation_status|combo|channel|toggle|stop, iptv_list|play|open, connect_status|devices|handoff|disconnect, app_setting (source=key: pet|pet_climb|landscape|landscape_fx|status_bar_lyric|target_lufs|sound_scene, query=value), profile_info, tarot, volume, speed, crossfade, seek_offset, seek_to, sleep_timer, lyrics, set_eq (incl. convolver, lufs -14/-16/-18, cảnh âm auto/music/cinema/speech), navigate (incl. soundcloud, radio, iptv, connect).",
+            paramsJson = """{"action":{"type":"string","description":"Action name from the list"},"query":{"type":"string","description":"Song, prompt, preset, value or screen. Empty or 'bài này' = current song"},"playlist":{"type":"string","description":"Playlist name for playlist_*"},"new_name":{"type":"string","description":"For playlist_rename"},"source":{"type":"string","description":"vault_play: drive|telegram|local; app_setting: setting key"},"kind":{"type":"string","description":"soundcloud_search: tracks|playlists|users"},"scene":{"type":"string","description":"radio_scene/radio_start: default|solar_term|morning|focus|rain|nostalgia|night|energy"},"familiarity":{"type":"string","description":"radio_tuning: familiar|balanced|discover"},"tempo":{"type":"string","description":"radio_tuning: calm|balanced|lively"},"atmosphere":{"type":"string","description":"radio_tuning: cophong|lyrical|instrumental"},"device_id":{"type":"string","description":"connect_handoff"},"track_id":{"type":"integer","description":"SoundCloud track id"},"user_id":{"type":"integer","description":"SoundCloud user id"},"playlist_id":{"type":"integer","description":"SoundCloud playlist id"},"volume":{"type":"number","description":"meditation_channel 0..1"},"shuffle":{"type":"boolean"},"auto_play":{"type":"boolean"},"video_mode":{"type":"boolean"},"save_playlist":{"type":"boolean"},"delta_seconds":{"type":"integer"},"minutes":{"type":"integer"},"end_of_track":{"type":"boolean"},"cancel":{"type":"boolean"},"index":{"type":"integer","description":"1-based index for queue/queue_remove/queue_move"},"to_index":{"type":"integer","description":"1-based target index for queue_move"}}""",
             required = listOf("action")
         ),
         ToolSpec(
@@ -245,7 +245,7 @@ object YueAgentTools {
 
     private val BROWSER_RE = Regex("(?i)(?<![\\p{L}])(lịch sử|lich su|dấu trang|dau trang|lưu trang|luu trang|bookmarks?|history|đã xem|da xem|hôm qua|hom qua|tab|các tab|cac tab|tab đang mở|tab dang mo|so sánh tab|so sanh tab|nhiều tab|nhieu tab|open tabs|ẩn danh|an danh|incognito|chặn quảng cáo|chan quang cao|shields|theo dõi|theo doi|watch|chương mới|chuong moi|giảm giá|giam gia|còn hàng|con hang|khiên|mở trang|mo trang|mở web|mo web|vào trang|vao trang|trang web|website|link)(?![\\p{L}])")
     private val DEVICE_RE = Regex("(?i)(?<![\\p{L}])(mở|mo|open|bật|bat|tắt|tat|hẹn giờ|hen gio|đồng hồ|dong ho|timer|alarm|báo thức|bao thuc|nhắc|lời nhắc|loi nhac|nhắc việc|remind|reminders?|đánh thức|gọi|goi|call|nhắn|sms|nhờ|trợ lý|tro ly|yoyo|bixby|siri|google assistant|chatgpt|wifi|wi-fi|bluetooth|pin|âm lượng|am luong|màn hình|man hinh|độ sáng|do sang|cài đặt|cai dat|camera|máy ảnh|may anh|chụp|chup|bản đồ|ban do|chỉ đường|chi duong|đường đi|đường đến|duong den|maps|lịch hẹn|lich hen|tạo lịch|tao lich|đặt lịch|dat lich|thêm lịch|lịch họp|email|mail|4g|5g|hotspot|gps|định vị|dinh vi|ứng dụng|ung dung|app|thông báo|thong bao|tiết kiệm pin|tiet kiem pin|chạy nền|chay nen|chụp màn hình|chup man hinh|dịch màn hình|dich man hinh)(?![\\p{L}])")
-    private val NHAC_QUAN_RE = Regex("(?i)(?<![\\p{L}])(nhạc|nhac|playlist|bài hát|bai hat|ca khúc|ca khuc|ca sĩ|nghe|phát|phat|eq|equalizer|bass|dolby|bit-perfect|tri âm|tri am|chiếu âm|chieu am|chiếu ảnh|chieu anh|tọa thiền|toa thien|tiết khí|tiet khi|vạn thanh lưu|van thanh luu|tàng thư|tang thu|cổ cầm|sáo trúc|lặp lại|repeat|bảng xếp hạng|bang xep hang|gieo quẻ|gieo que|youtube|mv|cổ phong|co phong|tua|thả tim|tha tim|yêu thích|yeu thich|hàng đợi|hang doi|queue|thư giãn|thu gian|đi ngủ|di ngu|ngủ ngon|ngu ngon|music|songs?|play)(?![\\p{L}])")
+    private val NHAC_QUAN_RE = Regex("(?i)(?<![\\p{L}])(nhạc|nhac|playlist|bài hát|bai hat|ca khúc|ca khuc|ca sĩ|nghe|phát|phat|eq|equalizer|bass|dolby|bit-perfect|tri âm|tri am|chiếu âm|chieu am|chiếu ảnh|chieu anh|tọa thiền|toa thien|tiết khí|tiet khi|vạn thanh lưu|van thanh luu|tàng thư|tang thu|cổ cầm|sáo trúc|lặp lại|repeat|bảng xếp hạng|bang xep hang|gieo quẻ|gieo que|youtube|mv|cổ phong|co phong|tua|thả tim|tha tim|yêu thích|yeu thich|hàng đợi|hang doi|queue|thư giãn|thu gian|đi ngủ|di ngu|ngủ ngon|ngu ngon|music|songs?|play|radio|đài|dai|soundcloud|sc|iptv|m3u|lufs|cảnh âm|canh am|convolver|tiểu miêu|tieu mieu|màn ngang|man ngang|offline|tải bài|tai bai|không thích|khong thich|repost|album|đĩa nhạc|dia nhac|tu vi|linh thạch|nq connect)(?![\\p{L}])")
 
     private const val WEB_CACHE_TTL_MS = 15 * 60 * 1000L
     private const val MAX_WEB_CACHE_ENTRIES = 24
@@ -533,9 +533,20 @@ object YueAgentTools {
                 minutes = args.optInt("minutes", 0),
                 cancel = args.optBoolean("cancel", false),
                 index = args.optInt("index", -1),
+                toIndex = args.optInt("to_index", -1),
                 playlist = args.optString("playlist"),
                 newName = args.optString("new_name"),
                 endOfTrack = args.optBoolean("end_of_track", false),
+                scene = args.optString("scene"),
+                familiarity = args.optString("familiarity"),
+                tempo = args.optString("tempo"),
+                atmosphere = args.optString("atmosphere"),
+                kind = args.optString("kind"),
+                deviceId = args.optString("device_id"),
+                trackId = args.optLong("track_id", 0L),
+                userId = args.optLong("user_id", 0L),
+                playlistId = args.optLong("playlist_id", 0L),
+                ambientVolume = args.optDouble("volume", -1.0).toFloat(),
                 userText = userText,
                 previousUser = previousUser
             )
@@ -1249,9 +1260,20 @@ object YueAgentTools {
         minutes: Int = 0,
         cancel: Boolean = false,
         index: Int = -1,
+        toIndex: Int = -1,
         playlist: String = "",
         newName: String = "",
         endOfTrack: Boolean = false,
+        scene: String = "",
+        familiarity: String = "",
+        tempo: String = "",
+        atmosphere: String = "",
+        kind: String = "",
+        deviceId: String = "",
+        trackId: Long = 0L,
+        userId: Long = 0L,
+        playlistId: Long = 0L,
+        ambientVolume: Float = -1f,
         userText: String = "",
         previousUser: String = ""
     ): ToolExecResult {
@@ -1269,6 +1291,50 @@ object YueAgentTools {
             "queue_next" -> YueEcosystemBridge.editQueue(ctx, "play_next", query)
             "queue_remove" -> YueEcosystemBridge.editQueue(ctx, "remove", query, index)
             "queue_clear" -> YueEcosystemBridge.editQueue(ctx, "clear")
+            "queue_dedupe" -> YueEcosystemBridge.editQueue(ctx, "dedupe")
+            "queue_move" -> YueEcosystemBridge.editQueue(ctx, "move", oneBasedIndex = index, oneBasedToIndex = toIndex)
+            "radio", "radio_list" -> YueEcosystemBridge.radio(ctx, "list")
+            "radio_start" -> YueEcosystemBridge.radio(ctx, "start", query = query, scene = scene)
+            "radio_track" -> YueEcosystemBridge.radio(ctx, "track", song = query)
+            "radio_scene" -> YueEcosystemBridge.radio(ctx, "scene", scene = scene.ifBlank { query })
+            "radio_tuning" -> YueEcosystemBridge.radio(ctx, "tuning", familiarity = familiarity, tempo = tempo, atmosphere = atmosphere)
+            "radio_dislike" -> YueEcosystemBridge.radio(ctx, "dislike")
+            "radio_undo_dislike" -> YueEcosystemBridge.radio(ctx, "undo_dislike")
+            "radio_unblock_song" -> YueEcosystemBridge.radio(ctx, "unblock_song", song = query)
+            "radio_unblock_artist" -> YueEcosystemBridge.radio(ctx, "unblock_artist", artist = query)
+            "radio_clear_blocked" -> YueEcosystemBridge.radio(ctx, "clear_blocked")
+            "radio_reset" -> YueEcosystemBridge.radio(ctx, "reset")
+            "soundcloud_search" -> YueEcosystemBridge.soundcloud(ctx, "search", query = query, kind = kind.ifBlank { "tracks" }, autoPlay = autoPlay)
+            "soundcloud_feed" -> YueEcosystemBridge.soundcloud(ctx, "feed", autoPlay = autoPlay)
+            "soundcloud_charts" -> YueEcosystemBridge.soundcloud(ctx, "charts", autoPlay = autoPlay)
+            "soundcloud_mixed" -> YueEcosystemBridge.soundcloud(ctx, "mixed", autoPlay = autoPlay)
+            "soundcloud_station" -> YueEcosystemBridge.soundcloud(ctx, "station", query = query, trackId = trackId, userId = userId)
+            "soundcloud_playlist" -> YueEcosystemBridge.soundcloud(ctx, "playlist_play", query = query.ifBlank { playlist }, playlistId = playlistId)
+            "soundcloud_like" -> YueEcosystemBridge.soundcloud(ctx, "like", trackId = trackId)
+            "soundcloud_repost" -> YueEcosystemBridge.soundcloud(ctx, "repost", trackId = trackId, value = true)
+            "soundcloud_follow" -> YueEcosystemBridge.soundcloud(ctx, "follow", userId = userId, value = true)
+            "play_artist" -> YueEcosystemBridge.playArtist(ctx, query, shuffle)
+            "play_album" -> YueEcosystemBridge.playAlbum(ctx, query, shuffle)
+            "play_show" -> YueEcosystemBridge.playShow(ctx, query, shuffle)
+            "play_channel" -> YueEcosystemBridge.playChannel(ctx, query.ifBlank { source })
+            "audio_info" -> YueEcosystemBridge.audioInfo(ctx)
+            "download_song" -> YueEcosystemBridge.downloadTrack(ctx, "song", query)
+            "download_playlist" -> YueEcosystemBridge.downloadTrack(ctx, "playlist", playlist.ifBlank { query })
+            "meditation_status" -> YueEcosystemBridge.meditation(ctx, "status")
+            "meditation_combo" -> YueEcosystemBridge.meditation(ctx, "combo", id = query)
+            "meditation_channel" -> YueEcosystemBridge.meditation(ctx, "channel", id = query, volume = ambientVolume)
+            "meditation_toggle" -> YueEcosystemBridge.meditation(ctx, "toggle", id = query)
+            "meditation_stop" -> YueEcosystemBridge.meditation(ctx, "stop")
+            "iptv_list" -> YueEcosystemBridge.iptv(ctx, "list", query)
+            "iptv_play" -> YueEcosystemBridge.iptv(ctx, "play", query)
+            "iptv_open" -> YueEcosystemBridge.iptv(ctx, "open")
+            "connect_status" -> YueEcosystemBridge.connect(ctx, "status")
+            "connect_devices" -> YueEcosystemBridge.connect(ctx, "devices")
+            "connect_handoff" -> YueEcosystemBridge.connect(ctx, "handoff", deviceId = deviceId)
+            "connect_disconnect" -> YueEcosystemBridge.connect(ctx, "disconnect")
+            "app_setting" -> YueEcosystemBridge.appSetting(ctx, key = source.ifBlank { kind }, value = query)
+            "profile_info" -> YueEcosystemBridge.companionInfo(ctx, "profile")
+            "tarot" -> YueEcosystemBridge.companionInfo(ctx, "tarot")
             "playlist_list" -> YueEcosystemBridge.playlist(ctx, "list", "")
             "playlist_show", "playlist_play", "playlist_delete" ->
                 YueEcosystemBridge.playlist(ctx, act.removePrefix("playlist_"), plName)

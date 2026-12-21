@@ -16,6 +16,7 @@ import SNIFF_DEFAULT from "../rules/sniff-rules.json";
 import AI_MANIFEST_DEFAULT from "../rules/ai-manifest.json";
 // Signed in advance by scripts/sign_ai_skills.py; served untouched so the app can check the signature.
 import AI_SKILLS from "../rules/ai-skills.json";
+import YOYO_COMMANDS from "../rules/yoyo-commands.json";
 
 const CATALOG_KV_KEY = "yue:extensions:catalog:v2";
 const THEMES_KV_KEY = "yue:themes:catalog:v4";
@@ -206,6 +207,10 @@ export default {
 
     if (url.pathname === "/ai-skills.json") {
       return corsJson(AI_SKILLS, 200, 3600);
+    }
+
+    if (url.pathname === "/yoyo-commands.json") {
+      return corsJson(YOYO_COMMANDS, 200, 3600);
     }
 
     if (url.pathname === "/ota") {

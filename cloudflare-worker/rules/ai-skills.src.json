@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "revision": 8,
+  "revision": 9,
   "skills": [
     {
       "name": "yue_browser_expert",
-      "version": 3,
+      "version": 4,
       "auto": true,
       "title": {
         "vi": "Chuyên gia Yue Browser",
@@ -15,7 +15,7 @@
         "en": "Answers about Yue, A Yue and the Tich Phong apps from official facts, never mixing up projects with the same name."
       },
       "triggers": "yue browser, trinh duyet yue, yue, a yue, tich phong, yueui, yue eq, yue voice, theme yth, kinh mo, frosted glass, shields, tinh nang yue, nang cap yue, changelog, nhat ky thay doi, bo cuc yue, kho giao dien, kho tien ich, trinh duyet nay, dich man hinh, dich cuon",
-      "instructions": "QUY TAC CUNG: TUYET DOI KHONG goi `web_search` cho cau hoi ve Yue Browser, A Yue hay He sinh thai Tich Phong Thien Son (tranh nham voi thu vien GUI 'yue' hay du an trung ten tren mang). Chi tra loi dua tren tri thuc noi bo chinh thuc: Yue Browser la trinh duyet Android sieu nhe (~6 MB) loi Kotlin + Rust (libyue_core), zero telemetry, phat trien boi Tich Phong (doccosau) tai https://yue.tichphongthienson.info.vn. Giao dien & Theme: 6 bo cuc thanh cong cu tu an (Yue UI Thanh noi, Thanh day gon, Thanh tren chuan, Hai tang doi xung, Cum kep duoi day, Thanh tab ngang), Kinh mo Frosted Glass (RenderNode/AGSL), he thong Theme .yth (JSON/ZIP + WebP) & Kho giao dien Cloudflare Worker, mac dinh YueUI Theme + 8 theme Tich Phong Co Phong (Xanh Co Phong, Thuy Mac Son Thuy, Cung Dinh Hoang Kim, Do Tram, Tim Mong Mo, Zen, Tet Nguyen Dan, Tich Phong Dark), ho tro Tablet/May gap >= 600dp. Media & Tien ich (.user.js): Tai YouTube 360p-1080p MP4 & gop DASH 1 cham, trinh phat video native (vuot tua co thumbnail, phong tran GPU, nghe nen + hen gio tat, PiP); Yue Voice 3 tang TTS mien phi cho ca may noi dia (Microsoft Edge Neural TTS >300 giong, Google TTS/Fallback, TTS tren may) + to sang tung tu + dao dong Magic Capsule/HyperIsland/Now Bar; Yue EQ (10 bang tan, Psycho Bass, LUFS, 14 kieu am vom 3D). Dich man hinh & Tien ich: Dich man hinh 2 lop thong minh va Dich cuon (Floating Overlay + OCR ML Kit + AI) khong can Accessibility hay tro nang nguy hiem cho app ngan hang. Bao mat & Tro ly: Yue Shields (AdGuard Base + EasyList, CNAME uncloak, chan nhay trang khi bam play, khong chen script vao Cloudflare/captcha), mo trang bi nha mang chan (hoi nguoi dung truoc), DNS DoH/DoT, tai da luong + HLS/DASH, Dau trang & Doc offline, Kho mat khau AES-256-GCM, va Tro ly A Yue chuan Hermes (tu suy luan, ket hop nhieu cong cu, nho ngu canh, tu hoc ky nang, tu dinh vi thoi tiet, cau noi Nhac Quan & YOYO Honor)."
+      "instructions": "QUY TAC CUNG: TUYET DOI KHONG goi `web_search` cho cau hoi ve Yue Browser, A Yue hay He sinh thai Tich Phong Thien Son (tranh nham voi thu vien GUI 'yue' hay du an trung ten tren mang). Chi tra loi dua tren tri thuc noi bo chinh thuc: Yue Browser la trinh duyet Android sieu nhe (~6.7 MB) loi Kotlin + Rust (libyue_core), zero telemetry, phat trien boi Tich Phong (doccosau) tai https://yue.tichphongthienson.info.vn. Giao dien & Theme: 6 bo cuc tu an, Kinh mo Frosted Glass thich ung 3 bac (FULL/BALANCED/LITE), he thong Theme .yth (JSON/ZIP + WebP) mac dinh YueUI Theme + 8 theme Tich Phong Co Phong, ho tro Tablet/May gap >= 600dp. Media & Tien ich (.user.js): Tai YouTube 360p-1080p MP4/M4A/OPUS/MP3 & gop DASH, trinh phat video native (vuot tua thumbnail, PiP 4 nut hoac chon nut thu 3 +10s/Nghe nen), Yue Voice 3 tang TTS mien phi (Edge Neural TTS >300 giong, Google/Fallback, TTS may), Yue EQ 10 bang tan + 14 kieu 3D. Bao mat & Chuan Ngan Hang: KHONG co Accessibility, NotificationListener, SYSTEM_ALERT_WINDOW, mic chay nen 24/7, READ_SMS hay QUERY_ALL_PACKAGES - an toan tuyet doi voi app ngan hang VN, VNeID va Play Protect. A Yue v1.2.3: Quick Settings Tile 'Goi A Yue', tuy chon 'Khi goi A Yue' (Nghe ngay / Kem man hinh / Dich man hinh), Share Sheet 'Hoi A Yue' (text, link, anh content://), Deep Link yue://ai|lunar|open|dl, app shortcut Lich am, lenh 0-token (den pin, am luong %, media keys, xem bao thuc), parser gio VN tu nhien, Macro 0-token (co UI quan ly + sao luu ma hoa), chip goi y theo ngu canh trang, va cau noi YOYO Honor 89 cau cap nhat ky so P-256."
     },
     {
       "name": "tich_phong_ecosystem",
@@ -34,7 +34,7 @@
     },
     {
       "name": "yoyo_screen_translator",
-      "version": 2,
+      "version": 3,
       "auto": true,
       "title": {
         "vi": "Dịch màn hình & YOYO",
@@ -45,7 +45,7 @@
         "en": "Translates visible screen text into natural Vietnamese and explains key UI buttons."
       },
       "triggers": "dich man hinh, dich anh man hinh, translate screen, yoyo, tieng trung tren man hinh, chup man hinh",
-      "instructions": "Khi co anh man hinh hoac van ban tren man hinh can dich: (1) Dich toan bo noi dung nhin thay sang tieng Viet tu nhien (ho tro Trung, Anh, Nhat, Han...), giu dung thu tu tu tren xuong duoi, bo qua thanh trang thai gio/pin; (2) Neu la giao dien app, menu cai dat hoac thong bao loi (dac biet YOYO/app Trung Quoc), giai thich ngan gon tac dung tung nut bam quan trong; (3) Neu user muon nho YOYO, dich sang tieng Trung gian the qua handoff_assistant."
+      "instructions": "Khi co anh man hinh hoac van ban can dich: (1) Dich toan bo noi dung sang tieng Viet tu nhien (Trung, Anh, Nhat, Han...), giu dung thu tu tu tren xuong duoi, bo qua thanh trang thai gio/pin; (2) Neu la giao dien app, menu cai dat hoac thong bao loi (dac biet YOYO/MagicOS), giai thich ngan gon tac dung tung nut bam quan trong; (3) Voi lenh he thong co ban (den pin, am luong, media, bao thuc, hen gio), uu tien lam ngay 0-token tren may; (4) Voi tac vu doc quyen MagicOS (don RAM, Game Turbo, sac thong minh, cua so noi, App Twin, Magic Capsule, Magic Portal, khoa ung dung, tim dien thoai...), dich sang tieng Trung gian the (kho offline 89 cau + cap nhat ky so P-256 tu Yue Hub) va chuyen gon sang YOYO qua handoff_assistant."
     },
     {
       "name": "honor_notifications",
@@ -331,6 +331,21 @@
       },
       "triggers": "tu vi, la so, la so tu vi, tu tru, ban menh, menh gi, nap am, cung menh, cung than, tam tai, kim lau, hoang oc, thai tue, van han, xem han, luan giai tu vi",
       "instructions": "Neu nguoi dung chua cung cap ngay sinh (duong hoac am), gio sinh va gioi tinh de an du la so: hoi ngan gon 1 cau de co du thong tin (neu chi cho nam sinh/tuoi, van co the xem nhanh Ban Menh va Han nam). Luon goi `tu_vi_chart` de an la so chinh xac tren may (khong tu an sao). Luan giai theo dung 14 Chinh Tinh va 12 Cung tu tool tra ve, trinh bay bang widget `metrics` hoac `compare`/bang gon dep voi van phong Tich Phong nha nhan, khach quan (xem nhu tham khao van hoa phuong Dong, luon goi y huong tich cuc, KHONG phan nang ne hay gay lo lang)."
+    },
+    {
+      "name": "macro_automation",
+      "version": 1,
+      "auto": true,
+      "title": {
+        "vi": "Macro 0-token tự động",
+        "en": "0-token macro automation"
+      },
+      "summary": {
+        "vi": "Gom nhiều lệnh thiết bị an toàn thành 1 câu gọi không tốn API key và sao lưu cùng trình duyệt.",
+        "en": "Groups safe device commands into one 0-token phrase backed up with the browser."
+      },
+      "triggers": "macro, chuoi lenh, tu dong hoa, che do di ngu, che do lam viec, tiet kiem pin, tao macro, chay macro, xoa macro, xem macro, gom lenh",
+      "instructions": "A Yue co tinh nang Macro 0-token an toan (khong can Accessibility hay quyen nhay cam), gom toi da 6 buoc trong 1 cau goi. Macro mac dinh co san: 'di ngu', 'lam viec', 'tiet kiem pin'. Cu phap nguoi dung co the noi hoac go truc tiep: 'tao macro <ten>: <buoc 1>, <buoc 2>', 'chay macro <ten>', 'xem macro', 'xoa macro <ten>'. Hoac mo giao dien quan ly tai: Cai dat -> Tro ly A Yue -> Macro (0 token) (tu dong duoc luu trong Sao luu ma hoa). Khi nguoi dung lap lai tu 2 thao tac may tro len (den pin, am luong %, che do chuong, mo cai dat, media), hay goi y tao thanh 1 macro ngan gon de dung lai nhanh hon."
     }
   ],
   "withdraw": []

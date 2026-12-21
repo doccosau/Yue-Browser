@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import java.util.Locale
 import android.content.pm.PackageManager
 import android.Manifest
 import android.os.Build
@@ -221,6 +222,13 @@ class YueAiChatActivity : Activity() {
                 inputEt.setSelection(partial.length)
             },
             onResultText = { spoken ->
+                if (YueLocalActionRouter.isVoiceStopCommand(spoken)) {
+                    lastTurnSpoke = false
+                    voiceEngine.stopSpeaking()
+                    speechInput.stop()
+                    YueToast.show(this, getString(R.string.ai_voice_loop_ended))
+                    return@YueAiSpeechInput
+                }
                 lastInputWasVoice = true
                 inputEt.setText(spoken)
                 sendCurrentMessage()
@@ -259,6 +267,7 @@ class YueAiChatActivity : Activity() {
             YueAiEcosystemKnowledge.refreshManifestIfStale(this@YueAiChatActivity)
             YueAiModelCatalog.refreshIfStale(this@YueAiChatActivity)
             runCatching { YueSkillHub.refreshIfStale(this@YueAiChatActivity) }
+            runCatching { YueDeviceAssistants.refreshIfStale(this@YueAiChatActivity) }
         }
     }
 
@@ -1075,6 +1084,10 @@ class YueAiChatActivity : Activity() {
 
     private fun handleIncomingIntent(inIntent: Intent?) {
         if (inIntent == null) return
+        if (inIntent.action == Intent.ACTION_SEND) {
+            handleSharedIntent(inIntent)
+            return
+        }
         val pageUrl = inIntent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
         val pageTitle = inIntent.getStringExtra(EXTRA_PAGE_TITLE).orEmpty()
         val pageExcerpt = inIntent.getStringExtra(EXTRA_PAGE_EXCERPT).orEmpty()
@@ -1122,6 +1135,66 @@ class YueAiChatActivity : Activity() {
                 }
             }, OPEN_MS)
         }
+    }
+
+    private fun handleSharedIntent(inIntent: Intent) {
+        val mime = inIntent.type.orEmpty().lowercase(Locale.ROOT)
+        pendingImageBase64 = null
+        pendingImageChip.visibility = View.GONE
+        capturedScreenPath = ""
+        screenCaptureConsumed = false
+        availablePageContext = null
+        attachPageEnabled = false
+        YueAgentTools.activePageUrl = ""
+        YueAgentTools.activePageTitle = ""
+
+        if (mime.startsWith("image/")) {
+            @Suppress("DEPRECATION")
+            val streamUri = if (Build.VERSION.SDK_INT >= 33) {
+                inIntent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                inIntent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (streamUri != null && streamUri.scheme == "content") {
+                uiScope.launch(Dispatchers.IO) {
+                    val path = YueScreenCaptureHelper.saveSharedImageUriToCache(this@YueAiChatActivity, streamUri)
+                    val encoded = if (path.isNotBlank()) YueScreenCaptureHelper.encodeFileToBase64(path) else null
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed || isDismissing) return@runOnUiThread
+                        if (encoded.isNullOrEmpty()) {
+                            YueToast.show(this@YueAiChatActivity, getString(R.string.ai_share_image_failed))
+                        } else {
+                            capturedScreenPath = path
+                            pendingImageBase64 = encoded
+                            pendingImageChip.visibility = View.VISIBLE
+                            updateModeChips()
+                            if (messages.isEmpty()) renderEmptyStateCard()
+                        }
+                    }
+                }
+            } else {
+                YueToast.show(this, getString(R.string.ai_share_image_failed))
+            }
+            updateModeChips()
+            return
+        }
+
+        val sharedText = inIntent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
+        if (sharedText.isNotEmpty()) {
+            val urlMatch = Regex("https?://\\S+").find(sharedText)?.value.orEmpty()
+            val title = inIntent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+                .ifBlank { getString(if (urlMatch.isNotEmpty()) R.string.ai_share_shared_link else R.string.ai_share_shared_text) }
+            availablePageContext = AiPageContext(
+                url = urlMatch,
+                title = title,
+                excerpt = sharedText.take(6000)
+            )
+            attachPageEnabled = true
+            YueAgentTools.activePageUrl = urlMatch
+            YueAgentTools.activePageTitle = title
+        }
+        updateModeChips()
+        if (messages.isEmpty()) renderEmptyStateCard()
     }
 
     private fun requestLocationPermissionOrOpenSettings() {
@@ -1997,6 +2070,10 @@ class YueAiChatActivity : Activity() {
             emptyStateBox.addView(setupCard)
         }
 
+        val pageCtx = availablePageContext
+        val isBareSharedUrl = pageCtx != null && pageCtx.url.isNotEmpty() &&
+            pageCtx.excerpt.trim() == pageCtx.url.trim()
+        val openInYueLabel = getString(R.string.ai_share_chip_open_yue)
         val starters = when {
             !pendingImageBase64.isNullOrEmpty() -> listOf(
                 getString(R.string.ai_starter_screen_yoyo),
@@ -2004,12 +2081,50 @@ class YueAiChatActivity : Activity() {
                 getString(R.string.ai_starter_screen_2),
                 getString(R.string.ai_starter_4)
             )
-            availablePageContext != null -> listOf(
-                getString(R.string.ai_starter_page_1),
-                getString(R.string.ai_starter_page_read),
-                getString(R.string.ai_starter_page_bookmark),
-                getString(R.string.ai_starter_page_2)
+            pageCtx != null && pageCtx.url.isEmpty() && pageCtx.excerpt.isNotBlank() -> listOf(
+                getString(R.string.ai_share_chip_summarize),
+                getString(R.string.ai_share_chip_translate_vi),
+                getString(R.string.ai_share_chip_explain),
+                getString(R.string.ai_share_chip_remind)
             )
+            isBareSharedUrl -> listOf(
+                openInYueLabel,
+                getString(R.string.ai_share_chip_summarize),
+                getString(R.string.ai_share_chip_translate_vi),
+                getString(R.string.ai_share_chip_explain)
+            )
+            pageCtx != null -> when (detectPageContextKind(pageCtx.url, pageCtx.title, pageCtx.excerpt)) {
+                PageContextKind.FOREIGN -> listOf(
+                    getString(R.string.ai_ctx_chip_translate_sum),
+                    getString(R.string.ai_starter_page_read),
+                    getString(R.string.ai_starter_page_bookmark),
+                    getString(R.string.ai_starter_page_2)
+                )
+                PageContextKind.SHOPPING -> listOf(
+                    getString(R.string.ai_ctx_chip_shopping_pros),
+                    getString(R.string.ai_compare_tabs_chip),
+                    getString(R.string.ai_starter_page_1),
+                    getString(R.string.ai_starter_page_bookmark)
+                )
+                PageContextKind.VIDEO -> listOf(
+                    getString(R.string.ai_ctx_chip_video_sum),
+                    getString(R.string.ai_ctx_chip_video_dl),
+                    getString(R.string.ai_starter_page_bookmark),
+                    getString(R.string.ai_starter_page_2)
+                )
+                PageContextKind.ARTICLE -> listOf(
+                    getString(R.string.ai_ctx_chip_article_sum),
+                    getString(R.string.ai_starter_page_read),
+                    getString(R.string.ai_starter_page_bookmark),
+                    getString(R.string.ai_starter_page_2)
+                )
+                PageContextKind.GENERAL -> listOf(
+                    getString(R.string.ai_starter_page_1),
+                    getString(R.string.ai_starter_page_read),
+                    getString(R.string.ai_starter_page_bookmark),
+                    getString(R.string.ai_starter_page_2)
+                )
+            }
             else -> listOf(
                 getString(R.string.ai_starter_ritual),
                 getString(R.string.ai_changelog_starter),
@@ -2028,6 +2143,13 @@ class YueAiChatActivity : Activity() {
                     bottomMargin = dp(8f)
                 }
                 setOnClickListener {
+                    if (s == openInYueLabel && pageCtx != null && pageCtx.url.startsWith("http")) {
+                        startActivity(Intent(this@YueAiChatActivity, YueBrowserActivity::class.java).apply {
+                            action = Intent.ACTION_VIEW
+                            data = Uri.parse(pageCtx.url)
+                        })
+                        return@setOnClickListener
+                    }
                     inputEt.setText(s)
                     sendCurrentMessage()
                 }
@@ -2376,6 +2498,49 @@ class YueAiChatActivity : Activity() {
         const val EXTRA_PAGE_EXCERPT = "yue_ai_page_excerpt"
         const val EXTRA_SCREENSHOT_PATH = "yue_ai_screenshot_path"
         const val EXTRA_AUTO_ATTACH_SCREEN = "yue_ai_auto_attach_screen"
+
+        internal enum class PageContextKind { FOREIGN, SHOPPING, VIDEO, ARTICLE, GENERAL }
+
+        internal fun detectPageContextKind(url: String, title: String, excerpt: String): PageContextKind {
+            val lowerUrl = url.lowercase(Locale.ROOT)
+            if (lowerUrl.contains("shopee.") || lowerUrl.contains("lazada.") || lowerUrl.contains("tiki.vn") ||
+                lowerUrl.contains("taobao.com") || lowerUrl.contains("tmall.com") || lowerUrl.contains("1688.com") ||
+                lowerUrl.contains("jd.com") || lowerUrl.contains("amazon.") || lowerUrl.contains("aliexpress.")
+            ) {
+                return PageContextKind.SHOPPING
+            }
+            if (lowerUrl.contains("youtube.com") || lowerUrl.contains("youtu.be") || lowerUrl.contains("bilibili.com") ||
+                lowerUrl.contains("tiktok.com") || lowerUrl.contains("douyin.com") || lowerUrl.contains("xiaohongshu.com")
+            ) {
+                return PageContextKind.VIDEO
+            }
+            val sample = "$title $excerpt".take(1200)
+            if (sample.isNotEmpty()) {
+                var cjkOrKanaHangul = 0
+                var letters = 0
+                var viDiacritics = 0
+                for (ch in sample) {
+                    val code = ch.code
+                    if (code in 0x3040..0x30FF || code in 0x3400..0x9FFF || code in 0xAC00..0xD7AF) {
+                        cjkOrKanaHangul++
+                        letters++
+                    } else if (ch.isLetter()) {
+                        letters++
+                        if (code > 0x00C0) viDiacritics++
+                    }
+                }
+                if (cjkOrKanaHangul >= 8 && cjkOrKanaHangul.toFloat() / letters.coerceAtLeast(1) >= 0.15f) {
+                    return PageContextKind.FOREIGN
+                }
+                if (excerpt.length >= 250 && letters >= 120 && viDiacritics == 0) {
+                    return PageContextKind.FOREIGN
+                }
+            }
+            if (excerpt.length >= 1800) {
+                return PageContextKind.ARTICLE
+            }
+            return PageContextKind.GENERAL
+        }
 
         fun createBrowserIntent(
             ctx: Context,

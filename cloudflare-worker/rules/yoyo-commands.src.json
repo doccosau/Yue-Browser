@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "items": [
+    {
+      "keys": ["che do may tinh", "magic desktop", "pc mode"],
+      "zh": "打开电脑模式",
+      "hintVi": "Bật chế độ máy tính (Magic Desktop)"
+    },
+    {
+      "keys": ["ghi chu nhanh", "tao ghi chu"],
+      "zh": "打开荣耀笔记",
+      "hintVi": "Mở Ghi chú Honor (Magic Notes)"
+    },
+    {
+      "keys": ["dich van ban tren anh", "quet van ban"],
+      "zh": "提取屏幕文字",
+      "hintVi": "Trích xuất / quét văn bản trên màn hình"
+    },
+    {
+      "keys": ["che do bao ve thinh giac", "gioi han am luong tai nghe"],
+      "zh": "打开听力保护设置",
+      "hintVi": "Mở cài đặt bảo vệ thính giác"
+    }
+  ]
+}

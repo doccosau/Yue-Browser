@@ -126,4 +126,20 @@ class YueNhacQuanTest {
         assertTrue(YueAiClient.isMultiMusicRequest("phát bài Xích Linh rồi hẹn giờ tắt nhạc 30 phút"))
         assertFalse(YueAiClient.isMultiMusicRequest("phát bài Em Và Trịnh"))
     }
+
+    @Test fun v3InstantCommandsParseCleanly() {
+        assertEquals("radio_track", cmd("mở đài từ bài này")?.action)
+        assertEquals("radio_dislike", cmd("không thích bài này")?.action)
+        assertEquals("radio_undo_dislike", cmd("hoàn tác không thích")?.action)
+        assertEquals(YueNhacQuanCommand("radio_start", "đêm khuya"), cmd("mở đài đêm khuya"))
+        assertEquals(YueNhacQuanCommand("control", "shuffle_queue"), cmd("xáo trộn hàng chờ"))
+        assertEquals("queue_dedupe", cmd("lọc trùng trong hàng chờ")?.action)
+        assertEquals(YueNhacQuanCommand("control", "restart"), cmd("phát lại bài này"))
+        assertEquals("audio_info", cmd("xem chất lượng âm thanh đang phát")?.action)
+        assertEquals("download_song", cmd("tải bài này")?.action)
+        assertEquals("meditation_stop", cmd("tắt âm thanh thiên nhiên")?.action)
+        assertEquals(YueNhacQuanCommand("navigate", "soundcloud"), cmd("mở soundcloud"))
+        YueMusicRouting.ask(YueMusicRouting.Pending.ClearRadioBlocked, 1_000L)
+        assertEquals(YueMusicRouting.Pending.ClearRadioBlocked, YueMusicRouting.takePending(2_000L))
+    }
 }

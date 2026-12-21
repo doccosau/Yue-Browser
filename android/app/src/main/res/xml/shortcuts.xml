@@ -11,4 +11,17 @@
             android:targetPackage="vn.tp.yue"
             android:targetClass="vn.tp.yue.ui.YueAiChatActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="ayue_lunar"
+        android:enabled="true"
+        android:icon="@drawable/ic_ayue_shortcut"
+        android:shortcutShortLabel="@string/ai_shortcut_lunar_short"
+        android:shortcutLongLabel="@string/ai_shortcut_lunar_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="vn.tp.yue"
+            android:targetClass="vn.tp.yue.ui.YueAiChatActivity">
+            <extra android:name="yue_ai_initial_query" android:value="hôm nay âm lịch ngày mấy" />
+        </intent>
+    </shortcut>
 </shortcuts>

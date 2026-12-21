@@ -1,6 +1,6 @@
 # Yue Browser (`vn.tp.yue`) — by Tịch Phong
 
-> Trình duyệt Android siêu nhẹ (**~6.4 MB** `arm64-v8a`), có trợ lý **A Yue AI** dùng key miễn phí của chính bạn, tải xuống đa luồng trong nền, phát video chạy nền & PiP mượt mà, tùy biến tinh gọn đa phong cách, kết hợp mỹ cảm cổ phong **Nguyệt (Trăng) × Hệ sinh thái Tịch Phong**.
+> Trình duyệt Android siêu nhẹ (**~6.72 MB** `arm64-v8a`), có trợ lý **A Yue AI** dùng key miễn phí của chính bạn, tải xuống đa luồng trong nền, phát video chạy nền & PiP mượt mà, tùy biến tinh gọn đa phong cách, kết hợp mỹ cảm cổ phong **Nguyệt (Trăng) × Hệ sinh thái Tịch Phong**.
 
 [![GitHub Releases](https://img.shields.io/github/v/release/doccosau/Yue-Browser?display_name=tag&style=flat-square)](https://github.com/doccosau/Yue-Browser/releases)
 [![Android MinSDK](https://img.shields.io/badge/Android-7.0%2B%20(API%2024--35)-0F766E?style=flat-square)](https://github.com/doccosau/Yue-Browser)
@@ -11,13 +11,14 @@
 
 ## Tính năng nổi bật
 
-- **Siêu nhẹ & không phình to:** Dung lượng `arm64-v8a` chỉ **~6.4 MB** (giới hạn `<= 6.50 MB`), toàn bộ biểu tượng và minh họa vẽ bằng **SVG thuần** (0 emoji, 0 Compose/Material/Firebase/Play Services), hỗ trợ căn lề trang **16 KB ELF** chuẩn Android 15+.
+- **Siêu nhẹ & không phình to:** Dung lượng `arm64-v8a` chỉ **~6.72 MB** (giới hạn `<= 7.00 MB`), toàn bộ biểu tượng và minh họa vẽ bằng **SVG thuần** (0 emoji, 0 Compose/Material/Firebase/Play Services), hỗ trợ căn lề trang **16 KB ELF** chuẩn Android 15+.
 - **Trợ lý A Yue AI (dùng key của bạn, ưu tiên gói miễn phí):**
   - Tự chọn model và đổi nguồn khi hết lượt giữa `Gemini`, `Groq`, `Mistral`, `OpenRouter :free`, `NVIDIA`; nhớ hạn mức từng model và báo giờ có lại lượt. `DeepSeek` có tính phí nên chỉ dùng khi bạn chọn. App không kèm sẵn key nào; key của bạn lưu trên máy.
   - Tóm tắt, dịch và hỏi đáp về trang đang mở kể cả trang dài, tìm web, **nghiên cứu nhiều nguồn** có dẫn nguồn, thời tiết, trí nhớ dài hạn và 12 kỹ năng tích hợp sẵn.
-  - **Nhắc việc** bằng lời nói tự nhiên, **theo dõi trang** (chương mới, còn hàng, đổi giá) chạy nền không tốn lượt AI, **lịch âm** chính xác tính ngay trên máy, và **kho kỹ năng** ký số tự cập nhật từ Yue Hub (máy Honor, mua sắm, lịch âm, hệ sinh thái Tịch Phong...).
-  - Gọi từ thanh công cụ, trang chủ, nút nổi, phím tắt màn hình chính hoặc đặt làm trợ lý của máy; hỏi bằng giọng nói và nghe trả lời.
-  - Điều khiển **Tịch Phong Nhạc Quán** (phát nhạc, hàng chờ, playlist, EQ, hẹn giờ tắt). Một số lệnh cần bản Nhạc Quán mới.
+  - **Nhắc việc** bằng lời nói tự nhiên (parser giờ VN tự nhiên: *6 rưỡi sáng mai*, *7 giờ kém 15*, *nửa tiếng nữa*...), **theo dõi trang** (chương mới, còn hàng, đổi giá) chạy nền không tốn lượt AI, **lịch âm** chính xác tính ngay trên máy, **Macro 0-token** (có giao diện quản lý & sao lưu mã hóa), và **23 kỹ năng ký số** P-256 tự cập nhật từ Yue Hub (máy Honor, mua sắm, lịch âm, macro, hệ sinh thái Tịch Phong...).
+  - **An toàn 100% với app ngân hàng VN / VNeID & Play Protect:** không dùng `AccessibilityService`, `NotificationListenerService`, `SYSTEM_ALERT_WINDOW`, mic chạy nền 24/7 hay `QUERY_ALL_PACKAGES`.
+  - Gọi nhanh từ thanh công cụ, trang chủ, nút nổi, **Quick Settings Tile "Gọi A Yue"**, **Share Sheet "Hỏi A Yue"** (văn bản/liên kết/ảnh), **App Shortcuts** (`A Yue`, `Lịch âm`), **Deep Link `yue://ai|lunar|open|dl`** hoặc đặt làm trợ lý mặc định; hỗ trợ chế độ **Khi gọi A Yue** (nghe ngay / kèm màn hình / dịch màn hình), chip gợi ý theo ngữ cảnh trang, lệnh 0-token (**đèn pin, âm lượng %, media keys hệ thống, xem báo thức**) và câu dừng giọng nói lịch sự.
+  - Cầu nối **Honor YOYO** offline **89 câu Việt → Trung** (ưu tiên khớp từ khóa dài nhất) kèm cập nhật nóng ký số P-256 `/yoyo-commands.json`; điều khiển **Tịch Phong Nhạc Quán** (phát nhạc, đài cá nhân, hàng chờ, xáo trộn/lọc trùng, playlist, EQ, chất lượng âm thanh, SoundCloud mini app, hẹn giờ tắt). Một số lệnh cần bản Nhạc Quán mới.
 - **Giao diện Yue UI, Đồng bộ màu trang web & Trình chuyển Tab đa chế độ:**
   - 6 bố cục (*Yue UI Thanh nổi*, *Thanh đáy gọn*, *Thanh trên chuẩn*, *Hai tầng đối xứng*, *Cụm kép dưới đáy*, *Thanh tab ngang*), 3 chế độ menu công cụ cân đối 20 nút, 6 bảng màu (*Theo hệ thống, Sáng, Tối, AMOLED, Nguyệt Bạch, Mặc Lam*) và 5 màu nhấn cổ phong (*Thiên Thanh, Thanh Lam, Chu Sa, Phỉ Thúy, Tử Đằng*).
   - **Đồng bộ màu giao diện theo từng tab trang web** (tự thích ứng thanh trạng thái, điều hướng và thanh công cụ theo `theme-color` / nền đầu trang).

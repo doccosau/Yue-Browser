@@ -66,6 +66,12 @@ object YueEcosystemBridge {
     @Volatile
     private var bridgeReadyCache: Boolean? = null
 
+    @Volatile
+    private var cachedBridgeVersion: Int = 0
+
+    @Volatile
+    private var cachedCapabilities: Set<String> = emptySet()
+
     fun isNhacQuanBridgeReady(ctx: Context): Boolean {
         bridgeReadyCache?.let { return it }
         val resolved = runCatching {
@@ -81,10 +87,28 @@ object YueEcosystemBridge {
         return resolved
     }
 
-    /** Pre-warms Nhạc Quán ContentProvider + MediaController in the background without blocking UI. */
+    /** Pre-warms Nhạc Quán ContentProvider + caches bridgeVersion & capabilities without blocking UI. */
     fun warmup(ctx: Context) {
         if (!isNhacQuanBridgeReady(ctx)) return
-        runCatching { ctx.contentResolver.call(BRIDGE_URI, "ping", null, null) }
+        runCatching {
+            val res = ctx.contentResolver.call(BRIDGE_URI, "ping", null, null) ?: return@runCatching
+            val raw = res.getString("json").orEmpty()
+            if (raw.isNotBlank()) {
+                val obj = JSONObject(raw)
+                cachedBridgeVersion = obj.optInt("bridgeVersion", 1)
+                val caps = obj.optJSONArray("capabilities")
+                if (caps != null) {
+                    cachedCapabilities = buildSet {
+                        for (i in 0 until caps.length()) add(caps.optString(i))
+                    }
+                }
+            }
+        }
+    }
+
+    fun supportsV3(ctx: Context): Boolean {
+        if (cachedBridgeVersion == 0) warmup(ctx)
+        return cachedBridgeVersion >= 3
     }
 
     fun getStatus(ctx: Context): BridgeOutcome {
@@ -133,6 +157,11 @@ object YueEcosystemBridge {
             "repeat_all" -> "Đã bật lặp lại toàn bộ danh sách trong Nhạc Quán."
             "repeat_off" -> "Đã tắt chế độ lặp lại trong Nhạc Quán."
             "repeat" -> "Đã chuyển chế độ lặp lại trong Nhạc Quán."
+            "restart", "replay" -> "Đã phát lại bài hát từ đầu trong Nhạc Quán."
+            "shuffle_queue" -> "Đã xáo trộn hàng chờ hiện tại trong Nhạc Quán."
+            "video_on" -> "Đã chuyển sang chế độ Video MV."
+            "video_off" -> "Đã chuyển về phát âm thanh nền."
+            "video_toggle" -> "Đã đổi chế độ Video MV / Âm thanh nền."
             else -> "Đã gửi lệnh tới Nhạc Quán."
         }
         return BridgeOutcome(
@@ -644,12 +673,19 @@ object YueEcosystemBridge {
         }.getOrElse { notReadyOutcome(ctx) }
     }
 
-    /** op: add, play_next, remove, clear. */
-    fun editQueue(ctx: Context, op: String, song: String = "", oneBasedIndex: Int = -1): BridgeOutcome {
+    /** op: add, play_next, remove, clear, dedupe, move. */
+    fun editQueue(
+        ctx: Context,
+        op: String,
+        song: String = "",
+        oneBasedIndex: Int = -1,
+        oneBasedToIndex: Int = -1
+    ): BridgeOutcome {
         val extras = Bundle().apply {
             putString("op", op)
             putString("song", song.trim())
             putInt("index", if (oneBasedIndex >= 1) oneBasedIndex - 1 else -1)
+            putInt("to_index", if (oneBasedToIndex >= 1) oneBasedToIndex - 1 else -1)
         }
         return simple(ctx, "queue", null, extras, "Hàng chờ Nhạc Quán")
     }
@@ -700,6 +736,199 @@ object YueEcosystemBridge {
             true, sb.toString().trim(), obj,
             AgentActionCard("app", obj.optString("title"), "Lời bài hát • Nhạc Quán", actionUrl = obj.optString("deepLink", "nhacquan://home"), actionPackage = NHAC_QUAN_PKG)
         )
+    }
+
+    // --- v3: Personal Radio ---
+
+    fun radio(
+        ctx: Context,
+        op: String,
+        query: String = "",
+        scene: String = "",
+        stationId: String = "",
+        familiarity: String = "",
+        tempo: String = "",
+        atmosphere: String = "",
+        song: String = "",
+        artist: String = ""
+    ): BridgeOutcome {
+        val cleanOp = op.trim().lowercase(Locale.ROOT).ifBlank { "list" }
+        val extras = Bundle().apply {
+            putString("station_id", stationId.trim())
+            putString("query", query.trim())
+            putString("scene", scene.trim())
+            putString("familiarity", familiarity.trim())
+            putString("tempo", tempo.trim())
+            putString("atmosphere", atmosphere.trim())
+            putString("song", song.trim())
+            putString("artist", artist.trim())
+        }
+        val obj = callBridge(ctx, "radio", cleanOp, extras) ?: return notReadyOutcome(ctx)
+        if (obj.optBoolean("needsConfirm")) {
+            YueMusicRouting.ask(YueMusicRouting.Pending.ClearRadioBlocked)
+            return BridgeOutcome(
+                ok = true,
+                message = "Bỏ ẩn toàn bộ bài hát và nghệ sĩ trên Đài Nhạc Quán? Trả lời \"đồng ý\" để thực hiện.",
+                rawJson = obj.put("ok", true).put("needs_user_answer", true)
+            )
+        }
+        if (!obj.optBoolean("ok")) return BridgeOutcome(false, obj.optString("error", "Không điều khiển được đài nhạc."), obj)
+        val msg = when (cleanOp) {
+            "list", "status" -> {
+                val stations = obj.optJSONArray("stations")
+                buildString {
+                    if (obj.optBoolean("isActive")) {
+                        append("Đang phát đài \"${obj.optString("activeStation")}\" (${obj.optString("sceneLabel")}).\n")
+                    }
+                    append("Các đài Nhạc Quán:")
+                    for (i in 0 until (stations?.length() ?: 0)) {
+                        val st = stations?.optJSONObject(i) ?: continue
+                        append("\n${i + 1}. ${st.optString("title")} — ${st.optString("subtitle")}")
+                    }
+                }
+            }
+            else -> obj.optString("message", "Đã cập nhật Đài Nhạc Quán.")
+        }
+        return BridgeOutcome(
+            ok = true,
+            message = msg,
+            rawJson = obj,
+            card = AgentActionCard("app", obj.optString("stationTitle").ifBlank { "Đài Nhạc Quán" }, obj.optString("sceneLabel").ifBlank { "Radio cá nhân" }, actionUrl = obj.optString("deepLink", "nhacquan://explore"), actionPackage = NHAC_QUAN_PKG)
+        )
+    }
+
+    fun clearRadioBlockedConfirmed(ctx: Context): BridgeOutcome =
+        simple(ctx, "radio", "clear_blocked", Bundle().apply { putBoolean("confirm", true) }, "Đài Nhạc Quán")
+
+    // --- v3: SoundCloud Mini App ---
+
+    fun soundcloud(
+        ctx: Context,
+        op: String,
+        query: String = "",
+        kind: String = "tracks",
+        trackId: Long = 0L,
+        userId: Long = 0L,
+        playlistId: Long = 0L,
+        autoPlay: Boolean = true,
+        playIndex: Int = 0,
+        value: Boolean? = null
+    ): BridgeOutcome {
+        val cleanOp = op.trim().lowercase(Locale.ROOT).ifBlank { "search" }
+        val extras = Bundle().apply {
+            putString("query", query.trim())
+            putString("kind", kind.trim())
+            if (trackId > 0L) putLong("track_id", trackId)
+            if (userId > 0L) putLong("user_id", userId)
+            if (playlistId > 0L) putLong("playlist_id", playlistId)
+            putBoolean("auto_play", autoPlay)
+            putInt("play_index", playIndex)
+            if (value != null) putBoolean("value", value)
+        }
+        val obj = callBridge(ctx, "soundcloud", cleanOp, extras) ?: return notReadyOutcome(ctx)
+        if (!obj.optBoolean("ok")) return BridgeOutcome(false, obj.optString("error", "Không thực hiện được lệnh SoundCloud."), obj)
+        val msg = obj.optString("message").takeIf { it.isNotBlank() } ?: run {
+            val played = obj.optString("autoPlayedTitle").ifBlank { obj.optString("title") }
+            val cnt = obj.optInt("count", 0)
+            if (autoPlay && played.isNotBlank()) nowPlaying(obj.put("title", played), "SoundCloud")
+            else "Tìm thấy $cnt mục trên SoundCloud."
+        }
+        return BridgeOutcome(
+            ok = true,
+            message = msg,
+            rawJson = obj,
+            card = AgentActionCard("app", obj.optString("title").ifBlank { "SoundCloud" }, "Mini App • Nhạc Quán", actionUrl = obj.optString("deepLink", "nhacquan://soundcloud"), actionPackage = NHAC_QUAN_PKG)
+        )
+    }
+
+    // --- v3: Deep Collection Playback ---
+
+    fun playArtist(ctx: Context, name: String, shuffle: Boolean = false): BridgeOutcome =
+        simple(ctx, "play_artist", name.trim(), Bundle().apply { putBoolean("shuffle", shuffle) }, "Nghệ sĩ Nhạc Quán")
+
+    fun playAlbum(ctx: Context, name: String, shuffle: Boolean = false): BridgeOutcome =
+        simple(ctx, "play_album", name.trim(), Bundle().apply { putBoolean("shuffle", shuffle) }, "Đĩa nhạc Cổ Phong")
+
+    fun playShow(ctx: Context, name: String, shuffle: Boolean = false): BridgeOutcome =
+        simple(ctx, "play_show", name.trim(), Bundle().apply { putBoolean("shuffle", shuffle) }, "Show / OST")
+
+    fun playChannel(ctx: Context, channel: String): BridgeOutcome =
+        simple(ctx, "play_channel", channel.trim(), null, "Đài Nhạc Quán")
+
+    // --- v3: Ecosystem, Readout, Download & Settings ---
+
+    fun audioInfo(ctx: Context): BridgeOutcome {
+        val obj = callBridge(ctx, "audio_info", null, null) ?: return notReadyOutcome(ctx)
+        if (!obj.optBoolean("ok")) return BridgeOutcome(false, obj.optString("error", "Chưa đọc được thông số âm thanh."), obj)
+        val msg = "Đang phát: ${obj.optString("badge")} ${obj.optString("codec")} ${obj.optString("sampleRate")} • ${obj.optString("bitrate")} (${obj.optString("bitDepth")}). Ngõ ra: ${obj.optString("outputRoute")}. EQ: ${obj.optString("eq")}. Cảnh âm: ${obj.optString("soundScene")}, chuẩn hóa ${obj.optDouble("targetLufs").toInt()} LUFS."
+        return BridgeOutcome(
+            ok = true,
+            message = msg,
+            rawJson = obj,
+            card = AgentActionCard("app", obj.optString("codec").ifBlank { "Chất lượng âm thanh" }, "${obj.optString("sampleRate")} • ${obj.optString("bitrate")}", actionUrl = "nhacquan://sound_effect", actionPackage = NHAC_QUAN_PKG)
+        )
+    }
+
+    fun downloadTrack(ctx: Context, kind: String = "song", query: String = ""): BridgeOutcome =
+        simple(ctx, "download_track", kind.trim(), Bundle().apply { putString("query", query.trim()) }, "Tải ngoại tuyến")
+
+    fun meditation(ctx: Context, op: String, id: String = "", volume: Float = -1f): BridgeOutcome {
+        val extras = Bundle().apply {
+            putString("id", id.trim())
+            if (volume >= 0f) putFloat("volume", volume)
+        }
+        val obj = callBridge(ctx, "meditation", op.trim().ifBlank { "status" }, extras) ?: return notReadyOutcome(ctx)
+        if (!obj.optBoolean("ok")) return BridgeOutcome(false, obj.optString("error", "Không điều khiển được Tọa Thiền."), obj)
+        val msg = obj.optString("message").takeIf { it.isNotBlank() } ?: run {
+            if (obj.optBoolean("isActive")) "Đang bật âm thanh thiên nhiên tại Linh Đài Tọa Thiền."
+            else "Chưa bật âm thanh thiên nhiên nào."
+        }
+        return BridgeOutcome(
+            ok = true,
+            message = msg,
+            rawJson = obj,
+            card = AgentActionCard("app", "Linh Đài Tọa Thiền", msg.take(48), actionUrl = "nhacquan://meditation", actionPackage = NHAC_QUAN_PKG)
+        )
+    }
+
+    fun iptv(ctx: Context, op: String, query: String = ""): BridgeOutcome {
+        val obj = callBridge(ctx, "iptv", op.trim().ifBlank { "list" }, Bundle().apply { putString("query", query.trim()) })
+            ?: return notReadyOutcome(ctx)
+        if (!obj.optBoolean("ok")) return BridgeOutcome(false, obj.optString("error", "Không mở được kênh IPTV."), obj)
+        val msg = obj.optString("message").takeIf { it.isNotBlank() } ?: "Tìm thấy ${obj.optInt("count", 0)} kênh IPTV đã lưu."
+        return BridgeOutcome(
+            ok = true,
+            message = msg,
+            rawJson = obj,
+            card = AgentActionCard("app", "Truyền Hình & IPTV", msg.take(48), actionUrl = "nhacquan://offline_iptv", actionPackage = NHAC_QUAN_PKG)
+        )
+    }
+
+    fun connect(ctx: Context, op: String, deviceId: String = ""): BridgeOutcome {
+        val obj = callBridge(ctx, "connect", op.trim().ifBlank { "status" }, Bundle().apply { putString("device_id", deviceId.trim()) })
+            ?: return notReadyOutcome(ctx)
+        if (!obj.optBoolean("ok")) return BridgeOutcome(false, obj.optString("error", "Không kết nối được NQ Connect."), obj)
+        val msg = obj.optString("message").takeIf { it.isNotBlank() } ?: run {
+            val cnt = obj.optInt("count", 0)
+            val active = obj.optString("activeDevice")
+            if (cnt == 0) "Hiện chưa có thiết bị NQ Connect nào đang trực tuyến."
+            else "Có $cnt thiết bị đang kết nối" + (if (active.isNotBlank()) " (đang phát: $active)." else ".")
+        }
+        return BridgeOutcome(true, msg, obj, AgentActionCard("app", "NQ Connect", msg.take(48), actionUrl = "nhacquan://home", actionPackage = NHAC_QUAN_PKG))
+    }
+
+    fun appSetting(ctx: Context, key: String, value: String): BridgeOutcome =
+        simple(ctx, "app_setting", key.trim(), Bundle().apply { putString("value", value.trim()) }, "Cài đặt Nhạc Quán")
+
+    fun companionInfo(ctx: Context, kind: String = "profile"): BridgeOutcome {
+        val obj = callBridge(ctx, "companion_info", kind.trim().ifBlank { "profile" }, null) ?: return notReadyOutcome(ctx)
+        if (!obj.optBoolean("ok")) return BridgeOutcome(false, obj.optString("error", "Chưa lấy được thông tin."), obj)
+        val msg = if (kind.equals("tarot", ignoreCase = true) && obj.optString("title").isNotBlank()) {
+            "Quẻ nhạc hôm nay: \"${obj.optString("title")}\" (${obj.optString("artist")}). ${obj.optString("fortune")}"
+        } else {
+            "Cảnh giới hiện tại: ${obj.optString("realm")} (${obj.optString("world")}) • ${obj.optLong("tuVi")} Tu Vi • ${obj.optInt("currency")} Linh Thạch."
+        }
+        return BridgeOutcome(true, msg, obj, AgentActionCard("app", "Hồ Sơ Nhạc Quán", msg.take(48), actionUrl = obj.optString("deepLink", "nhacquan://profile"), actionPackage = NHAC_QUAN_PKG))
     }
 
     /** For bridge methods that already return a sentence for the user. */

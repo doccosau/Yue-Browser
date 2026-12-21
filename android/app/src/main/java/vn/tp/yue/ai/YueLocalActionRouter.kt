@@ -4,12 +4,17 @@ import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.view.KeyEvent
 import vn.tp.yue.core.YueBrowserActivity
 import vn.tp.yue.nativecore.YueNative
 import vn.tp.yue.ui.YueBookmarksActivity
@@ -122,6 +127,17 @@ object YueLocalActionRouter {
     private val BROWSER_BOOKMARK_RE = Regex("(?i)^(?:lưu trang(?:\\s+này)?(?:\\s+vào\\s+dấu trang)?|luu trang(?:\\s+nay)?(?:\\s+vao\\s+dau\\s+trang)?|thêm vào dấu trang|them vao dau trang|bookmark(?:\\s+(?:trang\\s+này|this\\s+page))?|save bookmark)\\s*$")
     private val BROWSER_TAB_RE = Regex("(?i)^(?:mở|mo|tạo|tao|open)\\s+(?:1\\s+|một\\s+)?tab\\s+(ẩn danh|an danh|riêng tư|rieng tu|incognito|mới|moi|new)(?:\\s+mới)?\\s*$")
     private val BROWSER_SHIELDS_RE = Regex("(?i)^(?:(bật|bat|tắt|tat|đổi|doi)\\s+(?:yue\\s+)?(?:chặn quảng cáo|chan quang cao|shields|khiên bảo vệ|khien bao ve))\\s*$")
+    private val FLASHLIGHT_RE = Regex("(?i)^(?:(bật|bat|tắt|tat|mở|mo|turn on|turn off)\\s+(?:đèn pin|den pin|flashlight|torch))\\s*$")
+    private val SHOW_ALARMS_RE = Regex("(?i)^(?:xem|mở|mo|hiện|hien|show)\\s+(?:danh sách\\s+)?(?:báo thức|bao thuc|hẹn giờ|hen gio|alarms?|timers?)\\s*$")
+    private val SYSTEM_MEDIA_KEY_RE = Regex("(?i)^(?:(tam\\s*dung|dung|pause)\\s+(?:nhac\\s+(?:he thong|tren may)|media)|(tiep tuc|phat tiep|resume)\\s+(?:nhac\\s+(?:he thong|tren may)|media)|(qua bai|bai tiep|next track)\\s+(?:he thong|tren may)|(bai truoc|prev track|previous track)\\s+(?:he thong|tren may)|media\\s+(play|pause|next|prev|previous))\\s*$")
+    private val VOICE_STOP_PHRASES = setOf(
+        "thoi", "thoi duoc roi", "cam on", "cam on nhe", "cam on em", "tam biet",
+        "dung nghe", "tat mic", "nghi di", "khong can nua", "duoc roi cam on",
+        "bye", "goodbye", "stop listening", "nevermind", "thanks", "thank you"
+    )
+
+    internal enum class VolumeOp { UP, DOWN, MUTE, UNMUTE, SET_PERCENT }
+    internal data class VolumeCommand(val stream: Int, val streamLabel: String, val op: VolumeOp, val percent: Int = -1)
 
     private val QUESTION_CUE_RE = Regex(
         "(?i)(\\?|(?<![\\p{L}])(tại sao|tai sao|vì sao|vi sao|có nên|co nen|có làm|co lam|có bị|co bi|có được|co duoc|như thế nào|nhu the nao|là gì|la gi|bao nhiêu|bao nhieu|nào tốt|nao tot|khác gì|khac gi|làm sao|lam sao|nên dùng|nen dung|app gì|app nao|ứng dụng gì|ung dung gi|why|how does|should i|what is)(?![\\p{L}]))"
@@ -159,7 +175,8 @@ object YueLocalActionRouter {
         val c = clause.trim()
         if (c.isEmpty()) return false
         return TIME_RE.matches(c) || DATE_RE.matches(c) || BOOKMARKS_RE.matches(c) || HISTORY_RE.matches(c) ||
-            TIMER_RE.matches(c) || ALARM_RE.matches(c) || CAMERA_RE.matches(c) || MAPS_RE.matches(c) ||
+            TIMER_RE.matches(c) || ALARM_RE.matches(c) || SHOW_ALARMS_RE.matches(c) || FLASHLIGHT_RE.matches(c) ||
+            parseVolumeCommand(normalize(c)) != null || CAMERA_RE.matches(c) || MAPS_RE.matches(c) ||
             CALENDAR_RE.matches(c) || BROWSER_BOOKMARK_RE.matches(c) || BROWSER_TAB_RE.matches(c) ||
             BROWSER_SHIELDS_RE.matches(c) || NQ_EQ_RE.matches(c) || NQ_EQ_SIMPLE_RE.matches(c) ||
             NQ_VAULT_RE.matches(c) || NQ_CHIEU_AM_RE.matches(c) || NQ_NAV_RE.matches(c) ||
@@ -168,11 +185,45 @@ object YueLocalActionRouter {
             NQ_RITUAL_RE.matches(c) || YueNhacQuanCommand.parse(c) != null || (!QUESTION_CUE_RE.containsMatchIn(c) && OPEN_SETTING_PREFIX_RE.matches(c))
     }
 
+    /** Returns true when a spoken utterance politely ends the continuous voice loop without calling an LLM. */
+    fun isVoiceStopCommand(raw: String): Boolean {
+        val norm = normalize(raw).replace(Regex("[.!?,;:\"'()]+"), "").trim()
+        return norm in VOICE_STOP_PHRASES
+    }
+
+    internal fun parseVolumeCommand(norm: String): VolumeCommand? {
+        val clean = norm.replace(Regex("[.!?]+$"), "").trim()
+        if (!clean.contains("am luong") && !clean.contains("tieng") && !clean.contains("volume") && !clean.contains("mute")) return null
+        val (stream, label) = when {
+            clean.contains("bao thuc") || clean.contains("alarm") -> AudioManager.STREAM_ALARM to "Báo thức"
+            clean.contains("chuong") || clean.contains("ring") -> AudioManager.STREAM_RING to "Chuông"
+            else -> AudioManager.STREAM_MUSIC to "Đa phương tiện"
+        }
+        val pctMatch = Regex("(\\d{1,3})\\s*(?:%|phan tram)").find(clean)
+        if (pctMatch != null && (clean.contains("dat") || clean.contains("chinh") || clean.contains("set") || clean.contains("am luong") || clean.contains("volume"))) {
+            val pct = pctMatch.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: return null
+            return VolumeCommand(stream, label, VolumeOp.SET_PERCENT, pct)
+        }
+        return when {
+            Regex("\\b(bo tat tieng|mo tieng|bat tieng|unmute)\\b").containsMatchIn(clean) ->
+                VolumeCommand(stream, label, VolumeOp.UNMUTE)
+            Regex("\\b(tat tieng|im lang|mute)\\b").containsMatchIn(clean) ->
+                VolumeCommand(stream, label, VolumeOp.MUTE)
+            Regex("\\b(tang|to len|len|up|increase)\\b").containsMatchIn(clean) && (clean.contains("am luong") || clean.contains("volume")) ->
+                VolumeCommand(stream, label, VolumeOp.UP)
+            Regex("\\b(giam|nho bot|nho lai|xuong|down|decrease)\\b").containsMatchIn(clean) && (clean.contains("am luong") || clean.contains("volume")) ->
+                VolumeCommand(stream, label, VolumeOp.DOWN)
+            else -> null
+        }
+    }
+
     fun tryHandle(ctx: Context, rawInput: String, pageUrl: String = "", pageTitle: String = ""): RouteResult {
         val input = rawInput.trim()
         if (input.isEmpty()) return RouteResult.NotHandled
 
         answerPendingQuestion(ctx, input)?.let { return it }
+
+        handleMacroCommand(ctx, input, pageUrl, pageTitle)?.let { return it }
 
         val single = tryHandleSingle(ctx, input, pageUrl, pageTitle)
         if (single !is RouteResult.NotHandled) return single
@@ -214,6 +265,11 @@ object YueLocalActionRouter {
             is YueMusicRouting.Pending.DeletePlaylist -> {
                 if (!yes) return RouteResult.Handled("Dạ, playlist \"${pending.name}\" vẫn giữ nguyên.")
                 val out = YueEcosystemBridge.deletePlaylistConfirmed(ctx, pending.id, pending.name)
+                RouteResult.Handled(out.message, out.card)
+            }
+            YueMusicRouting.Pending.ClearRadioBlocked -> {
+                if (!yes) return RouteResult.Handled("Dạ, vẫn giữ nguyên danh sách ẩn trên Đài Nhạc Quán.")
+                val out = YueEcosystemBridge.clearRadioBlockedConfirmed(ctx)
                 RouteResult.Handled(out.message, out.card)
             }
         }
@@ -309,6 +365,20 @@ object YueLocalActionRouter {
             }
         }
 
+        parseVietnameseDurationSeconds(normalize(input))?.let { (seconds, label) ->
+            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (intent.resolveActivity(ctx.packageManager) != null) {
+                ctx.startActivity(intent)
+                return RouteResult.Handled(
+                    "Đã mở hẹn giờ $label trên ứng dụng Đồng hồ.",
+                    AgentActionCard("timer", "Hẹn giờ $label", "Ứng dụng Đồng hồ")
+                )
+            }
+        }
         TIMER_RE.matchEntire(input)?.let { m ->
             val value = m.groupValues[1].toIntOrNull() ?: return@let
             val unit = m.groupValues[2].lowercase(Locale.ROOT)
@@ -333,6 +403,22 @@ object YueLocalActionRouter {
             }
         }
 
+        parseVietnameseAlarmTime(normalize(input))?.let { (hour, min) ->
+            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, hour)
+                putExtra(AlarmClock.EXTRA_MINUTES, min)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (intent.resolveActivity(ctx.packageManager) != null) {
+                ctx.startActivity(intent)
+                val hhmm = String.format(Locale.getDefault(), "%02d:%02d", hour, min)
+                return RouteResult.Handled(
+                    "Đã mở đặt báo thức $hhmm.",
+                    AgentActionCard("alarm", "Báo thức $hhmm", "Ứng dụng Đồng hồ")
+                )
+            }
+        }
         ALARM_RE.matchEntire(input)?.let { m ->
             val hour = m.groupValues[1].toIntOrNull() ?: return@let
             val min = m.groupValues[2].toIntOrNull() ?: 0
@@ -548,6 +634,29 @@ object YueLocalActionRouter {
             )
         }
 
+        FLASHLIGHT_RE.matchEntire(input)?.let { m ->
+            val verb = normalize(m.groupValues[1])
+            val enable = verb.startsWith("bat") || verb.startsWith("mo") || verb == "turn on"
+            return toggleFlashlight(ctx, enable)
+        }
+        if (SHOW_ALARMS_RE.matches(input)) {
+            val wantTimers = normalize(input).let { it.contains("hen gio") || it.contains("timer") }
+            val action = if (wantTimers) AlarmClock.ACTION_SHOW_TIMERS else AlarmClock.ACTION_SHOW_ALARMS
+            val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (startSafe(ctx, intent)) {
+                val label = if (wantTimers) "hẹn giờ" else "báo thức"
+                return RouteResult.Handled(
+                    "Đã mở danh sách $label.",
+                    AgentActionCard("alarm", "Danh sách $label", "Ứng dụng Đồng hồ")
+                )
+            }
+        }
+        parseVolumeCommand(normalize(input))?.let { cmd ->
+            return applyVolumeCommand(ctx, cmd)
+        }
+        parseSystemMediaKey(normalize(input))?.let { (keyCode, label) ->
+            return sendSystemMediaKey(ctx, keyCode, label)
+        }
         if (CAMERA_RE.matches(input)) {
             val isVideo = normalize(input).contains("video") || normalize(input).contains("phim")
             return executeDeviceAction(ctx, if (isVideo) "video_camera" else "camera", "")
@@ -601,7 +710,7 @@ object YueLocalActionRouter {
                     (targetName == "yoyo" && p.contains("magicvoice"))
             }
             if (targetName == "yoyo" && subQuery.isNotEmpty()) {
-                val offlineZh = YueDeviceAssistants.translateForYoyoOffline(subQuery)
+                val offlineZh = YueDeviceAssistants.translateForYoyoOffline(subQuery, ctx)
                 if (offlineZh != null && match != null) {
                     YueDeviceAssistants.handoffToAssistant(ctx, match, offlineZh.chineseCommand)
                     return RouteResult.Handled(
@@ -747,6 +856,10 @@ object YueLocalActionRouter {
                     RouteResult.Handled("Đã mở trình soạn Email.", AgentActionCard("app", "Email", target.ifBlank { "Soạn thư mới" }))
                 } else RouteResult.NotHandled
             }
+            "media_pause" -> sendSystemMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PAUSE, "tạm dừng nhạc")
+            "media_play" -> sendSystemMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PLAY, "tiếp tục nhạc")
+            "media_next" -> sendSystemMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_NEXT, "chuyển bài tiếp theo")
+            "media_prev" -> sendSystemMediaKey(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "quay lại bài trước")
             "play_store", "store" -> {
                 val q = target.ifBlank { "Yue Browser" }
                 val marketUri = "market://search?q=${Uri.encode(q)}"
@@ -785,6 +898,217 @@ object YueLocalActionRouter {
             "Đã mở cài đặt ${entry.labelVi}.",
             AgentActionCard("app", entry.labelVi, "Cài đặt hệ thống")
         )
+    }
+
+    private fun toggleFlashlight(ctx: Context, enable: Boolean): RouteResult {
+        return runCatching {
+            val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return RouteResult.NotHandled
+            val camId = cm.cameraIdList.firstOrNull { id ->
+                val ch = cm.getCameraCharacteristics(id)
+                ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                    ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            } ?: cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return RouteResult.NotHandled
+            cm.setTorchMode(camId, enable)
+            val state = if (enable) "bật" else "tắt"
+            RouteResult.Handled(
+                "Đã $state đèn pin.",
+                AgentActionCard("setting", "Đèn pin", if (enable) "Đang bật" else "Đã tắt")
+            )
+        }.getOrElse {
+            RouteResult.NotHandled
+        }
+    }
+
+    private fun applyVolumeCommand(ctx: Context, cmd: VolumeCommand): RouteResult {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return RouteResult.NotHandled
+        val flags = AudioManager.FLAG_SHOW_UI
+        return runCatching {
+            val msg = when (cmd.op) {
+                VolumeOp.UP -> {
+                    am.adjustStreamVolume(cmd.stream, AudioManager.ADJUST_RAISE, flags)
+                    "Đã tăng âm lượng ${cmd.streamLabel.lowercase(Locale.ROOT)}."
+                }
+                VolumeOp.DOWN -> {
+                    am.adjustStreamVolume(cmd.stream, AudioManager.ADJUST_LOWER, flags)
+                    "Đã giảm âm lượng ${cmd.streamLabel.lowercase(Locale.ROOT)}."
+                }
+                VolumeOp.MUTE -> {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        am.adjustStreamVolume(cmd.stream, AudioManager.ADJUST_MUTE, flags)
+                    } else {
+                        am.setStreamVolume(cmd.stream, 0, flags)
+                    }
+                    "Đã tắt tiếng ${cmd.streamLabel.lowercase(Locale.ROOT)}."
+                }
+                VolumeOp.UNMUTE -> {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        am.adjustStreamVolume(cmd.stream, AudioManager.ADJUST_UNMUTE, flags)
+                    }
+                    "Đã mở tiếng ${cmd.streamLabel.lowercase(Locale.ROOT)}."
+                }
+                VolumeOp.SET_PERCENT -> {
+                    val maxVol = am.getStreamMaxVolume(cmd.stream).coerceAtLeast(1)
+                    val target = ((cmd.percent / 100.0) * maxVol).toInt().coerceIn(0, maxVol)
+                    am.setStreamVolume(cmd.stream, target, flags)
+                    "Đã đặt âm lượng ${cmd.streamLabel.lowercase(Locale.ROOT)} ở mức ${cmd.percent}%."
+                }
+            }
+            RouteResult.Handled(msg, AgentActionCard("setting", "Âm lượng: ${cmd.streamLabel}", msg))
+        }.getOrElse {
+            RouteResult.NotHandled
+        }
+    }
+
+    internal fun parseVietnameseDurationSeconds(norm: String): Pair<Int, String>? {
+        val clean = norm.replace(Regex("[.!?]+$"), "").trim()
+        val isTimerCue = clean.contains("hen gio") || clean.contains("dem nguoc") || clean.endsWith("nua")
+        if (!isTimerCue) return null
+        if (clean.contains("nua tieng") || clean.contains("nua gio")) {
+            return 1800 to "30 phút"
+        }
+        val halfHourMatch = Regex("(\\d{1,2})\\s*(?:tieng|gio)\\s*ruoi").find(clean)
+        if (halfHourMatch != null) {
+            val h = halfHourMatch.groupValues[1].toIntOrNull() ?: return null
+            val secs = h * 3600 + 1800
+            if (secs in 1..86400) return secs to "$h giờ 30 phút"
+        }
+        val hmMatch = Regex("(\\d{1,2})\\s*(?:tieng|gio|h)\\s*(\\d{1,2})\\s*(?:phut|p|m)?").find(clean)
+        if (hmMatch != null) {
+            val h = hmMatch.groupValues[1].toIntOrNull() ?: return null
+            val m = hmMatch.groupValues[2].toIntOrNull() ?: return null
+            if (m in 0..59) {
+                val secs = h * 3600 + m * 60
+                if (secs in 1..86400) return secs to (if (m > 0) "$h giờ $m phút" else "$h giờ")
+            }
+        }
+        val singleMatch = Regex("(\\d{1,4})\\s*(tieng|gio|phut|giay)").find(clean) ?: return null
+        val v = singleMatch.groupValues[1].toIntOrNull() ?: return null
+        val unit = singleMatch.groupValues[2]
+        val (secs, label) = when (unit) {
+            "tieng", "gio" -> v * 3600 to "$v giờ"
+            "phut" -> v * 60 to "$v phút"
+            else -> v to "$v giây"
+        }
+        return if (secs in 1..86400) secs to label else null
+    }
+
+    internal fun parseVietnameseAlarmTime(norm: String): Pair<Int, Int>? {
+        val clean = norm.replace(Regex("[.!?]+$"), "").trim()
+        if (!clean.contains("bao thuc") && !clean.contains("danh thuc") && !clean.contains("goi day")) return null
+        var hour: Int
+        var min: Int
+        val kemMatch = Regex("(\\d{1,2})\\s*(?:gio|h|:)\\s*kem\\s*(\\d{1,2})").find(clean)
+        val ruoiMatch = Regex("(\\d{1,2})\\s*(?:gio|h)?\\s*ruoi").find(clean)
+        val hmMatch = Regex("(\\d{1,2})\\s*(?:[:hg]|gio)\\s*(\\d{1,2})?").find(clean)
+        when {
+            kemMatch != null -> {
+                val rawH = kemMatch.groupValues[1].toIntOrNull() ?: return null
+                val minus = kemMatch.groupValues[2].toIntOrNull() ?: return null
+                if (minus !in 1..59 || rawH !in 0..24) return null
+                hour = (rawH + 23) % 24
+                min = 60 - minus
+            }
+            ruoiMatch != null -> {
+                hour = ruoiMatch.groupValues[1].toIntOrNull() ?: return null
+                min = 30
+            }
+            hmMatch != null -> {
+                hour = hmMatch.groupValues[1].toIntOrNull() ?: return null
+                min = hmMatch.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull() ?: 0
+            }
+            else -> return null
+        }
+        if (hour !in 0..23 || min !in 0..59) return null
+        val isPm = clean.contains("chieu") || clean.contains("toi") || clean.contains("dem")
+        val isAm = clean.contains("sang")
+        when {
+            isPm && hour in 1..11 -> hour += 12
+            isAm && hour == 12 -> hour = 0
+        }
+        return hour to min
+    }
+
+    internal fun parseSystemMediaKey(norm: String): Pair<Int, String>? {
+        val clean = norm.replace(Regex("[.!?]+$"), "").trim()
+        if (!SYSTEM_MEDIA_KEY_RE.matches(clean)) return null
+        return when {
+            clean.contains("pause") || clean.contains("dung") -> KeyEvent.KEYCODE_MEDIA_PAUSE to "tạm dừng nhạc"
+            clean.contains("next") || clean.contains("qua bai") || clean.contains("bai tiep") -> KeyEvent.KEYCODE_MEDIA_NEXT to "chuyển bài tiếp theo"
+            clean.contains("prev") || clean.contains("bai truoc") -> KeyEvent.KEYCODE_MEDIA_PREVIOUS to "quay lại bài trước"
+            else -> KeyEvent.KEYCODE_MEDIA_PLAY to "tiếp tục nhạc"
+        }
+    }
+
+    private fun sendSystemMediaKey(ctx: Context, keyCode: Int, labelVi: String): RouteResult {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return RouteResult.NotHandled
+        return runCatching {
+            val now = SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+            RouteResult.Handled(
+                "Đã gửi lệnh $labelVi.",
+                AgentActionCard("media", "Điều khiển media", labelVi),
+                suppressTts = keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
+            )
+        }.getOrElse {
+            RouteResult.NotHandled
+        }
+    }
+
+    private fun handleMacroCommand(ctx: Context, input: String, pageUrl: String, pageTitle: String): RouteResult.Handled? {
+        val cmd = YueAgentMacros.parseCommand(input) ?: return null
+        return when (cmd) {
+            is YueAgentMacros.MacroCommand.Create -> {
+                val created = YueAgentMacros.saveCustom(ctx, cmd.name, cmd.steps)
+                val stepList = created.steps.joinToString(" -> ")
+                RouteResult.Handled(
+                    "Đã lưu macro \"${created.name}\": $stepList. Khi cần, chỉ cần nói \"chạy macro ${created.name}\".",
+                    AgentActionCard("setting", "Macro: ${created.name}", stepList)
+                )
+            }
+            is YueAgentMacros.MacroCommand.Delete -> {
+                val ok = YueAgentMacros.deleteCustom(ctx, cmd.name)
+                if (ok) {
+                    RouteResult.Handled("Đã xóa macro \"${cmd.name}\".")
+                } else {
+                    RouteResult.Handled("Không tìm thấy macro tự tạo tên \"${cmd.name}\" (macro mặc định không xóa được).")
+                }
+            }
+            YueAgentMacros.MacroCommand.ListAll -> {
+                val all = YueAgentMacros.listAll(ctx)
+                val text = all.joinToString("\n") { m ->
+                    val tag = if (m.builtin) " (mặc định)" else ""
+                    "- ${m.name}$tag: ${m.steps.joinToString(", ")}"
+                }
+                RouteResult.Handled(
+                    "Danh sách macro hiện có:\n$text",
+                    AgentActionCard("setting", "Macro (${all.size})", "Nói \"chạy macro <tên>\" để dùng")
+                )
+            }
+            is YueAgentMacros.MacroCommand.Run -> {
+                val macro = YueAgentMacros.find(ctx, cmd.name) ?: return RouteResult.Handled(
+                    "Chưa có macro \"${cmd.name}\". Nói \"xem macro\" để xem danh sách hoặc \"tạo macro ${cmd.name}: bước 1, bước 2\"."
+                )
+                val results = ArrayList<RouteResult.Handled>(macro.steps.size)
+                for (step in macro.steps) {
+                    val res = tryHandleSingle(ctx, step, pageUrl, pageTitle)
+                    if (res is RouteResult.Handled) results.add(res)
+                }
+                if (results.isEmpty()) {
+                    return RouteResult.Handled("Macro \"${macro.name}\" chưa có bước nào chạy được trên máy này.")
+                }
+                val mergedReply = "Đã chạy macro \"${macro.name}\":\n" + results.joinToString("\n") { "- ${it.replyText}" }
+                val mergedCards = results.flatMap { it.allCards() }
+                RouteResult.Handled(
+                    replyText = mergedReply,
+                    card = mergedCards.firstOrNull(),
+                    suppressTts = results.any { it.suppressTts },
+                    extraCards = if (mergedCards.size > 1) mergedCards.drop(1) else emptyList()
+                )
+            }
+        }
     }
 
     private fun startSafe(ctx: Context, intent: Intent): Boolean = runCatching {

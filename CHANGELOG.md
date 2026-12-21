@@ -1,5 +1,29 @@
 # Nhật ký thay đổi — Yue Browser
 
+## `v1.2.3`
+
+Nâng cấp toàn diện **A Yue** theo chuẩn **100% an toàn với app ngân hàng VN / VNeID & Google Play Protect** *(không Accessibility, không NotificationListener, không SYSTEM_ALERT_WINDOW, không mic chạy nền 24/7, không widget thừa)* — vẫn gọn **`6.72 MB`** (trần `7.00 MB`).
+
+- **Gọi nhanh & Tích hợp hệ thống sạch (`YueAssistTileService`, `YueVoiceInteractionSessionService`, `YueAiSettingsPage`, `AndroidManifest`):**
+  - Thêm **Quick Settings Tile "Gọi A Yue"** 1 chạm từ thanh thông báo.
+  - Thêm tùy chọn **"Khi gọi A Yue"**: *Nghe lệnh ngay (nhanh nhất)* / *Nghe kèm nội dung màn hình* / *Dịch màn hình ngay*; thêm hướng dẫn 1 chạm mở cài đặt tối ưu pin cho máy Honor/OEM.
+  - Thêm **Share Sheet (`ACTION_SEND`)** nhãn *"Hỏi A Yue"* cho cả văn bản/liên kết lẫn ảnh `content://` (giải mã an toàn ≤ 1600px, giới hạn 12 MB); riêng liên kết trần có thêm nút **"Mở liên kết trong Yue"**.
+  - Thêm **App Shortcut "Lịch âm"** và **Deep Link `yue://ai`, `yue://lunar`, `yue://open?url=`, `yue://dl?url=`** (chỉ chấp nhận `http://`/`https://`).
+- **Tự động hóa 0-token & Ngôn ngữ tự nhiên (`YueLocalActionRouter`, `YueAgentMacros`, `YueBackupManager`):**
+  - Bổ sung lệnh trực tiếp: **bật/tắt đèn pin**, **âm lượng** (tăng/giảm/tắt/mở tiếng/đặt `%` theo đa phương tiện/chuông/báo thức), **xem báo thức/hẹn giờ**, **media keys hệ thống** (tách biệt với Nhạc Quán) và câu **dừng vòng lặp giọng nói** lịch sự (*"cảm ơn nhé"*, *"thôi"*, *"dừng nghe"*).
+  - Thêm **Parser giờ tiếng Việt tự nhiên**: hỗ trợ `6 rưỡi sáng mai`, `7 giờ kém 15 tối`, `chiều 3h15`, `nửa tiếng nữa`, `1 tiếng rưỡi`, `2 tiếng nữa`.
+  - Thêm **Macro 0-token** (sẵn 3 mẫu: `đi ngủ`, `làm việc`, `tiết kiệm pin`), tạo/xem/chạy/xóa bằng giọng nói hoặc trong **Cài đặt A Yue → Macro (0 token)**; tự đồng bộ vào **Sao lưu mã hóa** (`custom_macros`).
+  - Thêm **chip gợi ý thông minh theo ngữ cảnh trang** (0 token, offline): tự phân biệt `FOREIGN`, `SHOPPING`, `VIDEO`, `ARTICLE`, `GENERAL`.
+- **Cầu nối Honor YOYO ký số P-256 (`YueDeviceAssistants`, `cloudflare-worker`):**
+  - Mở rộng kho lệnh Việt → Trung offline từ **15 → 89 câu** kèm thuật toán ưu tiên khớp từ khóa dài nhất (hết lỗi `"tắt đèn pin"` khớp nhầm `"đèn pin"`).
+  - Hỗ trợ cập nhật nóng qua endpoint ký số **`/yoyo-commands.json`** (ECDSA P-256 khớp khóa pin `YueSkillHub`, chống hạ cấp revision).
+- **Bảo mật WebView & trải nghiệm duyệt web:**
+  - Chuyển `PullToRefreshJsBridge` sang `WebViewCompat.addWebMessageListener` (giữ `0` `addJavascriptInterface` trên toàn bộ mã nguồn) và tinh chỉnh `YueSwipeRefreshLayout` tránh kéo làm mới nhầm trong vùng cuộn con / `overscroll-behavior: none`.
+  - Nâng cấp **cầu nối Nhạc Quán v3** (`YueNhacQuanCommand`, `YueEcosystemBridge`, `YueAgentTools`): mở đài cá nhân (theo bài/tâm trạng, không thích/hoàn tác), xáo trộn/lọc trùng hàng chờ, phát lại từ đầu, xem chất lượng âm thanh, tải bài đang phát, dừng âm thanh thiền định và mở mini app SoundCloud.
+- **Yue Hub Skills (`ai-skills.json` revision `9`):** nâng lên **23 kỹ năng ký số P-256** (`yue_browser_expert` v4, `yoyo_screen_translator` v3, thêm `macro_automation` v1) — đã deploy live.
+
+---
+
 ## `v1.2.2`
 
 Bản vá khắc phục lỗi **không tải được trang đăng nhập Instagram** (`"Đã xảy ra lỗi và không tải được trang"`) và sửa triệt để lỗi gọi đúp sự kiện / tái sử dụng `XMLHttpRequest` trong `xhr_bridge.js` — vẫn giữ trọn **`6.68 MB`** (trần `7.00 MB`), bảo toàn nguyên vẹn các bản vá cũ.

@@ -95,6 +95,15 @@ object YueBackupManager {
         }
         root.put("extensions", extArr)
         root.put("custom_rules", vn.tp.yue.shields.ShieldsManager.readCustomRules(ctx))
+        val macroArr = JSONArray()
+        for (m in vn.tp.yue.ai.YueAgentMacros.listCustom(ctx)) {
+            macroArr.put(JSONObject().apply {
+                put("id", m.id)
+                put("name", m.name)
+                put("steps", JSONArray(m.steps))
+            })
+        }
+        root.put("custom_macros", macroArr)
 
         ctx.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { w ->
             w.write(root.toString(2))
@@ -248,6 +257,24 @@ object YueBackupManager {
             if (customRules.isNotBlank()) {
                 vn.tp.yue.shields.ShieldsManager.saveCustomRulesAndRebuild(ctx, customRules)
                 count++
+            }
+            val macroArr = root.optJSONArray("custom_macros")
+            if (macroArr != null) {
+                for (i in 0 until macroArr.length()) {
+                    val o = macroArr.optJSONObject(i) ?: continue
+                    val name = o.optString("name", "").trim()
+                    val stepsArr = o.optJSONArray("steps") ?: continue
+                    val steps = buildList {
+                        for (j in 0 until stepsArr.length()) {
+                            val s = stepsArr.optString(j).trim()
+                            if (s.isNotEmpty()) add(s)
+                        }
+                    }
+                    if (name.isNotEmpty() && steps.isNotEmpty()) {
+                        vn.tp.yue.ai.YueAgentMacros.saveCustom(ctx, name, steps)
+                        count++
+                    }
+                }
             }
             true to count
         }.getOrDefault(false to 0)

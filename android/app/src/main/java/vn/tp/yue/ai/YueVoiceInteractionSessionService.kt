@@ -67,13 +67,24 @@ class YueVoiceInteractionSessionService : VoiceInteractionSessionService() {
 
             val launchTask = Runnable {
                 pendingLaunch = null
+                val mode = YueAiKeyStore.getAssistLaunchMode(ctx)
+                if (mode == YueAiKeyStore.ASSIST_MODE_TRANSLATE && lastScreenshotPath.isNotBlank()) {
+                    ctx.startActivity(
+                        Intent(ctx, vn.tp.yue.ui.YueScreenTranslateActivity::class.java).apply {
+                            putExtra("yue_translate_screenshot_path", lastScreenshotPath)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                    hide()
+                    return@Runnable
+                }
                 val launch = YueAiChatActivity.createBrowserIntent(
                     ctx = ctx,
                     pageUrl = lastAssistUrl,
                     pageTitle = lastAssistTitle,
                     pageExcerpt = lastAssistExcerpt,
                     screenshotPath = lastScreenshotPath,
-                    autoAttachScreen = true,
+                    autoAttachScreen = mode != YueAiKeyStore.ASSIST_MODE_VOICE,
                     autoVoice = true,
                     overlayMode = true
                 ).apply {
