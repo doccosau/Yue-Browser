@@ -324,9 +324,14 @@ class YueSkillsAgentsTest {
             assertEquals("lunar", (r as YueLocalActionRouter.RouteResult.Handled).card?.kind)
             assertTrue(!r.card?.metaJson.isNullOrBlank())
         }
-        // Specific future/past lunar dates must NOT be hijacked as today's lunar card.
+        // Specific future/past lunar dates must NOT be hijacked as today's lunar card;
+        // explicit dd/mm lunar dates are converted accurately offline (0 token).
         assertTrue(YueLocalActionRouter.tryHandle(ctx, "rằm tháng giêng năm nay là ngày mấy dương lịch") is YueLocalActionRouter.RouteResult.NotHandled)
-        assertTrue(YueLocalActionRouter.tryHandle(ctx, "ngày giỗ ông 12/3 âm lịch") is YueLocalActionRouter.RouteResult.NotHandled)
+        val gio = YueLocalActionRouter.tryHandle(ctx, "ngày giỗ ông 12/3 âm lịch") as YueLocalActionRouter.RouteResult.Handled
+        assertEquals("lunar", gio.card?.kind)
+        val gioMeta = JSONObject(gio.card!!.metaJson)
+        assertEquals(12, gioMeta.optInt("lunar_day"))
+        assertEquals(3, gioMeta.optInt("lunar_month"))
 
         val palette = YueTheme.resolve(ctx, incognito = false, overrideUiMode = 1)
         val weatherCard = AgentActionCard(
@@ -497,7 +502,10 @@ class YueSkillsAgentsTest {
         assertNotNull(YueReminders.add(ctx, "Gia vang", now + 60_000L, "ai_daily", "gia vang sjc"))
         assertNotNull(YueReminders.add(ctx, "Ty gia", now + 120_000L, "ai_daily", "ty gia usd"))
         assertNotNull(YueReminders.add(ctx, "Tin cong nghe", now + 180_000L, "ai_weekly", "tin AI moi"))
-        assertNull(YueReminders.add(ctx, "Vuot tran 4", now + 240_000L, "ai_daily", "vuot muc"))
+        assertNotNull(YueReminders.add(ctx, "Thoi tiet", now + 200_000L, "ai_daily", "thoi tiet hom nay"))
+        assertNotNull(YueReminders.add(ctx, "Chung khoan", now + 210_000L, "ai_daily", "vnindex"))
+        assertNotNull(YueReminders.add(ctx, "Bong da", now + 220_000L, "ai_weekly", "lich thi dau"))
+        assertNull(YueReminders.add(ctx, "Vuot tran 7", now + 240_000L, "ai_daily", "vuot muc"))
 
         val dailyPlain = YueReminders.add(ctx, "Tap the duc", now + 300_000L, "daily")!!
         val oneShot = YueReminders.add(ctx, "Mua sua", now + 360_000L)!!
@@ -517,6 +525,8 @@ class YueSkillsAgentsTest {
         assertNull(repo.recordPromptPatternAndSuggestSkill(p, alreadyMatched = false))
         assertNotNull(repo.recordPromptPatternAndSuggestSkill(p, alreadyMatched = false))
         assertNull(repo.recordPromptPatternAndSuggestSkill(p, alreadyMatched = false))
+        // Clean up reminders created by this test so the shared singleton DB helper stays hermetic
+        for (r in YueReminders.list(ctx)) YueReminders.cancel(ctx, r.id)
     }
 
     @Test

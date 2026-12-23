@@ -167,5 +167,39 @@ class YueAiPolicyTest {
         assertEquals(40, kept.size + dropped.size)
     }
 
+    @Test fun freeAiProviderRoutesAndFiltersFreeModels() {
+        assertEquals(AiProvider.FREEAI, AiProvider.fromId("freeai"))
+        assertTrue(AiProvider.FREEAI.hasFreeTierWithoutCard)
+        assertTrue(YueAiRouter.isFreeModel(AiProvider.FREEAI, "auto/chat:free"))
+        assertTrue(YueAiRouter.isFreeModel(AiProvider.FREEAI, "auto/reasoning:free"))
+        assertFalse(YueAiRouter.isFreeModel(AiProvider.FREEAI, "paid/model-x"))
+        assertTrue(YueAiRouter.poolOrder(AiProvider.GEMINI, true) { it == AiProvider.FREEAI }.contains(AiProvider.FREEAI))
+        val parsed = YueAiModelCatalog.parse(
+            AiProvider.FREEAI,
+            """{"data":[{"id":"auto/chat:free","free":true},{"id":"auto/reasoning:free","free":true},{"id":"paid/pro","free":false}]}"""
+        )
+        assertEquals(listOf("auto/chat:free", "auto/reasoning:free"), parsed)
+    }
+
+    @Test fun freeAiReasoningEffortAndLatencySummary() {
+        assertEquals("low", YueAiRouter.freeAiReasoningEffort("auto/reasoning:free", AiEffort.QUICK))
+        assertEquals("medium", YueAiRouter.freeAiReasoningEffort("auto/reasoning:free", AiEffort.BALANCED))
+        assertEquals("high", YueAiRouter.freeAiReasoningEffort("auto/reasoning:free", AiEffort.DEEP))
+        assertNull(YueAiRouter.freeAiReasoningEffort("auto/chat:free", AiEffort.DEEP))
+
+        val rows = listOf(
+            YueAiLatencyStats.TurnStat(1L, "groq", "m1", 600L, 1800L),
+            YueAiLatencyStats.TurnStat(2L, "groq", "m1", 400L, 1200L),
+            YueAiLatencyStats.TurnStat(3L, "freeai", "auto/chat:free", 900L, 2500L)
+        )
+        val sum = YueAiLatencyStats.summarize(rows)
+        assertEquals(2, sum.size)
+        assertEquals("groq", sum[0].providerId)
+        assertEquals(2, sum[0].count)
+        assertEquals(500L, sum[0].avgTtftMs)
+        assertEquals(1500L, sum[0].avgTotalMs)
+        assertEquals("freeai", sum[1].providerId)
+    }
+
     private fun msg(role: String, text: String) = AiMessage(0, 1, role, text)
 }

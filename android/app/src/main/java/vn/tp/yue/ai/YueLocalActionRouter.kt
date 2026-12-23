@@ -86,7 +86,7 @@ object YueLocalActionRouter {
     }
 
     private val TIME_RE = Regex("(?i)^(mấy giờ|may gio|bây giờ là mấy giờ|what time is it)\\??$")
-    private val DATE_RE = Regex("(?i)^(hôm nay ngày mấy|hom nay ngay may|ngày mấy|what date is it|today's date)\\??$")
+    private val DATE_RE = Regex("(?i)^(hôm nay ngày mấy|hom nay ngay may|ngày mấy|what date is it|today's date|lunar date today|today's lunar date)\\??$")
     private val LUNAR_TODAY_RE = Regex(
         "(?i)^(?:(?:xem|cho\\s+(?:anh|em|tôi|toi|mình|minh)\\s+xem|hỏi|hoi|tra|coi)\\s+)?(?:(?:hôm\\s+nay|hom\\s+nay|ngày\\s+hôm\\s+nay|ngay\\s+hom\\s+nay)\\s+)?(?:(?:là\\s+|la\\s+)?(?:ngày\\s+mấy|ngay\\s+may|mấy|may)\\s+)?(?:âm\\s+lịch|am\\s+lich|lịch\\s+âm|lich\\s+am|tiết\\s+khí|tiet\\s+khi|giờ\\s+hoàng\\s+đạo|gio\\s+hoang\\s+dao|ngày\\s+âm|ngay\\s+am|âm|am)(?:\\s+(?:hôm\\s+nay|hom\\s+nay|là\\s+ngày\\s+mấy|la\\s+ngay\\s+may|là\\s+mùng\\s+mấy|la\\s+mung\\s+may|ngày\\s+mấy|ngay\\s+may|là\\s+gì|la\\s+gi|thế\\s+nào|the\\s+nao|gì|gi|nào|nao))*\\s*\\??$"
     )
@@ -182,7 +182,7 @@ object YueLocalActionRouter {
             NQ_VAULT_RE.matches(c) || NQ_CHIEU_AM_RE.matches(c) || NQ_NAV_RE.matches(c) ||
             NQ_CTRL_RE.matches(c) || NQ_FAV_RE.matches(c) || NQ_SEEK_RE.matches(c) ||
             NQ_SLEEP_RE.matches(c) || NQ_QUEUE_RE.matches(c) || NQ_PLAY_RE.matches(c) ||
-            NQ_RITUAL_RE.matches(c) || YueNhacQuanCommand.parse(c) != null || (!QUESTION_CUE_RE.containsMatchIn(c) && OPEN_SETTING_PREFIX_RE.matches(c))
+            NQ_RITUAL_RE.matches(c) || YueNhacQuanCommand.parse(c) != null || YueOfflineSkillEngine.looksLikeEngineClause(c) || (!QUESTION_CUE_RE.containsMatchIn(c) && OPEN_SETTING_PREFIX_RE.matches(c))
     }
 
     /** Returns true when a spoken utterance politely ends the continuous voice loop without calling an LLM. */
@@ -364,6 +364,9 @@ object YueLocalActionRouter {
                 return RouteResult.Handled("Kết quả: $nativeRes", AgentActionCard("calc", nativeRes, input))
             }
         }
+
+        // Offline engine-backed skills (always run locally before LLM: 0 token, instant).
+        YueOfflineSkillEngine.tryHandleEngineSkill(ctx, input, pageUrl, pageTitle)?.let { return it }
 
         parseVietnameseDurationSeconds(normalize(input))?.let { (seconds, label) ->
             val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {

@@ -1,5 +1,30 @@
 # Nhật ký thay đổi — Yue Browser
 
+## `v1.2.4`
+
+Nâng cấp **Lên lịch tác vụ tự động kiểu ChatGPT (Scheduled Tasks)**, bổ sung nhà cung cấp **`FreeAI (Free Auto)`**, mở rộng **engine kỹ năng 0-API-key** và các tối ưu tốc độ / bộ nhớ — vẫn giữ chuẩn **100% an toàn với app ngân hàng VN / VNeID & Play Protect** *(không Accessibility, không NotificationListener, không SYSTEM_ALERT_WINDOW, không mic chạy nền, không foreground service cho lịch chạy)* và gọn **`6.74 MB`** (trần `7.00 MB`).
+
+- **Lên lịch tác vụ tự động kiểu ChatGPT (`YueScheduledTaskJob`, `YueReminders`, `YueAgentScheduling`, `YueAiChatActivity`, `YueAiSettingsPage`):**
+  - Chuyển thực thi tác vụ AI sang `JobScheduler` (`BIND_JOB_SERVICE`), loại bỏ lỗi bị Android / MagicOS hủy giữa chừng sau ~10s `goAsync()`.
+  - Sửa lỗi ép tác vụ 1 lần thành lặp hàng ngày: `""` / `"once"` giữ nguyên một lần và tự đánh dấu `done = 1` sau khi chạy; `"daily"` / `"weekly"` / `"monthly"` mới gắn `ai_*`.
+  - Lưu **toàn bộ kết quả** vào một phiên chat thật (`YueAiRepository`), ghi metadata (`paused`, `lastRunMs`, `lastSessionId`, `lastPreview`) trong SharedPreferences (giữ nguyên `DB_VERSION = 15`); bấm thông báo mở thẳng đúng phiên báo cáo qua `EXTRA_SESSION_ID`.
+  - Thêm giao diện quản lý đầy đủ trong **Cài đặt A Yue → Nhắc việc & Lịch tự động**: nút **Tạo lịch tự động** (prompt + giờ `HH:mm` + chu kỳ), hiển thị trạng thái tạm dừng / lần chạy gần nhất và menu thao tác (**Mở kết quả gần nhất**, **Chạy ngay**, **Tạm dừng / Tiếp tục**, **Xóa**).
+  - Nâng trần `MAX_AI_ROUTINES = 6`, `MAX_AI_RUNS_PER_DAY = 12`; tự fallback sang engine offline / tìm web 0-key nếu chưa nhập API key.
+  - Hỗ trợ hiểu câu nói tự nhiên (*"mỗi sáng 7h tóm tắt giá vàng"*, *"lên lịch..."*).
+- **Engine kỹ năng 0-API-key (`YueOfflineSkillEngine`, `YueAiActionCardView`):**
+  - Tự chạy trước LLM (0 token, tức thì) cho lịch âm / đổi ngày, xem ngày tốt theo mục đích & năm sinh, tứ trụ / tử vi, nhắc việc, theo dõi trang web, tìm bookmark/lịch sử/tab và thời tiết cơ bản.
+  - Khi chưa nhập API key: tự trả lời playbook hướng dẫn từ kỹ năng đã ký P-256, hỗ trợ **tìm kiếm web trực tiếp 0-key** (`YueAgentTools.webSearch`) và thẻ nâng cấp về trang Cài đặt AI.
+- **Bổ sung `FreeAI (Free Auto)` & tối ưu tốc độ (`YueAiConfig`, `YueAiRouter`, `YueAiModelCatalog`, `YueAiClient`, `YueAiLatencyStats`, `ai-manifest.json`):**
+  - Thêm provider `FreeAI` (`https://www.freeai.com/api/v1`) vào pool miễn phí tự failover, lọc chỉ model `:free` / `free=true` và tự gửi `reasoning_effort` (`low` / `medium` / `high`) cho model suy luận.
+  - Thêm bảng **Thống kê tốc độ thực tế** (TTFT trung bình, tổng thời gian trung bình, số lượt, nút đặt lại) lưu cục bộ 40 lượt gần nhất trong **Cài đặt A Yue → Dịch vụ AI**.
+  - Đã deploy live `yue-hub-worker` (`e514ca9c-ffc3-47da-b317-257d043e4252`) với cấu hình `freeai` trong `/ai-manifest.json`.
+- **Bộ nhớ & kiểm thử:**
+  - Wire `YueApp.onTrimMemory` để giải phóng cache favicon / theme khi app xuống nền (`UI_HIDDEN` / `BACKGROUND`).
+  - Bổ sung unit test cho `YueOfflineSkillEngine`, Scheduled Tasks (1 lần vs lặp lại, tạm dừng/tiếp tục), `FreeAI` (`reasoning_effort`, lọc model free) và `YueAiLatencyStats.summarize`; cách ly test dữ liệu `YueReminders`.
+  - Đồng bộ song ngữ EN/VI (`1426` keys, 0 emoji/symbol).
+
+---
+
 ## `v1.2.3`
 
 Nâng cấp toàn diện **A Yue** theo chuẩn **100% an toàn với app ngân hàng VN / VNeID & Google Play Protect** *(không Accessibility, không NotificationListener, không SYSTEM_ALERT_WINDOW, không mic chạy nền 24/7, không widget thừa)* — vẫn gọn **`6.72 MB`** (trần `7.00 MB`).

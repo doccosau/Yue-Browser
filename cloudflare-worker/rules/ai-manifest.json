@@ -106,6 +106,17 @@
         "openrouter/free"
       ]
     },
+    "freeai": {
+      "fast": [
+        "auto/chat:free",
+        "auto/coding:free"
+      ],
+      "smart": [
+        "auto/reasoning:free",
+        "auto/coding:free",
+        "auto/chat:free"
+      ]
+    },
     "nvidia": {
       "fast": [
         "z-ai/glm-5.3-flash",

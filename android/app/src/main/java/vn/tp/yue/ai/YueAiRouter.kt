@@ -38,7 +38,7 @@ object YueAiRouter {
 
     /** Services the pool may use on its own. Paid services only run when the user picks them as primary. */
     private val FREE_ORDER = listOf(
-        AiProvider.GEMINI, AiProvider.GROQ, AiProvider.MISTRAL, AiProvider.OPENROUTER, AiProvider.NVIDIA
+        AiProvider.GEMINI, AiProvider.GROQ, AiProvider.FREEAI, AiProvider.MISTRAL, AiProvider.OPENROUTER, AiProvider.NVIDIA
     )
 
     fun poolOrder(primary: AiProvider, failover: Boolean, hasKey: (AiProvider) -> Boolean): List<AiProvider> {
@@ -48,8 +48,11 @@ object YueAiRouter {
         return out
     }
 
-    fun isFreeModel(provider: AiProvider, model: String): Boolean =
-        provider != AiProvider.OPENROUTER || model == "openrouter/free" || model.endsWith(":free")
+    fun isFreeModel(provider: AiProvider, model: String): Boolean = when (provider) {
+        AiProvider.OPENROUTER -> model == "openrouter/free" || model.endsWith(":free")
+        AiProvider.FREEAI -> model.endsWith(":free") || model.startsWith("auto/")
+        else -> true
+    }
 
     fun isLite(model: String): Boolean =
         model.contains("lite") || model.contains("-20b") || model.contains("lightning")
@@ -59,6 +62,7 @@ object YueAiRouter {
         AiProvider.GROQ -> model.contains("qwen3.8")
         AiProvider.MISTRAL -> model.contains("small") || model.contains("medium")
         AiProvider.OPENROUTER -> model == "openrouter/free" || model.contains("gemma-4") || model.contains("-vl") || model.contains("omni")
+        AiProvider.FREEAI -> model == "auto/chat:free" || model == "auto"
         AiProvider.NVIDIA -> model.contains("-vl") || model.contains("omni")
     }
 
@@ -101,6 +105,16 @@ object YueAiRouter {
         else -> null
     }
 
+    /** FreeAI supports `reasoning_effort` (`low`/`medium`/`high`) on `auto/reasoning:free`. */
+    fun freeAiReasoningEffort(model: String, effort: AiEffort): String? {
+        if (!model.contains("reasoning", ignoreCase = true)) return null
+        return when (effort) {
+            AiEffort.QUICK -> "low"
+            AiEffort.BALANCED -> "medium"
+            AiEffort.DEEP -> "high"
+        }
+    }
+
     fun readTimeoutMs(effort: AiEffort): Int = when (effort) {
         AiEffort.QUICK -> 18_000
         AiEffort.BALANCED -> 28_000
@@ -113,7 +127,7 @@ object YueAiRouter {
      */
     fun firstEventTimeoutMs(route: AiRoute, effort: AiEffort, pinnedSmart: Boolean, promptChars: Int): Long {
         val base = when {
-            route.provider == AiProvider.OPENROUTER || route.provider == AiProvider.NVIDIA -> 14_000L
+            route.provider == AiProvider.OPENROUTER || route.provider == AiProvider.NVIDIA || route.provider == AiProvider.FREEAI -> 14_000L
             effort == AiEffort.DEEP && pinnedSmart -> 18_000L
             effort == AiEffort.DEEP && isLite(route.model) -> 12_000L
             else -> 7_000L

@@ -39,10 +39,10 @@ object YueAgentScheduling {
         val text = args.optString("text").trim()
         if (text.isEmpty()) return fail("Missing text: ask the user what to remind")
         val repeatRaw = args.optString("repeat").trim().lowercase(Locale.ROOT)
-        val aiPrompt = args.optString("ai_prompt").trim().take(200)
+        val aiPrompt = args.optString("ai_prompt").trim().take(400)
+        // Respect explicit once vs recurring: never silently turn a one-time AI task into daily!
         val repeatRule = when (repeatRaw) {
-            "daily", "weekly", "monthly" -> if (aiPrompt.isNotEmpty() && repeatRaw != "monthly") "ai_$repeatRaw" else repeatRaw
-            "", "once" -> if (aiPrompt.isNotEmpty()) "ai_daily" else ""
+            "daily", "weekly", "monthly" -> if (aiPrompt.isNotEmpty()) "ai_$repeatRaw" else repeatRaw
             else -> ""
         }
         val now = System.currentTimeMillis()

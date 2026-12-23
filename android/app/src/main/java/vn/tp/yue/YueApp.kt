@@ -91,6 +91,16 @@ class YueApp : Application(), Application.ActivityLifecycleCallbacks {
     override fun onActivitySaveInstanceState(a: Activity, outState: Bundle) {}
     override fun onActivityDestroyed(a: Activity) {}
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN || level >= TRIM_MEMORY_BACKGROUND) {
+            runCatching { vn.tp.yue.data.YueFavicons.clearAll(applicationContext) }
+        }
+        if (level >= TRIM_MEMORY_BACKGROUND && !isIncognitoProcess) {
+            runCatching { vn.tp.yue.ui.YueThemeEngine.invalidateCache() }
+        }
+    }
+
     companion object {
         @Volatile
         var isIncognitoProcess: Boolean = false

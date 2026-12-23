@@ -93,6 +93,11 @@ object YueAiModelCatalog {
                     val params = o.optJSONArray("supported_parameters")
                     if (YueAiRouter.isFreeModel(provider, id) && params != null && contains(params, "tools")) out.add(id)
                 }
+                AiProvider.FREEAI -> {
+                    val id = o.optString("id")
+                    val isFree = o.optBoolean("free", false) || YueAiRouter.isFreeModel(provider, id)
+                    if (isFree) out.add(id)
+                }
                 else -> out.add(o.optString("id"))
             }
         }

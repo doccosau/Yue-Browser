@@ -677,6 +677,18 @@ object YueAiActionCardView {
         if (card.actionUrl.isBlank() && card.actionPackage.isBlank()) return
         view.setOnClickListener {
             if (card.actionUrl.isNotBlank()) {
+                if (card.actionUrl == vn.tp.yue.ai.YueOfflineSkillEngine.INTERNAL_AI_SETTINGS_URI) {
+                    ctx.startActivity(
+                        YueSettingsActivity.createIntent(ctx, YueSettingsActivity.PAGE_KEY_AI_SERVICES)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    return@setOnClickListener
+                }
+                if (card.actionUrl.startsWith(vn.tp.yue.ai.YueOfflineSkillEngine.INTERNAL_DEVICE_SETTING_PREFIX)) {
+                    val target = card.actionUrl.removePrefix(vn.tp.yue.ai.YueOfflineSkillEngine.INTERNAL_DEVICE_SETTING_PREFIX)
+                    vn.tp.yue.ai.YueLocalActionRouter.executeDeviceAction(ctx, "settings", target)
+                    return@setOnClickListener
+                }
                 val uri = Uri.parse(card.actionUrl)
                 val isHttp = uri.scheme.equals("http", true) || uri.scheme.equals("https", true)
                 if (isHttp && card.actionPackage.isBlank()) {

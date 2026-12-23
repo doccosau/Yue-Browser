@@ -1088,6 +1088,12 @@ class YueAiChatActivity : Activity() {
             handleSharedIntent(inIntent)
             return
         }
+        val openSessionId = inIntent.getLongExtra(EXTRA_SESSION_ID, -1L)
+        if (openSessionId > 0L && repo.getMessages(openSessionId).isNotEmpty()) {
+            loadSession(openSessionId)
+            updateModeChips()
+            return
+        }
         val pageUrl = inIntent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
         val pageTitle = inIntent.getStringExtra(EXTRA_PAGE_TITLE).orEmpty()
         val pageExcerpt = inIntent.getStringExtra(EXTRA_PAGE_EXCERPT).orEmpty()
@@ -1607,6 +1613,28 @@ class YueAiChatActivity : Activity() {
                     return@launch
                 }
             }
+            if (!hasAnyConfiguredApiKey()) {
+                val offlineFallback = if (imagePayload.isNullOrBlank()) {
+                    vn.tp.yue.ai.YueOfflineSkillEngine.tryHandleNoKeyWeather(this@YueAiChatActivity, effectivePrompt)
+                        ?: vn.tp.yue.ai.YueOfflineSkillEngine.tryHandleZeroKeyWebSearch(this@YueAiChatActivity, effectivePrompt)
+                        ?: vn.tp.yue.ai.YueOfflineSkillEngine.tryAnswerPlaybook(this@YueAiChatActivity, matchedSkills, effectivePrompt)
+                        ?: vn.tp.yue.ai.YueOfflineSkillEngine.buildNoKeyUpgradeResult(hasImage = false)
+                } else {
+                    vn.tp.yue.ai.YueOfflineSkillEngine.buildNoKeyUpgradeResult(hasImage = true)
+                }
+                pendingCards.addAll(offlineFallback.allCards())
+                saveAssistantTurn(currentSessionId, offlineFallback.replyText)
+                if (speakStream && !offlineFallback.suppressTts) {
+                    voiceEngine.feedStreamingDelta(offlineFallback.replyText)
+                    voiceEngine.finishStreamingSession()
+                }
+                statusLineTv.visibility = View.GONE
+                finalizeStreamingBubble(offlineFallback.replyText, "")
+                activeJob = null
+                updateSendButton(false)
+                refreshGlowState()
+                return@launch
+            }
             var suppressTtsThisTurn = false
             var ttsSentIdx = 0
             try {
@@ -2015,8 +2043,7 @@ class YueAiChatActivity : Activity() {
         hintTv.postDelayed(companionTicker, 6_500L)
         emptyStateBox.addView(hero)
 
-        val configuredProviders = YueAiKeyStore.getConfiguredPoolProviders(this)
-        val hasAnyKey = configuredProviders.any { it == AiProvider.CUSTOM || YueAiKeyStore.hasAnyKey(this, it) }
+        val hasAnyKey = hasAnyConfiguredApiKey()
         if (!hasAnyKey) {
             val setupCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -2125,6 +2152,12 @@ class YueAiChatActivity : Activity() {
                     getString(R.string.ai_starter_page_2)
                 )
             }
+            !hasAnyKey -> listOf(
+                getString(R.string.ai_zero_key_starter_1),
+                getString(R.string.ai_zero_key_starter_2),
+                getString(R.string.ai_zero_key_starter_3),
+                getString(R.string.ai_zero_key_starter_4)
+            )
             else -> listOf(
                 getString(R.string.ai_starter_ritual),
                 getString(R.string.ai_changelog_starter),
@@ -2155,6 +2188,11 @@ class YueAiChatActivity : Activity() {
                 }
             })
         }
+    }
+
+    private fun hasAnyConfiguredApiKey(): Boolean {
+        val configuredProviders = YueAiKeyStore.getConfiguredPoolProviders(this)
+        return configuredProviders.any { it == AiProvider.CUSTOM || YueAiKeyStore.hasAnyKey(this, it) }
     }
 
     private fun renderMessages() {
@@ -2498,6 +2536,7 @@ class YueAiChatActivity : Activity() {
         const val EXTRA_PAGE_EXCERPT = "yue_ai_page_excerpt"
         const val EXTRA_SCREENSHOT_PATH = "yue_ai_screenshot_path"
         const val EXTRA_AUTO_ATTACH_SCREEN = "yue_ai_auto_attach_screen"
+        const val EXTRA_SESSION_ID = "yue_ai_session_id"
 
         internal enum class PageContextKind { FOREIGN, SHOPPING, VIDEO, ARTICLE, GENERAL }
 

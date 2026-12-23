@@ -37,6 +37,15 @@ enum class AiProvider(
         keyHelpUrl = "https://openrouter.ai/keys",
         hasFreeTierWithoutCard = true
     ),
+    FREEAI(
+        id = "freeai",
+        displayName = "FreeAI (Free Auto)",
+        defaultBaseUrl = "https://www.freeai.com/api/v1",
+        defaultFastModels = listOf("auto/chat:free", "auto/coding:free"),
+        defaultSmartModels = listOf("auto/reasoning:free", "auto/coding:free", "auto/chat:free"),
+        keyHelpUrl = "https://www.freeai.com/account/?tab=api",
+        hasFreeTierWithoutCard = true
+    ),
     NVIDIA(
         id = "nvidia",
         displayName = "NVIDIA NIM (Free Dev)",

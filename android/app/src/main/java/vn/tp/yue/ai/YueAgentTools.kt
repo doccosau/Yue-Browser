@@ -597,7 +597,7 @@ object YueAgentTools {
     }
 
     /** Free public web search via DuckDuckGo HTML Lite (cached 15m + circuit-breaker). */
-    private fun webSearch(ctx: Context, rawQuery: String): ToolExecResult {
+    internal fun webSearch(ctx: Context, rawQuery: String): ToolExecResult {
         val q = rawQuery.trim()
         if (q.isEmpty()) return ToolExecResult(JSONObject().put("ok", false).put("error", "Empty query"))
         if (YueAiEcosystemKnowledge.isYueSelfSearchQuery(q)) {

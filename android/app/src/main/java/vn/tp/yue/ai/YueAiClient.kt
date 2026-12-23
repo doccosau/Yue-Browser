@@ -378,6 +378,8 @@ object YueAiClient {
         val firstEventMs = if (!hasFallback) 0L else YueAiRouter.firstEventTimeoutMs(
             route, run.effort, run.pinnedSmart, run.systemPrompt.length + run.turns.sumOf { turnChars(it) }
         ) + if (run.hasImage) IMAGE_UPLOAD_GRACE_MS else 0L
+        val tStartMs = System.currentTimeMillis()
+        var firstTextMs = 0L
         val headers = postSse(url, route, body, YueAiRouter.readTimeoutMs(run.effort), firstEventMs) { json ->
             if (json == "[DONE]") {
                 if (finish.isEmpty()) finish = "stop"
@@ -388,7 +390,13 @@ object YueAiClient {
             for (i in 0 until events.length()) {
                 val ev = events.optJSONObject(i) ?: continue
                 when (ev.optString("type")) {
-                    "text" -> emit(run, gate.feed(ev.optString("text")))
+                    "text" -> {
+                        val chunk = gate.feed(ev.optString("text"))
+                        if (firstTextMs == 0L && chunk.isNotEmpty()) {
+                            firstTextMs = (System.currentTimeMillis() - tStartMs).coerceAtLeast(1L)
+                        }
+                        emit(run, chunk)
+                    }
                     "tool_call" -> {
                         val idx = if (isGemini) geminiIndex++ else ev.optInt("index")
                         val old = names[idx]
@@ -413,6 +421,10 @@ object YueAiClient {
             route.provider, route.key, route.model, tokens,
             headers["x-ratelimit-limit-requests"]?.toIntOrNull()?.takeIf { route.provider == AiProvider.GROQ } ?: 0
         )
+        val totalMs = (System.currentTimeMillis() - tStartMs).coerceAtLeast(1L)
+        if (firstTextMs > 0L) {
+            YueAiLatencyStats.record(run.ctx, route.provider.id, route.model, firstTextMs, totalMs)
+        }
 
         val native = names.entries.filter { it.value.name.isNotEmpty() }.map { (idx, c) ->
             c.copy(
@@ -686,6 +698,8 @@ object YueAiClient {
         if (route.provider == AiProvider.GROQ && useThinking) {
             YueAiRouter.groqReasoningEffort(route.model, run.effort)?.let { body.put("reasoning_effort", it) }
             if (route.model.contains("gpt-oss")) body.put("include_reasoning", false)
+        } else if (route.provider == AiProvider.FREEAI) {
+            YueAiRouter.freeAiReasoningEffort(route.model, run.effort)?.let { body.put("reasoning_effort", it) }
         }
         if (nativeTools) {
             body.put("tools", YueAgentTools.openAiToolsArray(tools))

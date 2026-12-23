@@ -20,7 +20,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.tp.yue.R
 import vn.tp.yue.ai.AiModelTier
 import vn.tp.yue.ai.AiPersona
@@ -28,6 +30,7 @@ import vn.tp.yue.ai.AiProvider
 import vn.tp.yue.ai.YueAgentMacros
 import vn.tp.yue.ai.YueAiClient
 import vn.tp.yue.ai.YueAiKeyStore
+import vn.tp.yue.ai.YueAiLatencyStats
 import vn.tp.yue.ai.YueAiRepository
 import vn.tp.yue.ai.YueAiVoiceEngine
 import vn.tp.yue.ai.YueDailyBrief
@@ -490,6 +493,23 @@ internal class YueAiSettingsPage(
                 YueAiKeyStore.setCrossProviderFailover(act, it)
             })
         }
+        val latencyStats = YueAiLatencyStats.summaries(act)
+        if (latencyStats.isNotEmpty()) {
+            section(R.string.ai_sec_speed_stats)
+            card {
+                for (st in latencyStats.take(6)) {
+                    val pLabel = AiProvider.entries.firstOrNull { it.id == st.providerId }?.displayName ?: st.providerId
+                    val title = if (st.model.isNotBlank()) "$pLabel \u2022 ${st.model}" else pLabel
+                    val sub = act.getString(R.string.ai_speed_stats_row, st.avgTtftMs, st.avgTotalMs, st.count)
+                    row(act.buildNavRow(YueIcons.CLOCK, title, sub) { })
+                }
+                row(act.buildActionRow(YueIcons.TRASH, str(R.string.ai_speed_stats_clear), str(R.string.ai_speed_stats_clear_sub), danger = false) {
+                    YueAiLatencyStats.clear(act)
+                    YueToast.show(act, str(R.string.ai_speed_stats_cleared))
+                    refresh()
+                })
+            }
+        }
         listCol.addView(footnote(str(R.string.ai_free_tier_privacy)))
     }
 
@@ -607,6 +627,7 @@ internal class YueAiSettingsPage(
         AiProvider.GEMINI -> R.string.ai_service_gemini_hint
         AiProvider.GROQ -> R.string.ai_service_groq_hint
         AiProvider.OPENROUTER -> R.string.ai_service_openrouter_hint
+        AiProvider.FREEAI -> R.string.ai_service_freeai_hint
         AiProvider.NVIDIA -> R.string.ai_service_nvidia_hint
         AiProvider.MISTRAL -> R.string.ai_service_mistral_hint
         AiProvider.DEEPSEEK -> R.string.ai_service_deepseek_hint
@@ -852,6 +873,11 @@ internal class YueAiSettingsPage(
             }
         }
         notificationsBlock()
+        card {
+            row(act.buildActionRow(YueIcons.PLUS, str(R.string.ai_sched_add), str(R.string.ai_sched_add_sub), danger = false) {
+                showCreateScheduledTaskDialog()
+            })
+        }
         val list = YueReminders.list(act)
         if (list.isEmpty()) {
             listCol.addView(note(str(R.string.ai_reminders_empty)).apply { setPadding(dp(12f), dp(12f), dp(12f), dp(4f)) })
@@ -860,19 +886,141 @@ internal class YueAiSettingsPage(
         section(R.string.ai_reminders_upcoming)
         card {
             for (r in list) {
+                val meta = YueReminders.getMeta(act, r.id)
                 val repTag = when (r.repeatRule) {
                     "daily" -> str(R.string.ai_repeat_daily)
                     "weekly" -> str(R.string.ai_repeat_weekly)
                     "monthly" -> str(R.string.ai_repeat_monthly)
-                    "ai_daily", "ai_weekly" -> str(R.string.ai_repeat_ai)
-                    else -> ""
+                    "ai_daily" -> "${str(R.string.ai_repeat_ai)} \u2022 ${str(R.string.ai_repeat_daily)}"
+                    "ai_weekly" -> "${str(R.string.ai_repeat_ai)} \u2022 ${str(R.string.ai_repeat_weekly)}"
+                    "ai_monthly" -> "${str(R.string.ai_repeat_ai)} \u2022 ${str(R.string.ai_repeat_monthly)}"
+                    else -> if (r.aiPrompt.isNotBlank()) str(R.string.ai_repeat_once_ai) else ""
                 }
-                val sub = if (repTag.isNotEmpty()) "${YueReminders.formatDue(act, r.dueMs)} \u2022 $repTag" else YueReminders.formatDue(act, r.dueMs)
-                row(itemRow(YueIcons.BELL, r.text, sub, null) {
+                val parts = ArrayList<String>()
+                parts += YueReminders.formatDue(act, r.dueMs)
+                if (repTag.isNotEmpty()) parts += repTag
+                if (meta.paused) parts += str(R.string.ai_sched_paused)
+                if (meta.lastRunMs > 0L) parts += act.getString(R.string.ai_sched_last_run, YueReminders.formatDue(act, meta.lastRunMs))
+                val icon = if (meta.paused) YueIcons.PAUSE else if (r.aiPrompt.isNotBlank()) YueIcons.AI_SPARK else YueIcons.BELL
+                row(itemRow(icon, r.text, parts.joinToString(" \u2022 "), onClick = {
+                    showScheduledTaskActions(r, meta)
+                }) {
                     confirmDelete(r.text) { YueReminders.cancel(act, r.id); refresh() }
                 })
             }
         }
+    }
+
+    private fun showCreateScheduledTaskDialog() {
+        YueDialogs.showDualInput(
+            ctx = act,
+            title = str(R.string.ai_sched_add),
+            hint1 = str(R.string.ai_sched_prompt_hint),
+            val1 = "",
+            hint2 = str(R.string.ai_sched_time_hint),
+            val2 = "07:00",
+            positiveText = str(R.string.ai_sched_next),
+            negativeText = str(R.string.cancel),
+            iconPath = YueIcons.CLOCK,
+            palette = palette
+        ) { rawPrompt, rawTime ->
+            val prompt = rawPrompt.trim()
+            if (prompt.isEmpty()) {
+                YueToast.show(act, str(R.string.ai_sched_invalid), YueToast.Kind.ERROR)
+                return@showDualInput
+            }
+            val dueMs = parseScheduledTimeMs(rawTime.trim())
+            val repeatLabels = listOf(
+                str(R.string.ai_sched_repeat_once),
+                str(R.string.ai_repeat_daily),
+                str(R.string.ai_repeat_weekly),
+                str(R.string.ai_repeat_monthly)
+            )
+            val repeatValues = listOf("", "ai_daily", "ai_weekly", "ai_monthly")
+            YueDialogs.showSingleChoice(
+                ctx = act,
+                title = str(R.string.ai_sched_repeat_title),
+                options = repeatLabels,
+                selectedIndex = 1,
+                iconPath = YueIcons.CLOCK,
+                palette = palette
+            ) { idx ->
+                val rule = repeatValues.getOrElse(idx) { "ai_daily" }
+                val saved = YueReminders.add(
+                    ctx = act,
+                    text = prompt.take(80),
+                    dueMs = dueMs,
+                    repeatRule = rule,
+                    aiPrompt = prompt
+                )
+                if (saved == null) {
+                    YueToast.show(act, str(R.string.ai_sched_limit), YueToast.Kind.ERROR)
+                } else {
+                    YueToast.show(act, act.getString(R.string.ai_sched_saved, YueReminders.formatDue(act, dueMs)))
+                    refresh()
+                }
+            }
+        }
+    }
+
+    private fun parseScheduledTimeMs(rawTime: String): Long {
+        val m = Regex("^(\\d{1,2}):(\\d{2})$").matchEntire(rawTime)
+        val cal = java.util.Calendar.getInstance()
+        val now = cal.timeInMillis
+        if (m != null) {
+            val h = m.groupValues[1].toInt().coerceIn(0, 23)
+            val min = m.groupValues[2].toInt().coerceIn(0, 59)
+            cal.set(java.util.Calendar.HOUR_OF_DAY, h)
+            cal.set(java.util.Calendar.MINUTE, min)
+            cal.set(java.util.Calendar.SECOND, 0)
+            cal.set(java.util.Calendar.MILLISECOND, 0)
+            if (cal.timeInMillis <= now + 30_000L) {
+                cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+            }
+            return cal.timeInMillis
+        }
+        return now + 3_600_000L
+    }
+
+    private fun showScheduledTaskActions(r: YueReminders.Reminder, meta: YueReminders.TaskMeta) {
+        val items = ArrayList<YueDialogs.MenuItem>()
+        if (meta.lastSessionId > 0L) {
+            items += YueDialogs.MenuItem(str(R.string.ai_sched_open_last), YueIcons.AI_SPARK) {
+                openAiSession(meta.lastSessionId)
+            }
+        }
+        items += YueDialogs.MenuItem(str(R.string.ai_sched_run_now), YueIcons.PLAY) {
+            YueToast.show(act, str(R.string.ai_sched_running))
+            uiScope.launch {
+                val sid = withContext(Dispatchers.IO) {
+                    YueReminders.executeScheduledAiTask(act, r.id, forceRun = true)
+                }
+                if (sid > 0L) {
+                    refresh()
+                    openAiSession(sid)
+                } else {
+                    YueToast.show(act, str(R.string.ai_sched_run_failed), YueToast.Kind.ERROR)
+                }
+            }
+        }
+        items += YueDialogs.MenuItem(
+            str(if (meta.paused) R.string.ai_sched_resume else R.string.ai_sched_pause),
+            if (meta.paused) YueIcons.PLAY else YueIcons.PAUSE
+        ) {
+            YueReminders.setPaused(act, r.id, !meta.paused)
+            refresh()
+        }
+        items += YueDialogs.MenuItem(str(R.string.delete), YueIcons.TRASH, danger = true) {
+            confirmDelete(r.text) { YueReminders.cancel(act, r.id); refresh() }
+        }
+        val subtitle = meta.lastPreview.ifBlank { YueReminders.formatDue(act, r.dueMs) }
+        YueDialogs.showActionMenu(act, r.text, items, subtitle = subtitle, iconPath = YueIcons.CLOCK, palette = palette)
+    }
+
+    private fun openAiSession(sessionId: Long) {
+        act.startActivity(Intent(act, YueAiChatActivity::class.java).apply {
+            putExtra(YueAiChatActivity.EXTRA_SESSION_ID, sessionId)
+        })
     }
 
     fun watches() {
