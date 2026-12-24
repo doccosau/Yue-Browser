@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 use crate::dns_vpn::doh::{self, DohResolver, SHARED_TLS_CONFIG};
 
 const MAX_CLIENTS: usize = 256;
-const CONNECT_TIMEOUT: Duration = Duration::from_millis(5000);
-const ANSWER_TIMEOUT: Duration = Duration::from_millis(7000);
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(4000);
+const ANSWER_TIMEOUT: Duration = Duration::from_millis(4000);
 const TOTAL_BUDGET: Duration = Duration::from_secs(20);
 
 static PORT: AtomicU16 = AtomicU16::new(0);
@@ -385,18 +385,40 @@ fn send_greeting(s: &mut TcpStream, hello: &[u8], how: Split) -> std::io::Result
     s.write_all(&b)
 }
 
+fn split_order(host: &str) -> [Split; 2] {
+    // Prefer two TLS records by default: TCP-reassembling ISP DPI drops Split::Segments
+    // silently until timeout, whereas servers rejecting two records reply with alert 0x15 quickly.
+    let known = LAST_GOOD.lock().ok().and_then(|m| m.get(host).copied());
+    if known == Some(Split::Segments) {
+        [Split::Segments, Split::Records]
+    } else {
+        [Split::Records, Split::Segments]
+    }
+}
+
+fn remember_good(host: &str, how: Split) {
+    if let Ok(mut m) = LAST_GOOD.lock() {
+        if m.len() > 512 {
+            m.clear();
+        }
+        m.insert(host.to_string(), how);
+    }
+}
+
 /// Connects and greets, trying each address and each way to cut until the site answers.
 /// Safe to repeat: nothing but the greeting has been sent before the first answer.
 fn greet(host: &str, ips: &[IpAddr], port: u16, hello: &[u8]) -> Option<(TcpStream, Vec<u8>)> {
     let t0 = Instant::now();
-    let known = LAST_GOOD.lock().ok().and_then(|m| m.get(host).copied());
-    let order = if known == Some(Split::Records) { [Split::Records, Split::Segments] } else { [Split::Segments, Split::Records] };
-    for how in order {
-        for ip in ips {
+    let order = split_order(host);
+    for ip in ips {
+        for how in order {
             if t0.elapsed() > TOTAL_BUDGET {
                 return None;
             }
-            let Ok(mut s) = TcpStream::connect_timeout(&SocketAddr::new(*ip, port), CONNECT_TIMEOUT) else { continue };
+            let Ok(mut s) = TcpStream::connect_timeout(&SocketAddr::new(*ip, port), CONNECT_TIMEOUT) else {
+                // This IP itself is unreachable; skip trying the second split mode on it.
+                break;
+            };
             let _ = s.set_nodelay(true);
             let _ = s.set_read_timeout(Some(ANSWER_TIMEOUT));
             if send_greeting(&mut s, hello, how).is_err() {
@@ -410,12 +432,7 @@ fn greet(host: &str, ips: &[IpAddr], port: u16, hello: &[u8]) -> Option<(TcpStre
                         continue;
                     }
                     first.truncate(n);
-                    if let Ok(mut m) = LAST_GOOD.lock() {
-                        if m.len() > 512 {
-                            m.clear();
-                        }
-                        m.insert(host.to_string(), how);
-                    }
+                    remember_good(host, how);
                     return Some((s, first));
                 }
                 _ => continue,
@@ -471,17 +488,23 @@ enum Reply {
     None,
 }
 
+const WRONG_DNS_TIMEOUT: Duration = Duration::from_millis(1800);
+
 fn handshake(host: &str, ip: IpAddr, how: Option<Split>) -> bool {
     shake(host, ip, how) == Reply::Valid
 }
 
 fn shake(host: &str, ip: IpAddr, how: Option<Split>) -> Reply {
+    shake_with_timeout(host, ip, how, ANSWER_TIMEOUT)
+}
+
+fn shake_with_timeout(host: &str, ip: IpAddr, how: Option<Split>, read_timeout: Duration) -> Reply {
     let Ok(name) = ServerName::try_from(host.to_string()) else { return Reply::None };
     let Ok(mut conn) = ClientConnection::new(SHARED_TLS_CONFIG.clone(), name) else { return Reply::None };
-    let Ok(mut s) = TcpStream::connect_timeout(&SocketAddr::new(ip, 443), CONNECT_TIMEOUT) else { return Reply::None };
+    let Ok(mut s) = TcpStream::connect_timeout(&SocketAddr::new(ip, 443), CONNECT_TIMEOUT.min(read_timeout)) else { return Reply::None };
     let _ = s.set_nodelay(true);
-    let _ = s.set_read_timeout(Some(ANSWER_TIMEOUT));
-    let _ = s.set_write_timeout(Some(CONNECT_TIMEOUT));
+    let _ = s.set_read_timeout(Some(read_timeout));
+    let _ = s.set_write_timeout(Some(CONNECT_TIMEOUT.min(read_timeout)));
     let mut hello = Vec::new();
     while conn.wants_write() {
         if conn.write_tls(&mut hello).is_err() {
@@ -530,13 +553,15 @@ pub fn diagnose(host: &str) -> &'static str {
             _ => {}
         }
     }
-    for how in [Split::Segments, Split::Records] {
-        if handshake(&host, real[0], Some(how)) {
-            if let Ok(mut m) = LAST_GOOD.lock() {
-                m.insert(host.clone(), how);
+    let order = split_order(&host);
+    for ip in real.iter().take(2).copied() {
+        for how in order {
+            if handshake(&host, ip, Some(how)) {
+                remember_good(&host, how);
+                let wrong_dns = sys_ok.map_or(true, |s| !real.contains(&s))
+                    && shake_with_timeout(&host, ip, None, WRONG_DNS_TIMEOUT) == Reply::Valid;
+                return if wrong_dns { "DNS" } else { "NAME" };
             }
-            let wrong_dns = sys_ok.map_or(true, |ip| !real.contains(&ip)) && handshake(&host, real[0], None);
-            return if wrong_dns { "DNS" } else { "NAME" };
         }
     }
     "DOWN"
@@ -621,11 +646,24 @@ mod tests {
         assert!(out.starts_with("HTTP/1.1 403"), "{out}");
     }
 
+    #[test]
+    fn prefers_records_split_unless_host_needs_segments() {
+        let h_default = "fresh-records-default.example";
+        assert_eq!(split_order(h_default), [Split::Records, Split::Segments]);
+
+        let h_seg = "legacy-segments-only.example";
+        remember_good(h_seg, Split::Segments);
+        assert_eq!(split_order(h_seg), [Split::Segments, Split::Records]);
+
+        remember_good(h_seg, Split::Records);
+        assert_eq!(split_order(h_seg), [Split::Records, Split::Segments]);
+    }
+
     /// Needs a network that blocks by name server: `cargo test net_bypass -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn live_diagnosis() {
-        for h in ["medium.com", "www.bbc.com", "example.com", "expired.badssl.com", "khong-co-trang-nay-yue.com"] {
+        for h in ["rou.video", "medium.com", "www.bbc.com", "example.com", "expired.badssl.com", "khong-co-trang-nay-yue.com"] {
             let t = Instant::now();
             println!("{h}: {} in {:?}", diagnose(h), t.elapsed());
         }

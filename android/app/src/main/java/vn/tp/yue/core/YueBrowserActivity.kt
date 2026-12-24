@@ -139,6 +139,7 @@ open class YueBrowserActivity : Activity() {
     private lateinit var errorTitleTv: TextView
     private lateinit var errorHostTv: TextView
     private lateinit var errorDescTv: TextView
+    private lateinit var errorBypassHintTv: TextView
     private lateinit var errorRetryBtn: TextView
     private lateinit var errorHomeBtn: TextView
     private lateinit var ntpView: YueNtpView
@@ -1074,7 +1075,23 @@ open class YueBrowserActivity : Activity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         errorCard.addView(errorDescTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = YueTheme.dp(this@YueBrowserActivity, 20f)
+            bottomMargin = YueTheme.dp(this@YueBrowserActivity, 12f)
+        })
+        errorBypassHintTv = YueTheme.text(this, getString(R.string.bypass_error_reenable_hint), 12f, palette.accent, medium = true).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            background = YueTheme.ripple(this@YueBrowserActivity, palette.accentSoft, 10f, palette.isDark)
+            setPadding(YueTheme.dp(this@YueBrowserActivity, 12f), YueTheme.dp(this@YueBrowserActivity, 8f), YueTheme.dp(this@YueBrowserActivity, 12f), YueTheme.dp(this@YueBrowserActivity, 8f))
+            setOnClickListener {
+                YueNetBypass.setState(this@YueBrowserActivity, YueNetBypass.STATE_ON)
+                val active = tabManager.activeTab() ?: return@setOnClickListener
+                active.loadErrorDesc = null
+                refreshUi()
+                active.webView?.loadUrl(active.url)
+            }
+        }
+        errorCard.addView(errorBypassHintTv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = YueTheme.dp(this@YueBrowserActivity, 14f)
         })
         errorRetryBtn = YueTheme.text(this, getString(R.string.error_page_retry), 14.5f, YueTheme.onAccent(palette), medium = true).apply {
             gravity = Gravity.CENTER
@@ -1113,6 +1130,8 @@ open class YueBrowserActivity : Activity() {
         errorTitleTv.setTextColor(palette.textPrimary)
         errorHostTv.setTextColor(palette.accent)
         errorDescTv.setTextColor(palette.textSecondary)
+        errorBypassHintTv.setTextColor(palette.accent)
+        errorBypassHintTv.background = YueTheme.ripple(this, palette.accentSoft, 10f, palette.isDark)
         errorRetryBtn.setTextColor(YueTheme.onAccent(palette))
         errorRetryBtn.background = YueTheme.ripple(this, palette.accent, 14f, palette.isDark)
         errorHomeBtn.setTextColor(palette.textPrimary)
@@ -2700,6 +2719,13 @@ open class YueBrowserActivity : Activity() {
             toolbarHost.resetScrollVisibility()
             errorHostTv.text = YueNative.nativeFormatDisplayHost(active.url).ifBlank { active.url }
             errorDescTv.text = active.loadErrorDesc ?: ""
+            val errDesc = active.loadErrorDesc.orEmpty()
+            val showBypassHint = YueNetBypass.state(this) == YueNetBypass.STATE_OFF &&
+                (active.url.startsWith("https://") || active.url.startsWith("http://")) &&
+                !YueNative.nativeIsLoopbackOrPrivate(active.url) &&
+                !errDesc.contains("ERR_ABORTED", ignoreCase = true) &&
+                !errDesc.contains("ERR_INVALID_URL", ignoreCase = true)
+            errorBypassHintTv.visibility = if (showBypassHint) View.VISIBLE else View.GONE
         }
         ntpView.visibility = if (active.isNtp) View.VISIBLE else View.GONE
         if (active.isNtp) {

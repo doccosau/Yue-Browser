@@ -1,5 +1,23 @@
 # Nhật ký thay đổi — Yue Browser
 
+## `v1.2.5`
+
+Nâng cấp lõi **vượt chặn nhà mạng toàn cục (`net_bypass.rs`)** cho mọi trang bị đầu độc DNS và chặn SNI DPI có ghép gói TCP (điển hình `rou.video` và các trang Cloudflare/CDN tương tự), bổ sung quản lý từng trang trong Cài đặt và gợi ý 1 chạm bật lại trên trang lỗi — vẫn giữ chuẩn **100% an toàn với app ngân hàng VN / VNeID & Play Protect** *(không VPN toàn máy, không thêm quyền mới, không giải mã HTTPS)* và gọn dưới trần **`7.00 MB`**.
+
+- **Lõi vượt chặn DPI/SNI nhanh & ổn định hơn (`rust/yue-core/src/net_bypass.rs`):**
+  - Đổi thứ tự mặc định sang **`[Split::Records, Split::Segments]`**: vượt ngay các ISP ghép gói TCP trong **`~0.1–0.5s`** thay vì treo `14–21s` ở `Split::Segments` (máy chủ cũ trả TLS alert `0x15` vẫn tự rơi về `Split::Segments` và nhớ theo host).
+  - Đổi vòng lặp `greet()` sang thử từng IP × cả 2 kiểu cắt, bỏ qua ngay IP không kết nối được, giảm timeout kết nối/phản hồi xuống `4s/4s`.
+  - Cho `diagnose()` kiểm tra tối đa **2 IP thật** và dùng timeout `1.8s` riêng cho bước phụ phân biệt `DNS` vs `NAME` (`WRONG_DNS_TIMEOUT`), giúp chẩn đoán nhanh gấp đôi.
+- **Quản lý danh sách trang bị chặn (`YueNetBypass`, `YueSettingsActivity`):**
+  - Thêm mục **Thêm trang bị chặn** trong **Cài đặt → Quyền riêng tư** (chuẩn hóa URL/tên miền qua `normalizeManualHost`, chặn IP nội bộ/`localhost`).
+  - Cho phép **xóa lẻ từng trang** trực tiếp từ danh sách (kèm nút **Quên tất cả** có xác nhận), hiển thị cả khi đang tạm tắt switch.
+- **Gợi ý bật lại 1 chạm trên trang lỗi (`YueBrowserActivity`):**
+  - Khi người dùng từng tắt *Mở trang bị nhà mạng chặn* (`STATE_OFF`) và gặp lỗi tải trên trang công khai `http(s)://`, hiện dòng gợi ý ngay dưới thông báo lỗi để 1 chạm bật lại và tải lại trang.
+- **Kiểm thử & song ngữ:**
+  - Đồng bộ thêm 6 key EN/VI (0 emoji/symbol), bổ sung unit test cho `split_order`, `normalizeManualHost` và kiểm chứng live `rou.video`, `medium.com`, `www.bbc.com`, `example.com`.
+
+---
+
 ## `v1.2.4`
 
 Nâng cấp **Lên lịch tác vụ tự động kiểu ChatGPT (Scheduled Tasks)**, bổ sung nhà cung cấp **`FreeAI (Free Auto)`**, mở rộng **engine kỹ năng 0-API-key** và các tối ưu tốc độ / bộ nhớ — vẫn giữ chuẩn **100% an toàn với app ngân hàng VN / VNeID & Play Protect** *(không Accessibility, không NotificationListener, không SYSTEM_ALERT_WINDOW, không mic chạy nền, không foreground service cho lịch chạy)* và gọn **`6.74 MB`** (trần `7.00 MB`).

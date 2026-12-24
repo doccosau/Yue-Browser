@@ -1255,6 +1255,12 @@
     <string name="bypass_setting_desc">Only blocked sites take the other route. Everything else connects as usual.</string>
     <string name="bypass_sites_title">Blocked sites found (%1$d)</string>
     <string name="bypass_sites_forget">Forget all</string>
+    <string name="bypass_add_title">Add blocked site</string>
+    <string name="bypass_add_sub">Manually route a domain blocked by your operator</string>
+    <string name="bypass_add_hint">Domain (e.g. example.com)</string>
+    <string name="bypass_add_invalid">Enter a valid public domain name.</string>
+    <string name="bypass_remove_one_msg">Remove %1$s from the blocked sites list?</string>
+    <string name="bypass_error_reenable_hint">Operator bypass is turned off. Tap to re-enable and retry.</string>
     <string name="ai_sec_automation">Automations</string>
     <string name="ai_row_reminders">Reminders</string>
     <string name="ai_row_watches">Watched pages</string>

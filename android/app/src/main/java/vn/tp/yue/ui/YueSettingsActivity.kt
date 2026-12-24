@@ -1638,25 +1638,82 @@ class YueSettingsActivity : Activity() {
             YueNetBypass.setState(this, if (checked) YueNetBypass.STATE_ON else YueNetBypass.STATE_OFF)
             renderCurrentPage(scrollToTop = false)
         })
+        appendToCard(protCard, buildActionRow(
+            YueIcons.PLUS,
+            getString(R.string.bypass_add_title),
+            getString(R.string.bypass_add_sub),
+            danger = false
+        ) {
+            YueDialogs.showTextInput(
+                ctx = this,
+                title = getString(R.string.bypass_add_title),
+                hint = getString(R.string.bypass_add_hint),
+                initialValue = "",
+                positiveText = getString(R.string.save),
+                negativeText = getString(R.string.cancel),
+                iconPath = YueIcons.UNLOCK,
+                palette = palette
+            ) { raw ->
+                val host = YueNetBypass.normalizeManualHost(raw)
+                if (host == null) {
+                    YueToast.show(this, getString(R.string.bypass_add_invalid), YueToast.Kind.ERROR)
+                } else {
+                    if (YueNetBypass.state(this) != YueNetBypass.STATE_ON) {
+                        YueNetBypass.setState(this, YueNetBypass.STATE_ON)
+                    }
+                    YueNetBypass.add(this, host, wholeSite = true) {
+                        renderCurrentPage(scrollToTop = false)
+                    }
+                }
+            }
+        })
         val bypassed = YueNetBypass.rememberedSites(this)
-        if (bypassed.isNotEmpty() && YueNetBypass.state(this) == YueNetBypass.STATE_ON) {
+        if (bypassed.isNotEmpty()) {
             appendToCard(protCard, buildNavRow(
                 YueIcons.HISTORY,
                 getString(R.string.bypass_sites_title, bypassed.size),
                 bypassed.take(4).joinToString(", ") { it.removePrefix(".") }
             ) {
-                YueDialogs.showConfirm(
+                val items = bypassed.map { entry ->
+                    val label = entry.removePrefix(".")
+                    YueDialogs.MenuItem(label, YueIcons.TRASH) {
+                        YueDialogs.showConfirm(
+                            ctx = this,
+                            title = getString(R.string.delete),
+                            message = getString(R.string.bypass_remove_one_msg, label),
+                            positiveText = getString(R.string.delete),
+                            negativeText = getString(R.string.cancel),
+                            iconPath = YueIcons.TRASH,
+                            danger = true,
+                            palette = palette,
+                            onPositive = {
+                                YueNetBypass.remove(this, entry)
+                                renderCurrentPage(scrollToTop = false)
+                            }
+                        )
+                    }
+                } + YueDialogs.MenuItem(getString(R.string.bypass_sites_forget), YueIcons.TRASH, danger = true) {
+                    YueDialogs.showConfirm(
+                        ctx = this,
+                        title = getString(R.string.bypass_sites_forget),
+                        message = bypassed.joinToString("\n") { it.removePrefix(".") },
+                        positiveText = getString(R.string.bypass_sites_forget),
+                        negativeText = getString(R.string.cancel),
+                        iconPath = YueIcons.UNLOCK,
+                        danger = true,
+                        palette = palette,
+                        onPositive = {
+                            YueNetBypass.forgetSites(this)
+                            renderCurrentPage(scrollToTop = false)
+                        }
+                    )
+                }
+                YueDialogs.showActionMenu(
                     ctx = this,
                     title = getString(R.string.bypass_sites_title, bypassed.size),
-                    message = bypassed.joinToString("\n") { it.removePrefix(".") },
-                    positiveText = getString(R.string.bypass_sites_forget),
-                    negativeText = getString(R.string.cancel),
+                    items = items,
                     iconPath = YueIcons.UNLOCK,
-                    palette = palette,
-                    onPositive = {
-                        YueNetBypass.forgetSites(this)
-                        renderCurrentPage(scrollToTop = false)
-                    }
+                    palette = palette
                 )
             })
         }

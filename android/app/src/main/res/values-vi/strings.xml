@@ -1255,6 +1255,12 @@
     <string name="bypass_setting_desc">Chỉ trang bị chặn mới đi đường riêng. Các trang khác kết nối như thường.</string>
     <string name="bypass_sites_title">Trang bị chặn đã gặp (%1$d)</string>
     <string name="bypass_sites_forget">Quên tất cả</string>
+    <string name="bypass_add_title">Thêm trang bị chặn</string>
+    <string name="bypass_add_sub">Chủ động thêm tên miền bị nhà mạng chặn</string>
+    <string name="bypass_add_hint">Tên miền (vd: example.com)</string>
+    <string name="bypass_add_invalid">Hãy nhập tên miền công khai hợp lệ.</string>
+    <string name="bypass_remove_one_msg">Xóa %1$s khỏi danh sách trang bị chặn?</string>
+    <string name="bypass_error_reenable_hint">Đang tắt mở trang bị chặn. Chạm để bật lại và thử lại.</string>
     <string name="ai_sec_automation">Việc tự động</string>
     <string name="ai_row_reminders">Nhắc việc</string>
     <string name="ai_row_watches">Theo dõi trang</string>
