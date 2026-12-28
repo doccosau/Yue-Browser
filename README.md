@@ -135,34 +135,13 @@ python3 -B scripts/build_rust_core.py --abis arm64-v8a
 
 # 3. Chạy unit test Kotlin & đóng gói Release APK (R8 full minify + resource shrink)
 cd android
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
+./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon
 
 # 4. Chạy bộ kiểm định 10 cổng chất lượng
 cd ..
-python3 -B scripts/verify_yue_apk.py android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
+python3 -B scripts/verify_yue_apk.py \
+  android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
 ```
-
-### Phát hành phiên bản mới (Build máy local & Upload GitHub Release)
-
-1. Cập nhật phiên bản trong `VERSION` (ví dụ `1.2.7`), build + kiểm định + đóng gói `dist/`:
-   ```bash
-   cd android && JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew assembleRelease --no-daemon
-   cd .. && python3 -B scripts/verify_yue_apk.py android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
-   VER=$(cat VERSION | tr -d '[:space:]')
-   mkdir -p dist
-   cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk "dist/Yue-${VER}-arm64-v8a.apk"
-   (cd dist && sha256sum "Yue-${VER}-arm64-v8a.apk" > SHA256SUMS.txt)
-   ```
-2. Commit thay đổi và đẩy tag lên GitHub:
-   ```bash
-   git add -A
-   git commit -m "Release v1.2.7"
-   git tag -a v1.2.7 -m "Yue Browser v1.2.7"
-   git push origin main v1.2.7
-   ```
-3. Mở trang **Releases** trên GitHub cho tag vừa tạo và đính kèm `dist/Yue-<VER>-arm64-v8a.apk` cùng `dist/SHA256SUMS.txt` để người dùng Yue nhận OTA trực tiếp.
-
-> **Lưu ý về chữ ký APK cho OTA:** Bản phát hành đọc keystore release cố định từ `android/local.properties` (`yue.storeFile`, `yue.storePassword`, `yue.keyAlias`, `yue.keyPassword`) hoặc biến môi trường (`YUE_KEYSTORE_PATH`, `YUE_KEYSTORE_PASSWORD`, `YUE_KEY_ALIAS`, `YUE_KEY_PASSWORD`) — tuyệt đối không commit tệp `.jks` lên repo — giúp mọi bản cập nhật OTA giữ nguyên một chứng chỉ ký duy nhất.
 
 ---
 
