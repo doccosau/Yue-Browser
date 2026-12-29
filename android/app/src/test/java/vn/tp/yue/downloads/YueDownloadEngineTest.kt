@@ -23,6 +23,101 @@ class YueDownloadEngineTest {
         val flac = "fLaC0000".toByteArray()
         assertEquals("audio/flac", YueFileType.sniff(flac))
         assertNull(YueFileType.cleanMime("application/octet-stream"))
+        assertNull(YueFileType.cleanMime("binary/octet-stream"))
+        assertNull(YueFileType.cleanMime("application/force-download"))
+    }
+
+    @Test
+    fun packageExtensionsAndZipSubtypesNeverTurnIntoZipOrBin() {
+        // APKM / XAPK / APKS served as application/zip or octet-stream must keep exact extension & MIME
+        assertEquals(
+            "youtube.apkm",
+            YueFileType.resolvePreferredFileName("https://cdn.example/youtube.apkm?tok=1", "", "application/zip", "")
+        )
+        assertEquals("youtube.apkm", YueFileType.fixName("youtube.apkm", "application/zip", "application/zip"))
+        assertEquals("app.xapk", YueFileType.fixName("app.xapk", "application/zip", "application/zip"))
+        assertEquals("app.apks", YueFileType.fixName("app.apks", "application/zip", "application/zip"))
+        assertEquals("theme.yth", YueFileType.fixName("theme.yth", "application/zip", "application/zip"))
+        assertEquals("yue-eq.user.js", YueFileType.fixName("yue-eq.user.js", "text/plain", null))
+        assertEquals("application/vnd.apkm", YueFileType.resolveMime("youtube.apkm", "application/zip"))
+        assertEquals("application/vnd.apkm", YueFileType.resolveMime("youtube.apkm", "application/octet-stream"))
+
+        // APK (e.g. ReVanced Manager from GitHub Releases) served as octet-stream must stay .apk, never .bin
+        val ghUrl = "https://github.com/ReVanced/revanced-manager/releases/download/v1.25.1/revanced-manager-1.25.1.apk"
+        assertEquals(
+            "revanced-manager-1.25.1.apk",
+            YueFileType.resolvePreferredFileName(ghUrl, "", "application/octet-stream", "")
+        )
+        assertEquals(
+            "revanced-manager-1.25.1.apk",
+            YueFileType.resolvePreferredFileName(ghUrl, "", "binary/octet-stream", "")
+        )
+        assertEquals(
+            "application/vnd.android.package-archive",
+            YueFileType.resolveMime("revanced-manager-1.25.1.apk", "application/octet-stream")
+        )
+        // Signed S3/GitHub URL with response-content-disposition
+        val s3Url = "https://objects.githubusercontent.com/abc123?response-content-disposition=attachment%3B%20filename%3D%22revanced-manager.apk%22"
+        assertEquals(
+            "revanced-manager.apk",
+            YueFileType.resolvePreferredFileName(s3Url, "", "application/octet-stream", "")
+        )
+        // RFC 5987 with language tag
+        assertEquals(
+            "My App.apkm",
+            YueFileType.resolvePreferredFileName(
+                "https://apkmirror.com/download.php?id=99",
+                "attachment; filename*=utf-8'en'My%20App.apkm",
+                "application/zip",
+                ""
+            )
+        )
+        // Probe must never downgrade good extensions to .bin or .zip
+        assertFalse(YueFileType.shouldReplaceName("revanced-manager.apk", "revanced-manager.bin"))
+        assertFalse(YueFileType.shouldReplaceName("youtube.apkm", "youtube.zip"))
+        assertFalse(YueFileType.shouldReplaceName("youtube.apkm", "youtube.apkm.zip"))
+        assertTrue(YueFileType.shouldReplaceName("download.bin", "revanced-manager.apk"))
+        assertTrue(YueFileType.shouldReplaceName("download.bin", "youtube.apkm"))
+        assertTrue(YueFileType.shouldReplaceName("youtube.zip", "youtube.apkm"))
+        // Tag URL without extension must not return ".1" as a filename
+        assertEquals("", YueFileType.fileNameFromUrlPath("https://github.com/ReVanced/revanced-manager/releases/tag/v1.25.1"))
+
+        // ZIP central directory sniffing upgrades placeholder .bin straight to .apk / .apkm / .xapk / .apks
+        fun makeZip(entries: List<String>): java.io.File {
+            val f = java.io.File.createTempFile("yue_zip_test_", ".bin")
+            java.util.zip.ZipOutputStream(java.io.FileOutputStream(f)).use { zos ->
+                for (name in entries) {
+                    zos.putNextEntry(java.util.zip.ZipEntry(name))
+                    zos.write(byteArrayOf(1, 2, 3))
+                    zos.closeEntry()
+                }
+            }
+            return f
+        }
+        val apkF = makeZip(listOf("AndroidManifest.xml", "classes.dex"))
+        val apkmF = makeZip(listOf("info.json", "base.apk"))
+        val xapkF = makeZip(listOf("manifest.json", "com.test.apk"))
+        val apksF = makeZip(listOf("toc.pb", "splits/base-master.apk"))
+        val plainZipF = makeZip(listOf("readme.txt"))
+        try {
+            assertEquals("download.apk", YueFileType.fixNameForFile("download.bin", apkF, "application/octet-stream"))
+            assertEquals("download.apkm", YueFileType.fixNameForFile("download.bin", apkmF, "application/zip"))
+            assertEquals("download.xapk", YueFileType.fixNameForFile("download.bin", xapkF, "application/zip"))
+            assertEquals("download.apks", YueFileType.fixNameForFile("download.bin", apksF, "application/zip"))
+            assertEquals("download.zip", YueFileType.fixNameForFile("download.bin", plainZipF, "application/octet-stream"))
+            // Explicit .zip is preserved when header does not declare a package subtype
+            assertEquals("bundle.zip", YueFileType.fixNameForFile("bundle.zip", apkF, "application/zip"))
+            assertEquals("bundle.apkm", YueFileType.fixNameForFile("bundle.zip", apkmF, "application/vnd.apkm"))
+        } finally {
+            apkF.delete(); apkmF.delete(); xapkF.delete(); apksF.delete(); plainZipF.delete()
+        }
+
+        // Xiaohongshu: HEVC video (ftyphev1) must stay video/mp4 (not image/heic); real WebP/HEIC images fix .jpg
+        val hev1 = byteArrayOf(0, 0, 0, 0x18) + "ftyphev1".toByteArray() + byteArrayOf(0, 0, 0, 0)
+        assertEquals("video/mp4", YueFileType.sniff(hev1))
+        val heic = byteArrayOf(0, 0, 0, 0x18) + "ftypheic".toByteArray() + byteArrayOf(0, 0, 0, 0)
+        assertEquals("image/heic", YueFileType.sniff(heic))
+        assertEquals("xhs_01.webp", YueFileType.fixName("xhs_01.jpg", "image/webp", "image/webp"))
     }
 
     @Test

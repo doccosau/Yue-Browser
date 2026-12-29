@@ -4499,7 +4499,8 @@ open class YueBrowserActivity : Activity() {
                 promptInstallUserscriptInBrowser(url)
                 return@setDownloadListener
             }
-            promptOrStartDownload(tab, wv, url, rawName, mimeType ?: "", contentLength, userAgent.orEmpty())
+            val effMime = vn.tp.yue.downloads.YueFileType.resolveMime(rawName, mimeType)
+            promptOrStartDownload(tab, wv, url, rawName, effMime, contentLength, userAgent.orEmpty())
         }
     }
 
@@ -6180,11 +6181,13 @@ open class YueBrowserActivity : Activity() {
                 if (probe != null) {
                     runOnUiThread {
                         if (!isFinishing && !isDestroyed) {
-                            if (probe.filename.isNotBlank() && nameEt.text?.toString()?.trim() == initialName) {
+                            val shownName = nameEt.text?.toString()?.trim().orEmpty()
+                            if (vn.tp.yue.downloads.YueFileType.shouldReplaceName(initialName, probe.filename) && shownName == initialName) {
                                 nameEt.setText(probe.filename)
                             }
+                            val currentName = nameEt.text?.toString()?.trim().orEmpty().ifBlank { initialName }
                             val sz = if (probe.totalBytes > 0L) DownloadCoordinator.formatSize(probe.totalBytes) else getString(R.string.download_size_unknown)
-                            val m = probe.mimeType.ifBlank { mimeLabel }
+                            val m = vn.tp.yue.downloads.YueFileType.resolveMime(currentName, probe.mimeType.ifBlank { mimeLabel })
                             infoTv.text = if (m.isNotEmpty()) "$sz \u2022 $m" else sz
                         }
                     }
@@ -6397,8 +6400,18 @@ open class YueBrowserActivity : Activity() {
                 imgUrl.startsWith("data:") || imgUrl.startsWith("blob:"))
         ) {
             items += YueDialogs.MenuItem(getString(R.string.download_image), YueIcons.IMAGE) {
-                val imgName = DownloadCoordinator.resolveSmartFileName(imgUrl, "", "image/jpeg", "")
-                promptOrStartDownload(tab, wv, imgUrl, imgName, "image/jpeg", -1L)
+                val urlLeaf = vn.tp.yue.downloads.YueFileType.fileNameFromUrlPath(imgUrl)
+                val imgMimeHint = vn.tp.yue.downloads.YueFileType.mimeForName(urlLeaf) ?: when {
+                    imgUrl.contains("!nd_", ignoreCase = true) && imgUrl.contains("webp", ignoreCase = true) -> "image/webp"
+                    imgUrl.contains("!nd_", ignoreCase = true) && imgUrl.contains("avif", ignoreCase = true) -> "image/avif"
+                    imgUrl.contains("format/webp", ignoreCase = true) || imgUrl.contains("format=webp", ignoreCase = true) -> "image/webp"
+                    imgUrl.contains("format/avif", ignoreCase = true) || imgUrl.contains("format=avif", ignoreCase = true) -> "image/avif"
+                    imgUrl.contains("format/png", ignoreCase = true) || imgUrl.contains("format=png", ignoreCase = true) -> "image/png"
+                    imgUrl.contains("format/gif", ignoreCase = true) || imgUrl.contains("format=gif", ignoreCase = true) -> "image/gif"
+                    else -> "image/jpeg"
+                }
+                val imgName = DownloadCoordinator.resolveSmartFileName(imgUrl, "", imgMimeHint, "")
+                promptOrStartDownload(tab, wv, imgUrl, imgName, imgMimeHint, -1L)
             }
             items += YueDialogs.MenuItem(getString(R.string.lp_view_image), YueIcons.EXTERNAL) {
                 openNewTab(imgUrl)

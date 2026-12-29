@@ -38,8 +38,9 @@ object DirectStore {
         if (!supported()) return null
         val resolver = ctx.contentResolver
         val cv = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, DownloadCoordinator.sanitizeFileName(name))
-            put(MediaStore.Downloads.MIME_TYPE, mime.ifBlank { DownloadCoordinator.guessMimeFromName(name) })
+            val safeName = DownloadCoordinator.sanitizeFileName(name)
+            put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+            put(MediaStore.Downloads.MIME_TYPE, YueFileType.resolveMime(safeName, mime))
             put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
             put(MediaStore.Downloads.IS_PENDING, 1)
             // Pending items are cleared after a week by default; a paused download may wait longer.
@@ -65,17 +66,31 @@ object DirectStore {
         return file
     }
 
-    /** Makes the finished file visible. Returns its uri, size and the name it ended up with. */
-    fun publish(ctx: Context, file: File): Triple<Uri, Long, String>? {
+    /** Makes the finished file visible (applying sniffed name/MIME atomically). Returns its uri, size and final name. */
+    fun publish(ctx: Context, file: File, desiredName: String = file.name, desiredMime: String = ""): Triple<Uri, Long, String>? {
         val resolver = ctx.contentResolver
         val uri = uriOf(ctx, file) ?: return null
         val size = file.length()
-        val ok = runCatching {
+        val safeName = DownloadCoordinator.sanitizeFileName(desiredName.ifBlank { file.name })
+        val effMime = YueFileType.resolveMime(safeName, desiredMime)
+        val wantsRename = safeName.isNotBlank() && safeName != file.name
+        var ok = runCatching {
             resolver.update(uri, ContentValues().apply {
+                if (wantsRename) put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                if (effMime.isNotBlank()) put(MediaStore.Downloads.MIME_TYPE, effMime)
                 put(MediaStore.Downloads.IS_PENDING, 0)
                 putNull(MediaStore.MediaColumns.DATE_EXPIRES)
             }, null, null) > 0
         }.getOrDefault(false)
+        if (!ok && wantsRename) {
+            ok = runCatching {
+                resolver.update(uri, ContentValues().apply {
+                    if (effMime.isNotBlank()) put(MediaStore.Downloads.MIME_TYPE, effMime)
+                    put(MediaStore.Downloads.IS_PENDING, 0)
+                    putNull(MediaStore.MediaColumns.DATE_EXPIRES)
+                }, null, null) > 0
+            }.getOrDefault(false)
+        }
         if (!ok) return null
         // A clashing name is changed by the system ("name (1).mp4") when the file is published.
         val finalName = runCatching {

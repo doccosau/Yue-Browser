@@ -2,8 +2,11 @@ package vn.tp.yue.downloads
 
 import java.io.File
 import java.io.FileInputStream
+import java.net.URI
+import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.zip.ZipFile
 
 /**
  * Magic-byte & Content-Type file type detector so downloaded files keep the right extension
@@ -56,11 +59,31 @@ object YueFileType {
         put("audio/webm", ".weba")
         put("application/pdf", ".pdf")
         put("application/zip", ".zip", "application/x-zip-compressed")
-        put("application/vnd.android.package-archive", ".apk")
+        put("application/vnd.android.package-archive", ".apk", "application/x-apk", "application/vnd.apk")
+        put("application/vnd.apkm", ".apkm", "application/vnd.android.apkm", "application/x-apkm")
+        put("application/vnd.xapk", ".xapk", "application/vnd.android.xapk", "application/x-xapk", "application/xapk-package-archive")
+        put("application/vnd.apks", ".apks", "application/vnd.android.apks", "application/x-apks")
+        put("application/vnd.apkb", ".apkb")
+        put("application/vnd.apkx", ".apkx")
+        put("application/vnd.android.app-bundle", ".aab")
+        put("application/java-archive", ".jar")
+        put("application/x-xpinstall", ".xpi")
+        put("application/x-chrome-extension", ".crx")
+        put("application/vnd.comicbook+zip", ".cbz")
+        put("application/vnd.comicbook-rar", ".cbr")
         put("application/x-rar-compressed", ".rar", "application/vnd.rar")
         put("application/x-7z-compressed", ".7z")
         put("application/gzip", ".gz", "application/x-gzip")
+        put("application/x-tar", ".tar")
+        put("application/x-bzip2", ".bz2")
+        put("application/x-xz", ".xz")
         put("application/epub+zip", ".epub")
+        put("application/vnd.oasis.opendocument.text", ".odt")
+        put("application/vnd.oasis.opendocument.spreadsheet", ".ods")
+        put("application/vnd.oasis.opendocument.presentation", ".odp")
+        put("application/vnd.google-earth.kmz", ".kmz")
+        put("application/vnd.tp.yue-theme", ".yth")
+        put("application/vnd.tp.yue-backup", ".yuebak")
         put("application/json", ".json")
         put("application/msword", ".doc")
         put("application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx")
@@ -74,13 +97,37 @@ object YueFileType {
         put("application/vnd.apple.mpegurl", ".m3u8", "application/x-mpegurl", "audio/mpegurl")
     }
 
+    private val ZIP_SUBTYPE_MIMES = setOf(
+        "application/vnd.android.package-archive",
+        "application/vnd.apkm",
+        "application/vnd.xapk",
+        "application/vnd.apks",
+        "application/vnd.apkb",
+        "application/vnd.apkx",
+        "application/vnd.android.app-bundle",
+        "application/java-archive",
+        "application/x-xpinstall",
+        "application/x-chrome-extension",
+        "application/vnd.comicbook+zip",
+        "application/epub+zip",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.oasis.opendocument.text",
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.oasis.opendocument.presentation",
+        "application/vnd.google-earth.kmz",
+        "application/vnd.tp.yue-theme"
+    )
+
     fun cleanMime(header: String?): String? {
         if (header == null) return null
         val m = header.substringBefore(';').trim().lowercase(Locale.ROOT)
         if (m.isEmpty() || m.indexOf('/') <= 0 || m == "application/octet-stream" ||
             m == "binary/octet-stream" || m == "application/download" ||
             m == "application/force-download" || m == "application/x-download" ||
-            m.endsWith("/*")
+            m == "application/unknown" || m == "application/x-unknown" ||
+            m == "unknown/unknown" || m.endsWith("/*")
         ) return null
         return m
     }
@@ -149,13 +196,17 @@ object YueFileType {
         val br = brand.lowercase(Locale.ROOT).trim()
         return when {
             br.startsWith("avif") || br.startsWith("avis") -> "image/avif"
-            br.startsWith("hei") || br.startsWith("mif1") || br.startsWith("msf1") || br.startsWith("hev") -> "image/heic"
+            br in HEIC_BRANDS -> "image/heic"
             br.startsWith("m4a") || br.startsWith("m4b") || br.startsWith("f4a") -> "audio/mp4"
             br.startsWith("qt") -> "video/quicktime"
             br.startsWith("3gp") || br.startsWith("3g2") -> "video/3gpp"
             else -> "video/mp4"
         }
     }
+
+    private val HEIC_BRANDS = setOf(
+        "heic", "heix", "heim", "heis", "hevc", "hevx", "hevm", "hevs", "mif1", "msf1"
+    )
 
     fun sameFormat(a: String?, b: String?): Boolean {
         if (a == null || b == null) return false
@@ -183,17 +234,225 @@ object YueFileType {
         if (want == null || extByMime[want] == null) return name
         if (curMime != null && sameFormat(curMime, want)) return name
         val curKnown = curMime != null && !isPlaceholderExt(cur)
+        val curExplicitNonPlaceholder = cur != null && !isPlaceholderExt(cur)
         if (proven) {
-            if (curKnown && want == "application/zip" && !isMedia(curMime)) return name
+            if (curExplicitNonPlaceholder && want == "application/zip" && !isMedia(curMime)) return name
+            if (cur == ".zip" && want in ZIP_SUBTYPE_MIMES && cleanMime(headerMime) !in ZIP_SUBTYPE_MIMES) return name
         } else if (curKnown && !(isMedia(want) && isMedia(curMime))) {
             return name
-        } else if (cur != null && curMime == null && !isMedia(want)) {
+        } else if (curExplicitNonPlaceholder && curMime == null && !isMedia(want)) {
             return name
         }
         val base = if (cur != null && (curMime != null || isPlaceholderExt(cur))) {
             name.substring(0, name.length - cur.length)
         } else name
         return (if (base.isBlank()) "yue_download" else base) + extByMime[want]!!
+    }
+
+    /**
+     * Resolves the safest MIME type to store with [name] (especially for MediaStore.Downloads).
+     * Prevents generic `application/octet-stream` or overly broad `application/zip` from replacing
+     * specific package/container MIMEs such as `.apk`, `.apkm`, `.xapk`, `.apks`, `.docx`, `.epub`.
+     */
+    fun resolveMime(name: String?, headerMime: String?): String {
+        val ext = extOf(name)
+        val extMime = ext?.let { mimeByExt[it] }
+        val hdr = cleanMime(headerMime)
+        if (extMime != null && !isPlaceholderExt(ext)) {
+            if (hdr == null) return extMime
+            if (hdr == "application/zip" && !isMedia(extMime)) return extMime
+            if (sameFormat(extMime, hdr)) return extMime
+            if (!isMedia(extMime)) return extMime
+            if (isMedia(hdr)) return hdr
+            return extMime
+        }
+        return hdr ?: extMime ?: "application/octet-stream"
+    }
+
+    /**
+     * True when [candidateName] is strictly better than [currentName] (for example replacing
+     * `download.bin` with `revanced-manager.apk` or `app.zip` with `app.apkm`), and false when
+     * the candidate would downgrade a real extension to `.bin` or `.zip`.
+     */
+    fun shouldReplaceName(currentName: String?, candidateName: String?): Boolean {
+        val cand = candidateName?.trim().orEmpty()
+        if (cand.isEmpty() || cand == "yue_download") return false
+        val cur = currentName?.trim().orEmpty()
+        if (cur.isEmpty() || cur == "yue_download") return true
+        val curExt = extOf(cur)
+        val candExt = extOf(cand)
+        val curPlaceholder = isPlaceholderExt(curExt)
+        val candPlaceholder = isPlaceholderExt(candExt)
+        if (curPlaceholder && !candPlaceholder) return true
+        if (!curPlaceholder && candPlaceholder) return false
+        if (!curPlaceholder && !candPlaceholder) {
+            if (curExt != candExt) {
+                if (candExt == ".zip" && curExt != null && mimeByExt[curExt] != null && !isMedia(mimeByExt[curExt])) {
+                    return false
+                }
+                if (curExt == ".zip" && candExt != null && mimeByExt[candExt] in ZIP_SUBTYPE_MIMES) {
+                    return true
+                }
+                return false
+            }
+            return cur.substringBeforeLast('.').equals("download", ignoreCase = true) &&
+                !cand.substringBeforeLast('.').equals("download", ignoreCase = true)
+        }
+        return false
+    }
+
+    /** Parses RFC 6266 / RFC 5987 `Content-Disposition` filename cleanly, stripping any directory part. */
+    fun parseContentDispositionFileName(cd: String?): String {
+        if (cd.isNullOrBlank()) return ""
+        val star = Regex("filename\\*\\s*=\\s*\"?([A-Za-z0-9._-]+)'[^']*'([^\";]+)\"?", RegexOption.IGNORE_CASE).find(cd)
+        if (star != null) {
+            val charset = star.groupValues[1].uppercase(Locale.ROOT).let {
+                if (it == "UTF8") "UTF-8" else it
+            }
+            val decoded = runCatching {
+                URLDecoder.decode(star.groupValues[2].trim().replace("+", "%2B"), charset)
+            }.getOrDefault("")
+            val leaf = leafName(decoded)
+            if (leaf.isNotEmpty()) return leaf
+        }
+        val quoted = Regex("filename\\s*=\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE).find(cd)
+        if (quoted != null) {
+            val leaf = leafName(quoted.groupValues[1].trim())
+            if (leaf.isNotEmpty()) return leaf
+        }
+        val unquoted = Regex("filename\\s*=\\s*([^\\s;]+)", RegexOption.IGNORE_CASE).find(cd)
+        return leafName(unquoted?.groupValues?.getOrNull(1)?.trim().orEmpty())
+    }
+
+    /** Extracts filename from signed S3/R2/GCS/GitHub `response-content-disposition` query param. */
+    fun parseResponseContentDispositionFromUrl(url: String?): String {
+        if (url.isNullOrBlank()) return ""
+        val qIdx = url.indexOf('?')
+        if (qIdx < 0 || qIdx + 1 >= url.length) return ""
+        val query = url.substring(qIdx + 1).substringBefore('#')
+        for (pair in query.split('&')) {
+            val eq = pair.indexOf('=')
+            if (eq <= 0) continue
+            val key = pair.substring(0, eq).lowercase(Locale.ROOT)
+            if (key != "response-content-disposition") continue
+            val decoded = runCatching {
+                URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
+            }.getOrDefault("")
+            val parsed = parseContentDispositionFileName(decoded)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return ""
+    }
+
+    /** Extracts a clean non-placeholder filename from URL path without letting Android URLUtil mangle its extension. */
+    fun fileNameFromUrlPath(url: String?): String {
+        if (url.isNullOrBlank()) return ""
+        val path = runCatching { URI(url).rawPath }.getOrNull()
+            ?: url.substringBefore('#').substringBefore('?').let { u ->
+                val schemeEnd = u.indexOf("://")
+                if (schemeEnd >= 0) u.substringAfter('/', missingDelimiterValue = "").substringAfter('/', missingDelimiterValue = "")
+                else u
+            }
+        val rawLeaf = path.substringAfterLast('/').trim()
+        if (rawLeaf.isEmpty()) return ""
+        val decoded = runCatching {
+            URLDecoder.decode(rawLeaf.replace("+", "%2B"), "UTF-8")
+        }.getOrDefault(rawLeaf)
+        val leaf = leafName(decoded)
+        val ext = extOf(leaf) ?: return ""
+        if (isPlaceholderExt(ext)) return ""
+        val hasLetter = ext.drop(1).any { it in 'a'..'z' }
+        if (!hasLetter && mimeByExt[ext] == null) return ""
+        return leaf
+    }
+
+    /**
+     * Pure-Kotlin filename picker that preserves real extensions (`.apkm`, `.xapk`, `.apks`, `.apk`, etc.)
+     * even when the server returns `application/octet-stream`, `binary/octet-stream`, or `application/zip`.
+     * Returns empty string when the caller should fall back to platform guessing.
+     */
+    fun resolvePreferredFileName(url: String?, contentDisposition: String?, mimeType: String?, preferred: String?): String {
+        val raw = when {
+            !preferred.isNullOrBlank() -> leafName(preferred)
+            else -> parseContentDispositionFileName(contentDisposition)
+                .ifBlank { parseResponseContentDispositionFromUrl(url) }
+                .ifBlank { fileNameFromUrlPath(url) }
+        }
+        if (raw.isBlank()) return ""
+        return fixName(raw, mimeType, null)
+    }
+
+    private fun leafName(raw: String): String =
+        raw.substringAfterLast('/').substringAfterLast('\\').trim()
+
+    /**
+     * Inspects only the ZIP central directory (zero decompression, bounded entry count)
+     * to distinguish APK, APKM, XAPK, APKS, Office OOXML, EPUB, and JAR containers.
+     */
+    fun sniffZipSubtype(f: File): String? {
+        if (!f.isFile || f.length() < 22L) return null
+        return runCatching {
+            ZipFile(f).use { zf ->
+                var hasInfoJson = false
+                var hasManifestJson = false
+                var hasTocPb = false
+                var hasAndroidManifest = false
+                var hasDexOrRes = false
+                var hasAnyApk = false
+                var hasBaseApk = false
+                var hasSplitApk = false
+                var hasWordDoc = false
+                var hasExcelWb = false
+                var hasPptPres = false
+                var hasEpubMimetype = false
+                var hasContainerXml = false
+                var hasJavaManifest = false
+                var scanned = 0
+                val entries = zf.entries()
+                while (entries.hasMoreElements() && scanned < 2000) {
+                    val e = entries.nextElement()
+                    scanned++
+                    val n = e.name
+                    when (n) {
+                        "info.json" -> hasInfoJson = true
+                        "manifest.json" -> hasManifestJson = true
+                        "toc.pb" -> hasTocPb = true
+                        "AndroidManifest.xml" -> hasAndroidManifest = true
+                        "classes.dex", "resources.arsc" -> hasDexOrRes = true
+                        "base.apk" -> {
+                            hasBaseApk = true
+                            hasAnyApk = true
+                        }
+                        "word/document.xml" -> hasWordDoc = true
+                        "xl/workbook.xml" -> hasExcelWb = true
+                        "ppt/presentation.xml" -> hasPptPres = true
+                        "mimetype" -> hasEpubMimetype = true
+                        "META-INF/container.xml" -> hasContainerXml = true
+                        "META-INF/MANIFEST.MF" -> hasJavaManifest = true
+                        else -> {
+                            if (n.endsWith(".apk", ignoreCase = true)) {
+                                hasAnyApk = true
+                                if (n.startsWith("splits/", ignoreCase = true) || n.contains("base-master", ignoreCase = true)) {
+                                    hasSplitApk = true
+                                }
+                            }
+                        }
+                    }
+                }
+                when {
+                    hasInfoJson && (hasBaseApk || hasAnyApk) -> "application/vnd.apkm"
+                    hasManifestJson && hasAnyApk -> "application/vnd.xapk"
+                    hasTocPb || (hasSplitApk && hasAnyApk) -> "application/vnd.apks"
+                    hasAndroidManifest && hasDexOrRes -> "application/vnd.android.package-archive"
+                    hasWordDoc -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    hasExcelWb -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    hasPptPres -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                    hasEpubMimetype && hasContainerXml -> "application/epub+zip"
+                    hasJavaManifest && !hasAndroidManifest -> "application/java-archive"
+                    else -> null
+                }
+            }
+        }.getOrNull()
     }
 
     fun head(f: File, n: Int = 1024): ByteArray {
@@ -215,7 +474,15 @@ object YueFileType {
 
     fun fixNameForFile(name: String, f: File, headerMime: String? = null): String {
         val h = head(f, 1024)
-        return fixName(name, headerMime, sniff(h, h.size))
+        var sniffed = sniff(h, h.size)
+        if (sniffed == "application/zip") {
+            val cur = extOf(name)
+            val hdr = cleanMime(headerMime)
+            if (isPlaceholderExt(cur) || (cur == ".zip" && hdr in ZIP_SUBTYPE_MIMES)) {
+                sniffed = sniffZipSubtype(f) ?: (if (hdr in ZIP_SUBTYPE_MIMES) hdr else "application/zip")
+            }
+        }
+        return fixName(name, headerMime, sniffed)
     }
 
     fun mimeOr(name: String?, fallback: String): String = mimeForName(name) ?: fallback

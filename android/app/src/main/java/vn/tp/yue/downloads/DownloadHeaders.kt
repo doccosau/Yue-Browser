@@ -38,7 +38,8 @@ object DownloadHeaders {
         "mp4", "m4v", "mkv", "webm", "mov", "avi", "flv", "ts", "m4s",
         "mp3", "m4a", "aac", "ogg", "flac", "wav", "opus",
         "jpg", "jpeg", "png", "webp", "gif", "avif", "bmp",
-        "zip", "rar", "7z", "tar", "gz", "bz2", "apk", "xapk", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"
+        "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "apk", "apkm", "xapk", "apks", "apkb", "apkx", "aab",
+        "jar", "xpi", "crx", "epub", "cbz", "cbr", "yth", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"
     )
 
     /** True only for one-shot third-party download intermediaries whose tokens may burn on multi-range probes. */

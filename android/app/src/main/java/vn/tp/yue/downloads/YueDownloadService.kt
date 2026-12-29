@@ -419,7 +419,7 @@ class YueDownloadService : Service() {
 
         var resolvedUrl = ctrl.url
         var finalName = ctrl.filename
-        var finalMime = ctrl.mimeType.ifBlank { "application/octet-stream" }
+        var finalMime = YueFileType.resolveMime(finalName, ctrl.mimeType)
         var totalBytes = 0L
         var acceptRanges = false
         var etag = ""
@@ -491,12 +491,12 @@ class YueDownloadService : Service() {
                     totalBytes = probe.totalBytes
                     acceptRanges = probe.acceptRanges
                     etag = probe.etag
-                    if (probe.mimeType.isNotBlank() && probe.mimeType != "application/octet-stream") {
-                        finalMime = probe.mimeType
+                    YueFileType.cleanMime(probe.mimeType)?.let {
+                        finalMime = YueFileType.resolveMime(finalName, it)
                     }
-                    val noExt = !finalName.contains('.') || finalName == "yue_download"
-                    if (probe.suggestedName.isNotBlank() && (finalName.endsWith(".bin", ignoreCase = true) || noExt)) {
+                    if (YueFileType.shouldReplaceName(finalName, probe.suggestedName)) {
                         finalName = probe.suggestedName
+                        finalMime = YueFileType.resolveMime(finalName, probe.mimeType.ifBlank { finalMime })
                     }
                 }
             }
@@ -626,13 +626,11 @@ class YueDownloadService : Service() {
 
             if (success && partFile.exists() && (totalBytes == 0L || partFile.length() > 0L)) {
                 val direct = DirectStore.isDirect(this, partFile)
-                if (!direct) {
-                    val fixed = YueFileType.fixNameForFile(finalName, partFile, finalMime)
-                    if (fixed != finalName) {
-                        finalName = fixed
-                        finalMime = YueFileType.mimeOr(finalName, finalMime)
-                    }
+                val fixed = YueFileType.fixNameForFile(finalName, partFile, finalMime)
+                if (fixed != finalName) {
+                    finalName = fixed
                 }
+                finalMime = YueFileType.resolveMime(finalName, finalMime)
                 val (thumbPath, thumbBmp) = DownloadCoordinator.makeThumb(applicationContext, ctrl.taskId, partFile, finalName, finalMime, ctrl.incognito)
                 val wantsOpus = finalName.endsWith(".opus", ignoreCase = true) ||
                     ctrl.mimeType.equals("audio/opus", ignoreCase = true)
@@ -650,7 +648,7 @@ class YueDownloadService : Service() {
                     else -> finalMime
                 }
                 val exported = mp3Out ?: opusOut ?: if (direct) {
-                    DirectStore.publish(applicationContext, partFile)
+                    DirectStore.publish(applicationContext, partFile, finalName, finalMime)
                 } else {
                     DownloadCoordinator.exportCompletedPartFile(applicationContext, partFile, finalName, finalMime)
                 }
@@ -1071,14 +1069,14 @@ class YueDownloadService : Service() {
             }
             promotedFinalUrl = conn.url?.toString() ?: urlStr
             val cd = conn.getHeaderField("Content-Disposition").orEmpty()
-            promotedMime = if (ctRaw.isNotBlank() && ctRaw != "application/octet-stream") {
-                ctRaw.also { ctrl.resolvedMime = it }
-            } else mime
-            val noExt = !filename.contains('.') || filename == "yue_download"
-            val suggested = DownloadCoordinator.resolveSmartFileName(promotedFinalUrl, cd, promotedMime, "")
-            promotedName = if (suggested.isNotBlank() && (cd.isNotBlank() || filename.endsWith(".bin", ignoreCase = true) || noExt)) {
+            val cleanCt = YueFileType.cleanMime(ctRaw)
+            val suggested = DownloadCoordinator.resolveSmartFileName(promotedFinalUrl, cd, ctRaw, "")
+            promotedName = if (YueFileType.shouldReplaceName(filename, suggested)) {
                 suggested.also { ctrl.resolvedName = it }
             } else filename
+            promotedMime = YueFileType.resolveMime(promotedName, cleanCt ?: mime).also {
+                if (cleanCt != null || it != mime) ctrl.resolvedMime = it
+            }
             promotedEtag = conn.getHeaderField("ETag").orEmpty()
             if (code == HttpURLConnection.HTTP_OK) {
                 val contentLen = conn.contentLengthLongCompat()
@@ -1305,14 +1303,14 @@ class YueDownloadService : Service() {
 
             val finalUrl = conn.url?.toString() ?: urlStr
             val cd = conn.getHeaderField("Content-Disposition").orEmpty()
-            val effMime = if (ctRaw.isNotBlank() && ctRaw != "application/octet-stream") {
-                ctRaw.also { ctrl.resolvedMime = it }
-            } else mime
-            val noExt = !filename.contains('.') || filename == "yue_download"
-            val suggested = DownloadCoordinator.resolveSmartFileName(finalUrl, cd, effMime, "")
-            val effName = if (suggested.isNotBlank() && (cd.isNotBlank() || filename.endsWith(".bin", ignoreCase = true) || noExt)) {
+            val cleanCt = YueFileType.cleanMime(ctRaw)
+            val suggested = DownloadCoordinator.resolveSmartFileName(finalUrl, cd, ctRaw, "")
+            val effName = if (YueFileType.shouldReplaceName(filename, suggested)) {
                 suggested.also { ctrl.resolvedName = it }
             } else filename
+            val effMime = YueFileType.resolveMime(effName, cleanCt ?: mime).also {
+                if (cleanCt != null || it != mime) ctrl.resolvedMime = it
+            }
 
             val append = (code == HttpURLConnection.HTTP_PARTIAL && existing > 0L)
             if (!append) existing = 0L

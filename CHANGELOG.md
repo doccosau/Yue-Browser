@@ -1,5 +1,20 @@
 # Nhật ký thay đổi — Yue Browser
 
+## `v1.2.8`
+
+Bản vá khẩn sửa triệt để lỗi **tải xuống sai `Content-Type` / sai đuôi tệp** (`.apkm` → `.zip`, `.apk` → `.bin`, ảnh/video **Xiaohongshu**) — vẫn giữ dung lượng **`7.00 MB`** (trần `8.00 MB`), **100% đồng bộ EN/VI (`1649` cặp chuỗi)** và chuẩn **an toàn với app ngân hàng VN / VNeID & Play Protect** *(`0` `addJavascriptInterface`, `android:allowBackup="false"`, OTA SHA-256 cert pinning)*.
+
+- **Giữ đúng đuôi gói `.apkm` / `.xapk` / `.apks` / `.apk` (`YueFileType`, `DownloadCoordinator`, `DownloadHeaders`):**
+  - Bổ sung nhận diện MIME/đuôi cho `.apkm`, `.xapk`, `.apks`, `.apkb`, `.apkx`, `.aab`, `.jar`, `.xpi`, `.crx`, `.cbz`, `.cbr`, `.odt/.ods/.odp`, `.kmz`, `.yth`, `.yuebak` và mở rộng lọc MIME rác (`binary/octet-stream`, `application/download`, `application/force-download`, `application/x-download`, `application/unknown`).
+  - Tách bộ chọn tên tệp thuần Kotlin trước khi rơi về `URLUtil.guessFileName` (tránh Android tự đổi `.apk` → `.bin` khi server trả `application/octet-stream` hoặc `.apkm` → `.zip` khi trả `application/zip`); hỗ trợ `filename*=utf-8'lang'...` và `response-content-disposition` trên URL ký số S3/GitHub/R2.
+  - Khóa `sanitizeFileName()` giữ nguyên đuôi tệp khi tên dài quá `140` ký tự (thường gặp trên APKMirror).
+- **Chặn probe hạ cấp tên & bổ sung đọc Central Directory của ZIP trên Android 11+ (`DirectStore`, `YueDownloadService`, `YueBrowserActivity`, `YueDownloadsFileProvider`, `YueDownloadsActivity`):**
+  - Bổ sung `YueFileType.shouldReplaceName()` và `resolveMime()` để HEAD/GET probe không ghi đè tên chuẩn (`.apk`/`.apkm`) thành `.bin`/`.zip`, đồng thời luôn gắn đúng MIME trước khi tạo bản ghi `MediaStore.Downloads` và khi bấm mở bản `.apk` cũ.
+  - Kích hoạt `YueFileType.fixNameForFile()` cho cả **`DirectStore`** (Android 11+); thêm **`sniffZipSubtype()`** chỉ đọc Central Directory (0 giải nén) để tự nâng `download.bin` → `.apk` / `.apkm` / `.xapk` / `.apks` / `.docx` / `.xlsx` / `.pptx` / `.epub` / `.jar` và cập nhật nguyên tử `DISPLAY_NAME` + `MIME_TYPE` khi `IS_PENDING = 0`.
+- **Sửa lỗi nhận diện tệp Xiaohongshu (`YueFileType`, `XhsExtractor`, `YueBrowserActivity`):**
+  - Sửa `ftyp()` không còn nhận nhầm video H.265 `hev1` của Xiaohongshu là ảnh `image/heic` (tách riêng `HEIC_BRANDS`, giữ `hev1`/`hvc1` là `video/mp4`).
+  - Bỏ gán cứng `.jpg`/`image/jpeg` ở `XhsExtractor` và nhấn giữ lưu ảnh (`!nd_..._webp` / `avif` / `png`), đồng thời vẫn đối chiếu magic byte thật sau khi tải xong.
+
 ## `v1.2.7`
 
 Đợt nâng cấp lớn toàn diện về **bảo mật, tải xuống / HLS / DASH / YouTube, trình phát video Yue Pro Player, hiệu năng bộ nhớ & trải nghiệm trình duyệt** cùng **`Yue EQ v1.3.0`** và **kỹ năng dữ liệu VN trực tiếp (`vn_live_data`)** cho A Yue — nâng trần dung lượng lên `8.00 MB` nhưng APK thực tế vẫn chỉ **`7.00 MB`**, giữ nguyên chuẩn **100% an toàn với app ngân hàng VN / VNeID & Play Protect** *(`0` `addJavascriptInterface`, `android:allowBackup="false"`, OTA SHA-256 cert pinning)* và **100% đồng bộ EN/VI (`1649` cặp chuỗi)**.

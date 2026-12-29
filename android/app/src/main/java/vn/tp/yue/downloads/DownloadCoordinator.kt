@@ -165,9 +165,7 @@ object DownloadCoordinator {
         val taskId = nextTaskId()
         val safeName = sanitizeFileName(filename.ifBlank { resolveSmartFileName(url, "", mimeType, "") })
         val partFile = File(partDir(appCtx), "dl_$taskId.part")
-        val cleanMime = mimeType.substringBefore(';').trim()
-            .takeIf { it.isNotEmpty() && it != "*/*" }
-            ?: guessMimeFromName(safeName)
+        val cleanMime = YueFileType.resolveMime(safeName, mimeType)
 
         recordOrUpsert(
             appCtx,
@@ -592,7 +590,7 @@ object DownloadCoordinator {
         val dot = cleanName.lastIndexOf('.')
         val stem = if (dot > 0) cleanName.substring(0, dot) else cleanName
         val ext = if (dot > 0) cleanName.substring(dot) else ""
-        val mime = mimeType.ifBlank { guessMimeFromName(cleanName) }
+        val mime = YueFileType.resolveMime(cleanName, mimeType)
 
         if (Build.VERSION.SDK_INT >= 29) {
             val resolver = ctx.contentResolver
@@ -798,58 +796,27 @@ object DownloadCoordinator {
     }
 
     fun resolveSmartFileName(url: String, contentDisposition: String, mimeType: String, preferred: String): String {
-        val rfcName = parseRfc5987FileName(contentDisposition)
-        val raw = when {
-            preferred.isNotBlank() -> preferred
-            rfcName.isNotBlank() -> rfcName
-            else -> URLUtil.guessFileName(url, contentDisposition, mimeType)
-        }
-        var clean = sanitizeFileName(raw)
-        val cleanMime = mimeType.substringBefore(';').trim().lowercase()
-        val extFromMime = MimeTypeMap.getSingleton().getExtensionFromMimeType(cleanMime)
-        if ((clean.endsWith(".bin", ignoreCase = true) || !clean.contains('.')) &&
-            !extFromMime.isNullOrBlank() && extFromMime != "bin"
-        ) {
-            val base = clean.substringBeforeLast('.')
-            clean = "$base.$extFromMime"
-        }
+        val cleanHdr = YueFileType.cleanMime(mimeType)
+        val picked = YueFileType.resolvePreferredFileName(url, contentDisposition, mimeType, preferred)
+        val raw = picked.ifBlank { URLUtil.guessFileName(url, contentDisposition, cleanHdr) }
+        val clean = YueFileType.fixName(sanitizeFileName(raw), mimeType, null)
         return clean.ifBlank { "yue_download" }
     }
 
-    private fun parseRfc5987FileName(cd: String): String {
-        if (cd.isEmpty()) return ""
-        val starMatch = Regex("filename\\*\\s*=\\s*UTF-8''([^;]+)", RegexOption.IGNORE_CASE).find(cd)
-        if (starMatch != null) {
-            return runCatching { URLDecoder.decode(starMatch.groupValues[1].trim('"', ' '), "UTF-8") }.getOrDefault("")
-        }
-        val stdMatch = Regex("filename\\s*=\\s*\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(cd)
-        return stdMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
+    fun sanitizeFileName(name: String): String {
+        val clean = name.trim()
+            .replace(Regex("[/\\\\:*?\"<>|\\x00-\\x1F]"), "_")
+            .ifBlank { "yue_download" }
+        if (clean.length <= 140) return clean
+        val ext = YueFileType.extOf(clean).orEmpty()
+        if (ext.isEmpty() || ext.length >= 16) return clean.take(140)
+        return clean.take(140 - ext.length) + ext
     }
 
-    fun sanitizeFileName(name: String): String =
-        name.trim()
-            .replace(Regex("[/\\\\:*?\"<>|\\x00-\\x1F]"), "_")
-            .take(140)
-            .ifBlank { "yue_download" }
-
     fun guessMimeFromName(filename: String): String {
+        YueFileType.mimeForName(filename)?.let { return it }
         val ext = filename.substringAfterLast('.', "").lowercase()
-        return when (ext) {
-            "apk" -> "application/vnd.android.package-archive"
-            "pdf" -> "application/pdf"
-            "mp4" -> "video/mp4"
-            "mp3" -> "audio/mpeg"
-            "m4a" -> "audio/mp4"
-            "opus" -> "audio/opus"
-            "webm" -> "audio/webm"
-            "jpg", "jpeg" -> "image/jpeg"
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
-            "zip" -> "application/zip"
-            "txt" -> "text/plain"
-            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
-        }
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     }
 
     fun formatSize(bytes: Long): String {

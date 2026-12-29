@@ -379,6 +379,14 @@ object XhsExtractor {
         if (note.videos.isEmpty() || note.images.size > 1) {
             for (img in note.images) {
                 val num = img.index.toString().padStart(2, '0')
+                val (imgExt, imgMime) = when {
+                    img.url.endsWith(".webp", true) ||
+                        (img.url.contains("webp", true) && (img.url.contains("!nd_") || img.url.contains("format/webp", true))) -> ".webp" to "image/webp"
+                    img.url.endsWith(".avif", true) ||
+                        (img.url.contains("avif", true) && (img.url.contains("!nd_") || img.url.contains("format/avif", true))) -> ".avif" to "image/avif"
+                    img.url.endsWith(".png", true) || img.url.contains("format/png", true) -> ".png" to "image/png"
+                    else -> ".jpg" to "image/jpeg"
+                }
                 registry.recordExtracted(
                     tabId = tabId,
                     item = MediaSnifferRegistry.MediaItem(
@@ -386,14 +394,14 @@ object XhsExtractor {
                         category = 3,
                         badge = "IMG",
                         priority = 80,
-                        filename = "${baseTitle}_$num.jpg",
+                        filename = "${baseTitle}_$num$imgExt",
                         pageUrl = pageUrl,
                         isHls = false,
                         thumbUrl = img.url,
                         title = "${note.title.ifBlank { baseTitle }} ($num)",
                         width = img.width,
                         height = img.height,
-                        contentType = "image/jpeg"
+                        contentType = imgMime
                     )
                 )
             }

@@ -81,8 +81,9 @@ class YueDownloadsFileProvider : ContentProvider() {
             lower.endsWith(".apk") -> "application/vnd.android.package-archive"
             else -> {
                 val ext = lower.substringAfterLast('.', "")
-                if (ext.isNotEmpty()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
-                else "application/octet-stream"
+                YueFileType.mimeForName(f.name)
+                    ?: if (ext.isNotEmpty()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                    else "application/octet-stream"
             }
         }
     }

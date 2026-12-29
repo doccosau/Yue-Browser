@@ -9,7 +9,7 @@
 
 ---
 
-## Tính năng nổi bật (`v1.2.7`)
+## Tính năng nổi bật (`v1.2.8`)
 
 - **Siêu nhẹ & không phình to:** Dung lượng `arm64-v8a` chỉ **`7.00 MB`** (trần kiểm định `<= 8.00 MB`, `195` tệp Kotlin), toàn bộ biểu tượng vẽ bằng **SVG thuần** (0 emoji, 0 ExoPlayer/Compose/Material/Firebase/Play Services, `0` `addJavascriptInterface`), căn lề trang **16 KB ELF** chuẩn Android 15+.
 - **Trình phát video Yue Pro Player & Tối ưu YouTube (0 extension cần cài):**
@@ -68,7 +68,7 @@ Yue tích hợp sẵn trình cập nhật OTA ([`YueOtaUpdater.kt`](android/app/
 
 ```text
 yue-browser/
-├── VERSION                          # Phiên bản đồng bộ toàn dự án (1.2.7 -> 10207)
+├── VERSION                          # Phiên bản đồng bộ toàn dự án (1.2.8 -> 10208)
 ├── .github/workflows/android.yml    # CI chạy tay: build Rust + Gradle + 10-Gate
 ├── scripts/
 │   ├── generate_launcher_icons.py   # Sinh bộ icon Nguyệt Quỹ (5 mật độ + Adaptive Monochrome)

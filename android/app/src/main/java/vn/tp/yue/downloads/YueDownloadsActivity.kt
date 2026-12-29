@@ -293,7 +293,8 @@ class YueDownloadsActivity : Activity() {
         }
         return records.map { rec ->
             val live = DownloadCoordinator.activeProgress[rec.externalId]
-            val mime = (live?.mimeType?.ifBlank { rec.mimeType } ?: rec.mimeType).ifBlank { "*/*" }
+            val rawMime = (live?.mimeType?.ifBlank { rec.mimeType } ?: rec.mimeType)
+            val mime = YueFileType.resolveMime(rec.filename, rawMime)
             val cat = classifyCategory(mime, rec.filename)
 
             when {
