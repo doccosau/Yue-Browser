@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "updatedAt": "2026-12-21T15:28:00Z",
+  "updatedAt": "2026-12-29T14:22:00Z",
   "ecosystem": {
     "brand": "Tịch Phong Thiên Sơn",
     "brandEn": "Tich Phong Thien Son",
@@ -22,8 +22,8 @@
       {
         "id": "tp-power-intelligence",
         "name": "TP Power Intelligence",
-        "role": "Ứng dụng Android theo dõi và tối ưu pin bằng AI trên máy, tối ưu cho Honor MagicOS (bản 3.0).",
-        "highlights": "Đo điện áp, dòng sạc/xả và công suất theo thời gian thực, nhận diện sạc HONOR SuperCharge, pin Silicon-Carbon, dự đoán thời lượng pin bằng AI chạy trên máy, 8 widget. Trang chủ: https://tppi.nhacquan.io.vn"
+        "role": "Ứng dụng Android theo dõi và tối ưu pin bằng AI trên máy cho Honor MagicOS, kết nối trực tiếp với trợ lý A Yue.",
+        "highlights": "Đo điện áp, dòng sạc/xả và công suất theo thời gian thực, nhận diện sạc HONOR SuperCharge, pin Silicon-Carbon, dự đoán thời lượng pin ngay trên máy, kiểm toán hao pin qua đêm, 8 widget, điều khiển sạc thông minh/giới hạn/bypass/làm mát/hạn chế app ngay qua A Yue (bảo vệ bằng xác thực ứng dụng chính chủ và 2 công tắc quyền riêng tư). Trang chủ: https://tppi.nhacquan.io.vn"
       },
       {
         "id": "tp-honor-toolkit",

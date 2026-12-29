@@ -752,6 +752,8 @@ object YueLocalActionRouter {
             }
         }
 
+        tryHandleTppiLocal(ctx, input)?.let { return it }
+
         val isQuestion = QUESTION_CUE_RE.containsMatchIn(input)
         if (!isQuestion) {
             OPEN_SETTING_PREFIX_RE.matchEntire(input)?.let { m ->
@@ -1153,6 +1155,78 @@ object YueLocalActionRouter {
             }
         }
         return bestAlias ?: bestContains
+    }
+
+    private val TPPI_ANALYSIS_RE = Regex("\\b(tai sao|vi sao|co nen|nhu the nao|giai thich|phan tich|so sanh|nen dung|nen sac|cach|meo|loi khuyen|tu van|chu ky nao|hay bi|nguyen nhan|huong dan|kiem tra giup)\\b")
+    private val TPPI_OPEN_RE = Regex("^(?:mo|vao|chay|open)\\s+(?:app\\s+|ung dung\\s+)?(?:tppi|tp\\s*power\\s*intelligence|power\\s*intelligence|ung dung\\s+pin)$")
+    private val TPPI_COOLING_RE = Regex("^(?:lam mat|ha nhiet|giam nhiet|toi uu nhiet|don (?:app )?chay (?:nen|ngam)|quet lam mat)(?:\\s+(?:may|pin|dien thoai|di|giup|dum|gium|ngay))?$")
+    private val TPPI_LIMIT_RE = Regex("^(?:dat|chinh|set|gioi han)\\s*(?:gioi han\\s*)?sac\\s*(?:den|toi|o|muc)?\\s*(\\d{2,3})\\s*%?$")
+    private val TPPI_SMART_CHARGE_RE = Regex("^(bat|tat)\\s+sac\\s+thong\\s+minh(?:\\s+(?:di|giup|nha|nhe|ngay))?$")
+    private val TPPI_BYPASS_RE = Regex("^(bat|tat)\\s+(?:(?:sac\\s+)?bypass(?:\\s+charging)?|tach\\s+nguon(?:\\s+sac)?)(?:\\s+(?:di|giup|nha|nhe|ngay))?$")
+    private val TPPI_TURBO_RE = Regex("^(bat|tat)\\s+(?:sac\\s+(?:sieu\\s+)?nhanh(?:\\s+turbo)?|charge\\s+turbo|turbo\\s+sac)(?:\\s+(?:di|giup|nha|nhe|ngay))?$")
+    private val TPPI_OVERNIGHT_RE = Regex("^(bat|tat)\\s+bao\\s+ve\\s+(?:sac\\s+)?qua\\s+dem(?:\\s+(?:di|giup|nha|nhe|ngay))?$")
+    private val TPPI_CUTOFF_RE = Regex("^(bat|tat)\\s+ngat\\s+sac(?:\\s+phan\\s+cung)?(?:\\s+(?:di|giup|nha|nhe|ngay))?$")
+    private val TPPI_SNAPSHOT_RE = Regex("^(?:(?:kiem tra|xem|check|cho xem|cho biet)\\s+)?(?:tinh trang pin|trang thai pin|pin hien tai|xem pin)(?:\\s+(?:roi|vay|nha|nhe|khong|chua))?[?.!]*$")
+    private val TPPI_STATUS_RE = Regex("^(?:(?:kiem tra|xem|check|cho xem|cho biet)\\s+)?(?:(?:con\\s+)?may\\s*(?:%|phan tram)\\s*pin|pin\\s+(?:con\\s+)?(?:bao nhieu|may)\\s*(?:%|phan tram)|phan tram pin|muc pin|xem pin)(?:\\s+(?:roi|vay|nha|nhe|khong|chua))?[?.!]*$")
+    private val TPPI_TEMP_RE = Regex("^(?:(?:kiem tra|xem|check|cho xem|cho biet)\\s+)?(?:nhiet do(?:\\s+pin|\\s+may)?(?:\\s+(?:bao nhieu|may do|hien tai|luc nay))?|may\\s+(?:co\\s+)?nong\\s+(?:bao\\s+nhieu|khong)|pin\\s+(?:co\\s+)?nong\\s+(?:bao\\s+nhieu|khong))(?:\\s+(?:roi|vay|c|do c|a))?[?.!]*$")
+    private val TPPI_HEALTH_RE = Regex("^(?:(?:kiem tra|xem|check|cho xem|cho biet)\\s+)?(?:suc khoe pin|soh(?:\\s+pin)?|do chai pin|chai pin bao nhieu|dung luong thuc(?:\\s+pin)?|chu ky sac(?:\\s+pin)?)(?:\\s+(?:roi|vay|hien tai))?[?.!]*$")
+    private val TPPI_PRED_RE = Regex("^(?:(?:pin\\s+)?con\\s+(?:dung|xai|sai)\\s+duoc\\s+(?:bao lau|may tieng)|du doan(?:\\s+thoi luong)?\\s+pin|pin\\s+con\\s+may\\s+tieng)[?.!]*$")
+    private val TPPI_WATT_RE = Regex("^(?:(?:dang\\s+)?sac\\s+(?:bao nhieu\\s*(?:w|watt)|may\\s*(?:w|watt)|co\\s+nhanh\\s+khong)|cong suat sac(?:\\s+hien tai)?|toc do sac(?:\\s+hien tai)?|trang thai sac)[?.!]*$")
+
+    internal fun matchTppiLocalIntent(rawInput: String): String? {
+        val norm = normalize(rawInput).replace(Regex("\\s+"), " ").trim()
+        if (norm.isEmpty() || TPPI_ANALYSIS_RE.containsMatchIn(norm)) return null
+        return when {
+            TPPI_OPEN_RE.matches(norm) -> "open_screen"
+            TPPI_COOLING_RE.matches(norm) -> "trigger_cooling"
+            TPPI_LIMIT_RE.matches(norm) -> "set_charge_limit"
+            TPPI_SMART_CHARGE_RE.matches(norm) -> "set_smart_charge"
+            TPPI_BYPASS_RE.matches(norm) -> "set_bypass_charging"
+            TPPI_TURBO_RE.matches(norm) -> "set_charge_turbo"
+            TPPI_OVERNIGHT_RE.matches(norm) -> "set_overnight_protection"
+            TPPI_CUTOFF_RE.matches(norm) -> "set_hardware_cutoff"
+            TPPI_SNAPSHOT_RE.matches(norm) -> "snapshot"
+            TPPI_STATUS_RE.matches(norm) -> "realtime"
+            TPPI_TEMP_RE.matches(norm) -> "temp"
+            TPPI_HEALTH_RE.matches(norm) -> "health"
+            TPPI_PRED_RE.matches(norm) -> "prediction"
+            TPPI_WATT_RE.matches(norm) -> "cutoff_realtime"
+            else -> null
+        }
+    }
+
+    private fun tryHandleTppiLocal(ctx: Context, rawInput: String): RouteResult? {
+        val intent = matchTppiLocalIntent(rawInput) ?: return null
+        if (!YueTppiBridge.isTppiBridgeReady(ctx)) return null
+        val norm = normalize(rawInput).replace(Regex("\\s+"), " ").trim()
+        val out = when (intent) {
+            "open_screen" -> YueTppiBridge.openScreen(ctx, "dashboard")
+            "trigger_cooling" -> YueTppiBridge.triggerCooling(ctx)
+            "set_charge_limit" -> {
+                val pct = TPPI_LIMIT_RE.matchEntire(norm)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+                YueTppiBridge.setChargeLimit(ctx, pct)
+            }
+            "set_smart_charge" -> YueTppiBridge.setSmartCharge(ctx, norm.startsWith("bat "))
+            "set_bypass_charging" -> YueTppiBridge.setBypassCharging(ctx, norm.startsWith("bat "))
+            "set_charge_turbo" -> YueTppiBridge.setChargeTurbo(ctx, norm.startsWith("bat "))
+            "set_overnight_protection" -> YueTppiBridge.setOvernightProtection(ctx, norm.startsWith("bat "))
+            "set_hardware_cutoff" -> YueTppiBridge.setHardwareCutoff(ctx, norm.startsWith("bat "))
+            "snapshot" -> YueTppiBridge.getSnapshotAll(ctx)
+            "realtime", "temp" -> YueTppiBridge.getRealtime(ctx)
+            "health" -> YueTppiBridge.getHealth(ctx)
+            "prediction" -> YueTppiBridge.getPrediction(ctx)
+            "cutoff_realtime" -> {
+                val rt = YueTppiBridge.getRealtime(ctx)
+                val cut = YueTppiBridge.getCutoffStatus(ctx)
+                if (rt.ok && cut.ok) {
+                    YueTppiBridge.BridgeOutcome(true, "${rt.message} ${cut.message}", rt.rawJson, rt.card)
+                } else {
+                    rt
+                }
+            }
+            else -> return null
+        }
+        return RouteResult.Handled(out.message, out.card)
     }
 
     private fun normalize(s: String): String {

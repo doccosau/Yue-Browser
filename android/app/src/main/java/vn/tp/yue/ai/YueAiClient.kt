@@ -109,7 +109,12 @@ object YueAiClient {
 
     private val SIDE_EFFECT_TOOLS = setOf(
         "open_in_yue", "browser_control", "set_timer", "set_alarm", "open_app", "device_action",
-        "prepare_call_or_sms", "handoff_assistant", "nhacquan_bridge"
+        "prepare_call_or_sms", "handoff_assistant", "nhacquan_bridge", "tppi_bridge"
+    )
+    private val TPPI_CONTROL_ACTIONS = setOf(
+        "set_smart_charge", "set_charge_limit", "set_overnight_protection",
+        "set_charge_turbo", "set_bypass_charging", "set_hardware_cutoff",
+        "trigger_cooling", "freeze_app", "open_screen", "cooling", "freeze", "navigate"
     )
     private val MULTI_REQUEST_RE = Regex("(?i)(,|;|\\n|(?<![\\p{L}])(rồi|roi|và|va|sau đó|sau do|xong|đồng thời|and|then)(?![\\p{L}]))")
     private val QUESTION_OR_MEMORY_RE = Regex("(?i)(\\?|(?<![\\p{L}])(tại sao|tai sao|vì sao|vi sao|có nên|co nen|như thế nào|nhu the nao|giải thích|giai thich|so sánh|so sanh|phân tích|phan tich|ghi nhớ|ghi nho|nhớ giúp|nho giup)(?![\\p{L}]))")
@@ -143,6 +148,9 @@ object YueAiClient {
 
         if (enableTools && NHACQUAN_RE.containsMatchIn(prompt)) {
             CoroutineScope(Dispatchers.IO).launch { YueEcosystemBridge.warmup(ctx) }
+        }
+        if (enableTools && YueAgentTools.TPPI_RE.containsMatchIn(prompt)) {
+            CoroutineScope(Dispatchers.IO).launch { YueTppiBridge.warmup(ctx) }
         }
         val tools = if (enableTools) {
             val base = YueAgentTools.selectRelevantGroups(toolIntentQuery(prompt, previousUser)) + extraToolGroups
@@ -826,6 +834,11 @@ object YueAiClient {
             // Lyrics are raw material for an answer; a two-part request still has work left.
             if (action == "lyrics" || (!asks && (isMultiMusicRequest(prompt) || QUESTION_OR_MEMORY_RE.containsMatchIn(prompt)))) return null
             if (!asks && shouldSuppressTtsForNhacQuan(action, res.json)) callbacks.onSuppressTts()
+        } else if (call.name == "tppi_bridge") {
+            val action = runCatching { JSONObject(call.argsJson).optString("action") }.getOrDefault("").lowercase()
+            if (action !in TPPI_CONTROL_ACTIONS || MULTI_REQUEST_RE.containsMatchIn(prompt) || QUESTION_OR_MEMORY_RE.containsMatchIn(prompt)) {
+                return null
+            }
         } else if (prompt.length > 80 || MULTI_REQUEST_RE.containsMatchIn(prompt) || QUESTION_OR_MEMORY_RE.containsMatchIn(prompt) || YueAgentTools.mustSaveMemory(prompt)) {
             return null
         }

@@ -42,7 +42,8 @@ object YueAgentTools {
         CORE,
         BROWSER_DATA,
         DEVICE,
-        NHAC_QUAN
+        NHAC_QUAN,
+        TPPI
     }
 
     data class ToolCall(
@@ -214,6 +215,13 @@ object YueAgentTools {
             required = listOf("action")
         ),
         ToolSpec(
+            group = ToolGroup.TPPI,
+            name = "tppi_bridge",
+            description = "Reads live battery telemetry and controls charging/cooling features in TP Power Intelligence (Honor MagicOS). Read actions: snapshot (all-in-one: realtime, health, prediction, advice, bms, cutoff), realtime, health, prediction, advice, bms, sessions (limit 1-10), thermal (days 1-30), app_activity (limit 1-10), standby, cutoff. Control actions (only when user explicitly requests): set_smart_charge (enabled), set_charge_limit (limit 70-100), set_overnight_protection (enabled), set_charge_turbo (enabled), set_bypass_charging (enabled), set_hardware_cutoff (enabled), trigger_cooling, freeze_app (package_name, only when safeToStop=true and isWhitelisted=false), open_screen (screen: dashboard|health|supercharge|activity|tools).",
+            paramsJson = """{"action":{"type":"string","description":"Action name"},"enabled":{"type":"boolean","description":"Target state for set_* toggles"},"limit":{"type":"integer","description":"Charge limit 70-100 for set_charge_limit, or item limit 1-10 for sessions/app_activity"},"days":{"type":"integer","description":"Days window 1-30 for thermal"},"package_name":{"type":"string","description":"Target packageName for freeze_app"},"screen":{"type":"string","description":"Target screen for open_screen"}}""",
+            required = listOf("action")
+        ),
+        ToolSpec(
             group = ToolGroup.CORE,
             name = "load_skill",
             description = "Load full step-by-step instructions of one A Yue skill by its exact name from the Skill Index before executing it.",
@@ -246,6 +254,7 @@ object YueAgentTools {
     private val BROWSER_RE = Regex("(?i)(?<![\\p{L}])(lịch sử|lich su|dấu trang|dau trang|lưu trang|luu trang|bookmarks?|history|đã xem|da xem|hôm qua|hom qua|tab|các tab|cac tab|tab đang mở|tab dang mo|so sánh tab|so sanh tab|nhiều tab|nhieu tab|open tabs|ẩn danh|an danh|incognito|chặn quảng cáo|chan quang cao|shields|theo dõi|theo doi|watch|chương mới|chuong moi|giảm giá|giam gia|còn hàng|con hang|khiên|mở trang|mo trang|mở web|mo web|vào trang|vao trang|trang web|website|link)(?![\\p{L}])")
     private val DEVICE_RE = Regex("(?i)(?<![\\p{L}])(mở|mo|open|bật|bat|tắt|tat|hẹn giờ|hen gio|đồng hồ|dong ho|timer|alarm|báo thức|bao thuc|nhắc|lời nhắc|loi nhac|nhắc việc|remind|reminders?|đánh thức|gọi|goi|call|nhắn|sms|nhờ|trợ lý|tro ly|yoyo|bixby|siri|google assistant|chatgpt|wifi|wi-fi|bluetooth|pin|âm lượng|am luong|màn hình|man hinh|độ sáng|do sang|cài đặt|cai dat|camera|máy ảnh|may anh|chụp|chup|bản đồ|ban do|chỉ đường|chi duong|đường đi|đường đến|duong den|maps|lịch hẹn|lich hen|tạo lịch|tao lich|đặt lịch|dat lich|thêm lịch|lịch họp|email|mail|4g|5g|hotspot|gps|định vị|dinh vi|ứng dụng|ung dung|app|thông báo|thong bao|tiết kiệm pin|tiet kiem pin|chạy nền|chay nen|chụp màn hình|chup man hinh|dịch màn hình|dich man hinh)(?![\\p{L}])")
     private val NHAC_QUAN_RE = Regex("(?i)(?<![\\p{L}])(nhạc|nhac|playlist|bài hát|bai hat|ca khúc|ca khuc|ca sĩ|nghe|phát|phat|eq|equalizer|bass|dolby|bit-perfect|tri âm|tri am|chiếu âm|chieu am|chiếu ảnh|chieu anh|tọa thiền|toa thien|tiết khí|tiet khi|vạn thanh lưu|van thanh luu|tàng thư|tang thu|tàng ảnh|tang anh|cổ cầm|sáo trúc|lặp lại|repeat|bảng xếp hạng|bang xep hang|gieo quẻ|gieo que|youtube|mv|cổ phong|co phong|tua|thả tim|tha tim|yêu thích|yeu thich|hàng đợi|hang doi|queue|thư giãn|thu gian|đi ngủ|di ngu|ngủ ngon|ngu ngon|music|songs?|play|radio|đài|dai|soundcloud|sc|iptv|m3u|lufs|cảnh âm|canh am|convolver|tiểu miêu|tieu mieu|màn ngang|man ngang|offline|tải bài|tai bai|tải video|tai video|không thích|khong thich|repost|album|đĩa nhạc|dia nhac|tu vi|linh thạch|nq connect|shorts?|reels?|slow\\s*reverb|nightcore|biến tấu|bien tau|song ngữ|song ngu|skin|thủy kính|thuy kinh|tpus|hwa|lhdc|ldac|hội viên|hoi vien)(?![\\p{L}])")
+    internal val TPPI_RE = Regex("(?i)(?<![\\p{L}])(tppi|power\\s*intelligence|pin|sạc|sac|supercharge|bypass|tách\\s*nguồn|tach\\s*nguon|turbo|soh|mah|chai\\s*pin|tình\\s*trạng\\s*pin|tinh\\s*trang\\s*pin|sức\\s*khỏe\\s*pin|suc\\s*khoe\\s*pin|dung\\s*lượng\\s*pin|dung\\s*luong\\s*pin|còn\\s*dùng\\s*được\\s*bao\\s*lâu|con\\s*dung\\s*duoc\\s*bao\\s*lau|chu\\s*kỳ|chu\\s*ky|cycles?|bms|dcir|nội\\s*trở|noi\\s*tro|thanh\\s*hải\\s*hồ|thanh\\s*hai\\s*ho|silicon[\\s-]*carbon|nhiệt\\s*độ|nhiet\\s*do|nóng\\s*máy|nong\\s*máy|nong\\s*may|máy\\s*nóng|may\\s*nong|quá\\s*nhiệt|qua\\s*nhiet|làm\\s*mát|lam\\s*mat|hạ\\s*nhiệt|ha\\s*nhiet|tụt\\s*pin|tut\\s*pin|hao\\s*pin|tốn\\s*pin|ton\\s*pin|qua\\s*đêm|qua\\s*dem|standby|wakeup|đóng\\s*băng|dong\\s*bang|ngắt\\s*sạc|ngat\\s*sac|giới\\s*hạn\\s*sạc|gioi\\s*han\\s*sac|battery|charging|overheat(?:ing)?|watt|công\\s*suất|cong\\s*suat|dòng\\s*sạc|dong\\s*sac|điện\\s*áp|dien\\s*ap)(?![\\p{L}])")
 
     private const val WEB_CACHE_TTL_MS = 15 * 60 * 1000L
     private const val MAX_WEB_CACHE_ENTRIES = 24
@@ -270,6 +279,7 @@ object YueAgentTools {
         if (BROWSER_RE.containsMatchIn(prompt)) groups.add(ToolGroup.BROWSER_DATA)
         if (DEVICE_RE.containsMatchIn(prompt)) groups.add(ToolGroup.DEVICE)
         if (NHAC_QUAN_RE.containsMatchIn(prompt)) groups.add(ToolGroup.NHAC_QUAN)
+        if (TPPI_RE.containsMatchIn(prompt)) groups.add(ToolGroup.TPPI)
         return groups
     }
 
@@ -283,6 +293,10 @@ object YueAgentTools {
         "hermes_workflow_orchestrator", "hermes_self_learner",
         "tich_phong_ecosystem", "yue_browser_expert"
     )
+    internal val SKILL_TPPI_IDS = setOf(
+        "honor_battery_heat", "tich_phong_ecosystem",
+        "tppi_battery_doctor", "tppi_charge_coach", "tppi_drain_optimizer"
+    )
 
     fun toolGroupsForSkills(skills: List<YueAiRepository.AiSkill>): Set<ToolGroup> {
         if (skills.isEmpty()) return emptySet()
@@ -291,6 +305,7 @@ object YueAgentTools {
             if (sk.name in SKILL_DEVICE_IDS) out.add(ToolGroup.DEVICE)
             if (sk.name in SKILL_BROWSER_IDS) out.add(ToolGroup.BROWSER_DATA)
             if (sk.name == "tich_phong_ecosystem") out.add(ToolGroup.NHAC_QUAN)
+            if (sk.name in SKILL_TPPI_IDS) out.add(ToolGroup.TPPI)
         }
         return out
     }
@@ -463,6 +478,7 @@ object YueAgentTools {
         "prepare_call_or_sms" -> if (isVi) "Đang chuẩn bị cuộc gọi/tin nhắn..." else "Preparing dialer/SMS..."
         "handoff_assistant" -> if (isVi) "Đang chuyển sang trợ lý trên máy..." else "Handing off to assistant..."
         "nhacquan_bridge" -> if (isVi) "Đang kết nối Tịch Phong Nhạc Quán..." else "Connecting to Nhac Quan..."
+        "tppi_bridge" -> if (isVi) "Đang đọc dữ liệu TP Power Intelligence..." else "Connecting to TP Power Intelligence..."
         "load_skill" -> if (isVi) "Đang nạp kỹ năng A Yue..." else "Loading A Yue skill..."
         "save_memory" -> if (isVi) "Đang ghi nhớ..." else "Saving memory..."
         "save_skill" -> if (isVi) "Đang lưu kỹ năng mới..." else "Saving new skill..."
@@ -549,6 +565,15 @@ object YueAgentTools {
                 ambientVolume = args.optDouble("volume", -1.0).toFloat(),
                 userText = userText,
                 previousUser = previousUser
+            )
+            "tppi_bridge" -> executeTppiBridge(
+                ctx = ctx,
+                action = args.optString("action"),
+                enabled = if (args.has("enabled")) args.optBoolean("enabled") else null,
+                limit = if (args.has("limit")) args.optInt("limit", -1) else -1,
+                days = if (args.has("days")) args.optInt("days", -1) else -1,
+                packageName = args.optString("package_name"),
+                screen = args.optString("screen")
             )
             "load_skill" -> {
                 val skillName = args.optString("name").trim()
@@ -1404,6 +1429,52 @@ object YueAgentTools {
             .put("ok", out.ok)
             .put("message", out.message)
             .put("starts_music", out.startsMusic && out.rawJson.has("playState"))
+        return ToolExecResult(payload, out.card)
+    }
+
+    internal fun executeTppiBridge(
+        ctx: Context,
+        action: String,
+        enabled: Boolean? = null,
+        limit: Int = -1,
+        days: Int = -1,
+        packageName: String = "",
+        screen: String = ""
+    ): ToolExecResult {
+        val act = action.trim().lowercase(Locale.ROOT)
+        val out = when (act) {
+            "", "snapshot", "get_snapshot_all", "all", "overview" -> YueTppiBridge.getSnapshotAll(ctx)
+            "realtime", "get_realtime", "status", "now" -> YueTppiBridge.getRealtime(ctx)
+            "health", "get_health", "soh" -> YueTppiBridge.getHealth(ctx)
+            "prediction", "get_prediction", "predict" -> YueTppiBridge.getPrediction(ctx)
+            "advice", "get_advice" -> YueTppiBridge.getAdvice(ctx)
+            "bms", "get_bms" -> YueTppiBridge.getBms(ctx)
+            "sessions", "get_recent_sessions", "recent_sessions" ->
+                YueTppiBridge.getRecentSessions(ctx, if (limit in 1..10) limit else 5)
+            "thermal", "get_thermal_summary", "thermal_summary" ->
+                YueTppiBridge.getThermalSummary(ctx, if (days in 1..30) days else 7)
+            "app_activity", "get_app_activity", "apps", "drain" ->
+                YueTppiBridge.getAppActivity(ctx, if (limit in 1..10) limit else 5)
+            "standby", "get_standby_audit", "standby_audit" -> YueTppiBridge.getStandbyAudit(ctx)
+            "cutoff", "get_cutoff_status", "cutoff_status" -> YueTppiBridge.getCutoffStatus(ctx)
+            "set_smart_charge" -> YueTppiBridge.setSmartCharge(ctx, enabled ?: true)
+            "set_overnight_protection" -> YueTppiBridge.setOvernightProtection(ctx, enabled ?: true)
+            "set_charge_turbo" -> YueTppiBridge.setChargeTurbo(ctx, enabled ?: true)
+            "set_bypass_charging" -> YueTppiBridge.setBypassCharging(ctx, enabled ?: true)
+            "set_hardware_cutoff" -> YueTppiBridge.setHardwareCutoff(ctx, enabled ?: true)
+            "set_charge_limit" -> YueTppiBridge.setChargeLimit(ctx, limit)
+            "trigger_cooling", "cooling" -> YueTppiBridge.triggerCooling(ctx)
+            "freeze_app", "freeze" -> YueTppiBridge.freezeApp(ctx, packageName)
+            "open_screen", "navigate" -> YueTppiBridge.openScreen(ctx, screen.ifBlank { "dashboard" })
+            else -> YueTppiBridge.BridgeOutcome(false, "Hành động TPPI không hợp lệ: $act")
+        }
+        return wrapTppiOutcome(out)
+    }
+
+    private fun wrapTppiOutcome(out: YueTppiBridge.BridgeOutcome): ToolExecResult {
+        val payload = JSONObject(out.rawJson.toString())
+            .put("ok", out.ok)
+            .put("message", out.message)
         return ToolExecResult(payload, out.card)
     }
 

@@ -109,6 +109,7 @@
         <!-- Tich Phong Ecosystem package visibility (Android 11+) -->
         <package android:name="vn.tp.powerintelligence" />
         <package android:name="vn.tp.powerintelligence.debug" />
+        <provider android:authorities="vn.tp.powerintelligence.yuebridge" />
         <package android:name="vn.io.nhacquan" />
         <package android:name="vn.io.nhacquan.debug" />
         <provider android:authorities="vn.io.nhacquan.yuebridge" />

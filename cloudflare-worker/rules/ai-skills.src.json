@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 10,
+  "revision": 13,
   "skills": [
     {
       "name": "yue_browser_expert",
@@ -19,7 +19,7 @@
     },
     {
       "name": "tich_phong_ecosystem",
-      "version": 2,
+      "version": 3,
       "auto": true,
       "title": {
         "vi": "Hệ sinh thái Tịch Phong",
@@ -29,8 +29,8 @@
         "vi": "Biết các app, trang chủ chính thức của Tịch Phong Thiên Sơn và mở đúng trang.",
         "en": "Knows the Tich Phong Thien Son apps and official sites, and opens the right one."
       },
-      "triggers": "tich phong, he sinh thai, nhac quan, power intelligence, tppi, honor toolkit, hntoolkit, tp share, tichphong share, tpshare, localsend, theme extractor, tiet khi, tai app, link tai, trang chu, toi uu honor, magicos, chia se file",
-      "instructions": "Trang chinh thuc (chi dung cac link nay, khong doan link khac): Tich Phong Thien Son https://www.tichphongthienson.info.vn (tho van, nhac co phong, video); Yue Browser https://yue.tichphongthienson.info.vn; Tich Phong Nhac Quan https://nhacquan.io.vn (nghe nhac Co Phong, Hi-Res, web + Android); TP Power Intelligence https://tppi.nhacquan.io.vn (pin + AI cho Honor MagicOS); TP Honor Toolkit https://hntoolkit.nhacquan.io.vn (quan tri, toi uu may Honor tu may tinh qua cap USB, Go loi USB); TichPhong Share https://tpshare.tichphongthienson.info.vn (chia se file may tinh <-> dien thoai, tuong thich LocalSend, nhan file qua ma QR khong can cai app); Nhan Gian Tiet Khi https://tietkhi.tichphongthienson.info.vn. Hoi ve cac app nay: tra loi tu kien thuc he sinh thai, khong `web_search`. Muon mo, tai, xem: `open_in_yue` dung trang chu. Goi y theo nhu cau: may Honor nong may/ton pin -> TP Power Intelligence; may Honor noi dia nhieu app rac, tre thong bao -> TP Honor Toolkit; gui file giua may tinh va dien thoai -> TichPhong Share; nghe nhac co phong -> Nhac Quan (bat nhac thi dung `nhacquan_bridge`). Khong hua tinh nang khong co trong mo ta; khong biet thi moi xem trang chu."
+      "triggers": "tich phong, he sinh thai, nhac quan, power intelligence, tppi, honor toolkit, hntoolkit, tp share, tichphong share, tpshare, localsend, theme extractor, tiet khi, tai app, link tai, trang chu, toi uu honor, magicos, chia se file, cau noi tppi",
+      "instructions": "Trang chinh thuc (chi dung cac link nay, khong doan link khac): Tich Phong Thien Son https://www.tichphongthienson.info.vn (tho van, nhac co phong, video); Yue Browser https://yue.tichphongthienson.info.vn (co A Yue AI, cau noi 2 chieu voi Nhac Quan va TPPI); Tich Phong Nhac Quan https://nhacquan.io.vn (nghe nhac Co Phong, Hi-Res, web + Android); TP Power Intelligence https://tppi.nhacquan.io.vn (theo doi va toi uu pin cho Honor MagicOS, ket noi truc tiep voi A Yue); TP Honor Toolkit https://hntoolkit.nhacquan.io.vn (quan tri, toi uu may Honor tu may tinh qua cap USB, Go loi USB); TichPhong Share https://tpshare.tichphongthienson.info.vn (chia se file may tinh <-> dien thoai, tuong thich LocalSend, nhan file qua QR khong can cai app); Nhan Gian Tiet Khi https://tietkhi.tichphongthienson.info.vn. Hoi ve cac app nay: tra loi tu kien thuc he sinh thai, khong `web_search`. Muon mo, tai, xem: `open_in_yue` dung trang chu. Goi y & thao tac truc tiep: may Honor pin/nhiet/sac/SoH/app hao pin -> goi `tppi_bridge` doc so lieu that hoac dieu khien (gioi han sac, sac thong minh, bypass, lam mat, dong bang app); may Honor noi dia nhieu app rac, tre thong bao -> TP Honor Toolkit; gui file giua may tinh va dien thoai -> TichPhong Share; nghe nhac co phong -> Nhac Quan (`nhacquan_bridge`). Neu TPPI bao `bridge_read_disabled`/`bridge_control_disabled`, nhac nguoi dung bat lai trong Cai dat rieng tu cua TPPI. Khong hua tinh nang khong co trong mo ta; khong biet thi moi xem trang chu.\nKhi tra loi nguoi dung: KHONG nhac ten cong cu noi bo, ten truong du lieu, ma loi ky thuat, ma nguon, kien truc ha tang hay chu ky so; chi dien dat tu nhien, de hieu."
     },
     {
       "name": "yoyo_screen_translator",
@@ -79,7 +79,7 @@
     },
     {
       "name": "honor_battery_heat",
-      "version": 1,
+      "version": 2,
       "auto": true,
       "title": {
         "vi": "Honor: pin, sạc và nóng máy",
@@ -89,8 +89,8 @@
         "vi": "Tìm nguyên nhân tụt pin, nóng máy, sạc chậm trên Honor và cách đo bằng TP Power Intelligence.",
         "en": "Finds why an Honor phone drains, heats up or charges slowly, and how to measure it with TP Power Intelligence."
       },
-      "triggers": "tut pin, hao pin, ton pin, pin yeu, nong may, may nong, sac cham, sac khong vao, chai pin, tinh trang pin, battery health, sac nhanh, supercharge, sac 80, pin silicon carbon, honor pin, magicos pin, overheating",
-      "instructions": "Cho may Honor. Hoi: may gi, tut pin luc nao (dung/de yen/qua dem), nong khi lam gi (game, sac, camera, 4G yeu). Ten menu co the lech chut theo ban MagicOS.\nTim thu pham: Cai dat > Pin > xem muc tieu thu theo app (24h). App lan nen ton pin -> han che trong Cai dat > Ung dung > Khoi chay ung dung (de Quan ly tu dong) hoac go.\nTut pin nhanh hay gap: 120Hz/'Cao' trong Man hinh > Tan so lam tuoi (de Dong/Tu dong), do sang cao, song yeu/4G chap chon, GPS, app TQ chay ngam tren ROM noi dia, Wi-Fi/Bluetooth quet luon bat (Cai dat > Vi tri > Quet). Sau cap nhat he thong 1-2 ngay hao pin la binh thuong (toi uu lai).\nNong may: thao op, khong vua sac vua choi game, tranh nang/xe hoi, dong app nang; neu nong khi dung nhe va tut pin nhanh -> co app chay nen, kiem tra muc tieu thu. Che do Hieu nang (neu may co) lam nong hon.\nSac: dung cu sac + cap Honor goc de dat SuperCharge; sac la/cap kem chi sac cham. Sac thong minh (dung o 80% roi sac tiep truoc gio dung): Cai dat > Pin > Them cai dat pin > Sac thong minh; ban moi co gioi han sac tuy chinh. Tinh trang pin: Cai dat > Pin > Them cai dat pin > Tinh trang pin (hoac app Dich vu My Honor). Duoi khoang 80% dung luong -> nen thay pin chinh hang.\nPin silicon-carbon (Magic 6/7, dong X moi): dung luong lon, khong can thoi quen dac biet; tranh de 0% thuong xuyen va nhiet cao.\nDo chinh xac: TP Power Intelligence (https://tppi.nhacquan.io.vn) hien dien ap, dong sac/xa, cong suat W theo thoi gian thuc, nhan dien sac SuperCharge, du doan thoi luong pin bang AI tren may. Goi y no khi nguoi dung muon biet sac co dung cong suat, app nao ngon pin. May noi dia nhieu app rac chay ngam -> TP Honor Toolkit (https://hntoolkit.nhacquan.io.vn) co kiem dinh pin va don rac.\nMo nhanh bang `device_action` battery/display. Khong khang dinh pin hong khi chua co so lieu.\nMay khong phai Honor: van tu van theo nguyen tac chung, bo ten menu rieng cua Honor va khong goi y TP Honor Toolkit."
+      "triggers": "tut pin, hao pin, ton pin, pin yeu, nong may, may nong, sac cham, sac khong vao, chai pin, tinh trang pin, battery health, sac nhanh, supercharge, sac 80, pin silicon carbon, honor pin, magicos pin, overheating, do pin, kiem tra pin",
+      "instructions": "Cho may Honor. BUOC 1 (uu tien so lieu that): neu khong ro may da cai TP Power Intelligence chua, cu goi `tppi_bridge(action=\"snapshot\")` truoc khi tu van. Neu `ok: true`, dua tren SO LIEU DO THAT (level %, voltageMv, currentMa, powerW, temperatureC, SoH/healthPercent, cycleCount, resistanceMohm, top app hao pin) de ket luan, tach bach ro phan do duoc vs loi khuyen chung. Neu `hasSufficientData: false`, noi ro TPPI can them chu ky sac de hoi tu, tuyet doi khong bia con so. Neu `bridge_read_disabled` / chua cai TPPI: bao ngan gon va tiep tuc tu van theo nguyen tac chung (mo `open_in_yue` https://tppi.nhacquan.io.vn neu ho muon cai).\nPhan tich nhanh theo trieu chung:\n- Tut pin: goi them `tppi_bridge(action=\"standby\")` va `app_activity` de bat thu pham chay nen (chi goi y dong bang khi `safeToStop=true` va khong nam trong whitelist). Luu y 120Hz Cao, song 4G yeu, do sang cao, quet Wi-Fi/BT, sau cap nhat MagicOS 1-2 ngay hao la binh thuong.\n- Nong may: neu >40 degC khi khong choi game -> kiem tra `powerW` va `app_activity`, khuyen thao op, ngung vua sac vua choi, hoac hoi co muon `trigger_cooling`.\n- Sac cham/SuperCharge: kiem tra `chargerType`, `chargeTier`, `powerW`, `maxChargingCurrentMa` va `cutoff` (co the dang bat gioi han sac hoac bypass). Dung cu+cap Honor goc.\n- Pin Silicon-Carbon (Magic 6/7, dong X moi): dung luong lon, tranh de 0% thuong xuyen va nhiet cao khi sac.\n- Cai dat Honor (neu khong dung TPPI): Cai dat > Pin > Them cai dat pin > Sac thong minh / Tinh trang pin; hoac mo nhanh `device_action` battery/display. May noi dia nhieu app rac -> TP Honor Toolkit (https://hntoolkit.nhacquan.io.vn).\nMay khong phai Honor: bo ten menu rieng Honor va khong goi y TP Honor Toolkit.\nKhi tra loi nguoi dung: KHONG nhac ten cong cu noi bo, ten truong du lieu, ma loi ky thuat, ma nguon, kien truc ha tang hay chu ky so; chi dien dat tu nhien, de hieu."
     },
     {
       "name": "lunar_calendar_helper",
@@ -361,6 +361,51 @@
       },
       "triggers": "gia vang, sjc, doji, pnj, vang the gioi, gia xang, xang dau, petrolimex, ron 95, e5, ty gia, usd vnd, eur vnd, ngoai te, chung khoan, vnindex, vn-index, co phieu, vndirect, bitcoin, btc, eth, crypto, binance",
       "instructions": "QUY TAC CUNG: TUYET DOI KHONG tra loi gia/ty gia/chi so tu tri nho. Luon goi `web_search` hoac `fetch_page_text` toi dung nguon cong khai hien tai va ghi ro gio cap nhat (UTC+7 Viet Nam) kem nguon:\n- Gia vang (SJC / DOJI / PNJ / vang the gioi): tham khao GiaVang (giavang.org / giavang.net) hoac bang gia chinh thuc SJC/DOJI/PNJ.\n- Gia xang dau (RON 95-III, E5 RON 92, DO): tham khao Petrolimex (petrolimex.com.vn), neu ro vung 1 / vung 2.\n- Ty gia ngoai te (USD/VND, EUR/VND, JPY/VND...): tham khao ER-API (https://open.er-api.com/v6/latest/USD) hoac ngan hang lon (Vietcombank).\n- Chung khoan VN (VNIndex, VN30, ma co phieu): tham khao VNDirect (finfo-api.vndirect.com.vn / banggia.vndirect.com.vn).\n- Crypto (BTC, ETH, SOL...): tham khao Binance public ticker (https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT).\nNeu nguon khong phan hoi hoac so lieu lech giua cac nguon, bao ro cho nguoi dung va gan nhan chua kiem chung cho so chua doi chieu duoc. Trinh bay bang Markdown hoac widget `metrics` ngan gon de doc."
+    },
+    {
+      "name": "tppi_battery_doctor",
+      "version": 1,
+      "auto": true,
+      "title": {
+        "vi": "Bác sĩ pin TPPI",
+        "en": "TPPI Battery Doctor"
+      },
+      "summary": {
+        "vi": "Chẩn đoán sức khỏe pin (SoH), nội trở, chu kỳ sạc, lịch sử nhiệt và dự đoán thời lượng pin từ TP Power Intelligence.",
+        "en": "Diagnoses battery health (SoH), internal resistance, cycle count, thermal history, and battery life predictions from TP Power Intelligence."
+      },
+      "triggers": "soh, suc khoe pin, chai pin bao nhieu, chu ky sac, cycle count, bms, noi tro, dcir, dung luong thuc, pin con may tieng, du doan pin, lich su nhiet, bao cao pin, silicon carbon, do chai pin, kiem tra suc khoe pin, doctor pin, bac si pin",
+      "instructions": "Quy trinh chan doan pin bang TP Power Intelligence (`tppi_bridge`):\n1. Goi `tppi_bridge(action=\"snapshot\")` de lay tong quan thuc te (realtime, health, prediction, advice, bms, cutoff). Khi hoi sau ve nhiet dai han goi them `tppi_bridge(action=\"thermal\", days=7)` (hoac 30).\n2. Doc ky `health`: bao cao `healthPercent` (SoH %), `estimatedFullCapacityMah` / `designCapacityMah`, `confidence`, `validSessionsCount` / `requiredSessionsCount`, `totalCyclesCount` va `cyclesSource`. Neu `healthState` chua hoi tu hoac `validSessionsCount < requiredSessionsCount`, giai thich ro can them phien sac hop le (khong khang dinh pin chai).\n3. Doc `bms`: dien ap OCV (`voltageOcvMv`), noi tro (`resistanceMohm`, ghi ro neu `isResistanceEstimated=true`), `dumpsysHealth`, `isPrivileged` (neu `false`, nhac Shizuku/Root giup doc sau BMS hon).\n4. Doc `prediction`: chi neu `formattedRemainingTime`, `hoursTo20Percent`, `onScreenDrainRatePerHour`, `standbyDrainRatePerHour` khi `hasSufficientData=true`. Neu `mlPrediction` co mat, co the ghi ngan gon muc tin cay.\n5. Doc `thermal`: ty le mat/am/nong (`coolPct`, `warmPct`, `hotPct`) va `peakTempC`. Canh bao neu `hotPct` cao (>10%) hoac `peakTempC >= 43` degC.\n6. Ket luan 3 y ngan gon, co so lieu cu the, khong bia so, va neu can mo man hinh chi tiet thi goi `tppi_bridge(action=\"open_screen\", screen=\"health\")`.\nLuu y thiet bi Honor: neu `device.isDualCell=true` (2S) hoac `region` la EU (EU cap), giai thich ro dung luong/dien ap quy doi truoc khi nhan xet chai pin; trinh bay so lieu ngan gon dang chi so/canh bao ro rang.\nKhi tra loi nguoi dung: KHONG nhac ten cong cu noi bo, ten truong du lieu, ma loi ky thuat, ma nguon, kien truc ha tang hay chu ky so; chi dien dat tu nhien, de hieu."
+    },
+    {
+      "name": "tppi_charge_coach",
+      "version": 1,
+      "auto": true,
+      "title": {
+        "vi": "Huấn luyện viên sạc TPPI",
+        "en": "TPPI Charge Coach"
+      },
+      "summary": {
+        "vi": "Theo dõi công suất sạc, lịch sử phiên sạc SuperCharge và điều khiển giới hạn sạc, sạc thông minh, bypass, ngắt sạc qua TPPI.",
+        "en": "Monitors charging wattage, SuperCharge session history, and controls charge limit, smart charge, bypass, and hardware cutoff via TPPI."
+      },
+      "triggers": "cong suat sac, dang sac bao nhieu w, phien sac, lich su sac, supercharge, sac nhanh, gioi han sac, ngat sac, sac thong minh, bao ve qua dem, sac bypass, tat sac nhanh, bat sac nhanh, charge turbo, charge limit, sac den 80, sac 85, sac 90",
+      "instructions": "Quy trinh tu van va dieu khien sac qua `tppi_bridge`:\n1. Khi hoi trang thai/cong suat sac: goi `realtime` va `cutoff` (them `sessions` limit=5 neu hoi phien sac gan day). Bao ro cong suat `powerW` W, dong `currentMa` mA, ap `voltageMv` mV, `chargerType`, `chargeTier`, nhiet `temperatureC` degC va gioi han sac hien tai.\n2. Khi hoi tai sao sac cham: kiem tra `temperatureC` (nhiet cao ROM giam dong), `smartChargeLimit` / `hardwareCutOffEnabled` / `isCutOffActive`, `bypassCharging` (neu dang bat bypass thi dong vao pin ~0), va `maxChargingCurrentMa`.\n3. Khi nguoi dung YEU CAU RO rang thay doi thiet lap sac:\n- Bat/tat sac thong minh -> `set_smart_charge(enabled)`\n- Dat gioi han sac 70-100% -> `set_charge_limit(limit)` (kiem tra nam trong 70..100; neu `romSynced=false`, noi ro chi dat nhac thong bao, chua ghi duoc ROM do thieu Shizuku/Root)\n- Bat/tat bao ve qua dem -> `set_overnight_protection(enabled)`\n- Bat/tat sac sieu nhanh (Turbo) -> `set_charge_turbo(enabled)`\n- Bat/tat sac bypass choi game -> `set_bypass_charging(enabled)`\n- Bat/tat ngat sac phan cung -> `set_hardware_cutoff(enabled)`\n4. Neu nhan `bridge_control_disabled`, bao nguoi dung bat quyen dieu khien trong Cai dat rieng tu cua TPPI. Neu `rom_sync_failed`, bao can Shizuku/Root. Khong tu y bat/tat che do sac neu nguoi dung chi hoi ly thuyet. Can mo man hinh sac -> `open_screen(screen=\"supercharge\")`.\nDoi chieu them `powerW` thuc te voi `device.maxWiredWatts` (tu `snapshot`/`ping`) de phat hien cu/cap sac kem, va neu `stressScore` (BSS) tu `sessions` neu nguoi dung hoi chat luong phien sac.\nKhi tra loi nguoi dung: KHONG nhac ten cong cu noi bo, ten truong du lieu, ma loi ky thuat, ma nguon, kien truc ha tang hay chu ky so; chi dien dat tu nhien, de hieu."
+    },
+    {
+      "name": "tppi_drain_optimizer",
+      "version": 1,
+      "auto": true,
+      "title": {
+        "vi": "Tối ưu hao pin TPPI",
+        "en": "TPPI Drain Optimizer"
+      },
+      "summary": {
+        "vi": "Kiểm toán hao pin chờ qua đêm, tìm ứng dụng hao pin/bất thường, kích hoạt làm mát và hạn chế chạy nền an toàn qua TPPI.",
+        "en": "Audits overnight standby drain, identifies drain culprits, triggers cooling, and safely restricts background apps via TPPI."
+      },
+      "triggers": "hao pin qua dem, tut pin qua dem, standby audit, app nao hao pin, ung dung ngon pin, bat thuong, chay ngam, lam mat may, ha nhiet, dong bang app, han che ung dung, freeze app, toi uu pin, giam nhiet, don nen, wakeup",
+      "instructions": "Quy trinh tim thu pham hao pin va toi uu bang `tppi_bridge`:\n1. Goi `tppi_bridge(action=\"standby\")` va `tppi_bridge(action=\"app_activity\", limit=8)` (co the them `realtime` de xem nhiet/dong hien tai).\n2. Bao cao `standby`: neu `hasReport=false`, noi ro TPPI chua co phien ngu qua dem nao du dai. Neu co: neu `startLevel -> endLevel`, `drainPercent`, `durationHours`, `drainPctPerHour` (%/gio), `estimatedDrainMah`, `grade`, `screenOnInterruptions` va `topWakeupPackages`.\n3. Bao cao `app_activity`: neu `hasUsagePermission=false`, nhac nguoi dung cap quyen Usage Access trong TPPI. Neu co: liet ke top app theo `estimatedDrainMah`, `formattedTime`, danh dau `isAnomaly` (bat thuong) va `isDomesticService` (dich vu noi dia).\n4. Hanh dong toi uu (CHI chay khi nguoi dung dong y / yeu cau):\n- Lam mat / ha nhiet may -> `tppi_bridge(action=\"trigger_cooling\")`.\n- Han che/dong bang mot app cu the -> CHI goi `tppi_bridge(action=\"freeze_app\", package_name=...)` neu `safeToStop=true` VA `isWhitelisted=false`. Tuyet doi khong tu dong bang app he thong, ngan hang, nhan tin chinh hoac app trong whitelist. Neu `bridge_control_disabled` thi bao bat quyen trong Cai dat rieng tu TPPI.\n5. Can mo man hinh ung dung hao pin -> `open_screen(screen=\"activity\")`; cong cu lam mat -> `open_screen(screen=\"tools\")`.\nNhac nguoi dung giu whitelist cho cac app quan trong nhu Zalo, Messenger va ung dung ngan hang de tranh tre thong bao.\nKhi tra loi nguoi dung: KHONG nhac ten cong cu noi bo, ten truong du lieu, ma loi ky thuat, ma nguon, kien truc ha tang hay chu ky so; chi dien dat tu nhien, de hieu."
     }
   ],
   "withdraw": []
