@@ -78,6 +78,7 @@ object YueMediaSnifferSheet {
             }
         }
         val probeMap = java.util.concurrent.ConcurrentHashMap<String, YueMediaProbe.Info>()
+        val probedUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         var coveredByMaster: Set<String> = emptySet()
         var activeProbeStarted = false
         val startProbeIfNeeded: (List<MediaSnifferRegistry.MediaItem>) -> Unit = { allItems ->
@@ -85,6 +86,7 @@ object YueMediaSnifferSheet {
                 activeProbeStarted = true
                 val toProbe = allItems.filter { (it.category == 1 || it.category == 2) && it.audioUrl.isEmpty() }.take(24)
                 if (toProbe.isNotEmpty()) {
+                    for (tp in toProbe) probedUrls.add(tp.url)
                     val ua = vn.tp.yue.core.UserAgentManager.cleanMobileUserAgent(act)
                     Thread({
                         val infos = YueMediaProbe.look(
@@ -153,7 +155,7 @@ object YueMediaSnifferSheet {
             } else {
                 val d = dialogRef
                 for (g in groups) {
-                    listCol.addView(buildItemRow(act, palette, g, page, d, callbacks, incognito, probeMap, scheduleRender))
+                    listCol.addView(buildItemRow(act, palette, g, page, d, callbacks, incognito, probeMap, probedUrls, scheduleRender))
                 }
             }
         }
@@ -196,7 +198,7 @@ object YueMediaSnifferSheet {
             if (changedTabId == tabId) {
                 act.runOnUiThread {
                     if (dlg.isShowing && !act.isFinishing && !act.isDestroyed) {
-                        renderContent()
+                        scheduleRender()
                     }
                 }
             }
@@ -307,6 +309,7 @@ object YueMediaSnifferSheet {
         callbacks: Callbacks,
         incognito: Boolean,
         probeMap: Map<String, YueMediaProbe.Info>,
+        probedUrls: Set<String>,
         onInfo: () -> Unit
     ): LinearLayout {
         val item = group.first()
@@ -357,7 +360,8 @@ object YueMediaSnifferSheet {
             isVideo = wide && !item.isHls && item.badge != "DASH",
             referer = item.pageUrl, incognito = incognito
         ) { showBitmap(it) }
-        if ((item.category == 1 || item.category == 2) && !item.isHls && YueThumbs.info(item.url) == null) {
+        val alreadyProbed = item.url in probedUrls
+        if ((item.category == 1 || item.category == 2) && !item.isHls && !alreadyProbed && YueThumbs.info(item.url) == null) {
             YueThumbs.probe(act, item.url, item.pageUrl, incognito, isVideo = wide && item.badge != "DASH") { onInfo() }
         }
         top.addView(thumb, LinearLayout.LayoutParams(thumbW, thumbH))
@@ -408,8 +412,11 @@ object YueMediaSnifferSheet {
                 }
             }
         }
-        // The chosen copy, named after the video and carrying its original cover for the download list.
-        fun prepared(v: MediaSnifferRegistry.MediaItem) = v.copy(filename = niceName(v, page), thumbUrl = cover)
+        // The chosen copy, using any verified CDN mirror, named after the video with its cover.
+        fun prepared(v: MediaSnifferRegistry.MediaItem): MediaSnifferRegistry.MediaItem {
+            val resolved = probeMap[v.url]?.resolvedUrl.orEmpty().ifBlank { v.url }
+            return v.copy(url = resolved, filename = niceName(v, page), thumbUrl = cover)
+        }
         fun download(v: MediaSnifferRegistry.MediaItem) {
             if (v.badge == "DASH" && !vn.tp.yue.downloads.YueDash.isMpdUrl(v.url)) {
                 YueDialogs.showConfirm(
@@ -481,9 +488,9 @@ object YueMediaSnifferSheet {
             }
         }
         btnRow.addView(dlBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
-        btnRow.addView(smallBtn(YueIcons.COPY, act.getString(R.string.copy), false) { callbacks.onCopy(item) },
+        btnRow.addView(smallBtn(YueIcons.COPY, act.getString(R.string.copy), false) { callbacks.onCopy(prepared(item)) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = YueTheme.dp(act, 6f) })
-        btnRow.addView(smallBtn(YueIcons.EXTERNAL, act.getString(R.string.media_external), false) { callbacks.onOpenExternal(item) },
+        btnRow.addView(smallBtn(YueIcons.EXTERNAL, act.getString(R.string.media_external), false) { callbacks.onOpenExternal(prepared(item)) },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(btnRow)
         return card

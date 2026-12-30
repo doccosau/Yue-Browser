@@ -414,6 +414,21 @@
             android:theme="@style/YueTranslucentTheme"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection" />
 
+        <activity
+            android:name=".ui.YueProcessTextActivity"
+            android:exported="true"
+            android:label="@string/ai_process_text_label"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:theme="@style/YueTranslucentTheme"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity-alias
             android:name=".ui.AYueLauncher"
             android:enabled="true"

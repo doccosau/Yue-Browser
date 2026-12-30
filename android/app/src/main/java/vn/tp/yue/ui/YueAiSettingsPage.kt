@@ -413,6 +413,9 @@ internal class YueAiSettingsPage(
                 }.getOrDefault(false)
                 if (!ok) openAppDetails()
             })
+            row(act.buildNavRow(YueIcons.INFO, str(R.string.ai_cn_rom_tip_title), str(R.string.ai_cn_rom_tip_sub)) {
+                openDefaultAssistantSettings(act)
+            })
         }
         section(R.string.ai_assist_mode_title)
         val assistMode = YueAiKeyStore.getAssistLaunchMode(act)

@@ -112,6 +112,7 @@ class YueAiChatActivity : Activity() {
     private lateinit var searchChip: TextView
     private lateinit var statusLineTv: TextView
     private lateinit var pendingImageChip: TextView
+    private lateinit var imageActionsScroll: HorizontalScrollView
 
     private var activeThemeIdSnapshot: String = ""
     private var currentSessionId: Long = -1L
@@ -128,6 +129,8 @@ class YueAiChatActivity : Activity() {
     private var capturedScreenPath: String = ""
     private var screenCaptureConsumed: Boolean = false
     private var pendingCaptureTranslate: Boolean = false
+    private var pendingCameraUri: Uri? = null
+    private var lastPromptAskedSmartActions: Boolean = false
     private var lastWeatherBrief: YueWeatherHelper.WeatherBrief? = null
     private var weatherFetchFinished: Boolean = false
     private var deferAutoVoiceForLocPerm: Boolean = false
@@ -608,6 +611,54 @@ class YueAiChatActivity : Activity() {
             addView(statusLineTv)
         })
 
+        val imgActRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(14f), 0, dp(14f), dp(4f))
+        }
+        val isViUi = YueLocaleHelper.activeLanguageCode(this).equals("vi", ignoreCase = true)
+        fun quickImgChip(labelRes: Int, onTap: () -> Unit) {
+            imgActRow.addView(buildPillChip { onTap() }.apply {
+                text = getString(labelRes)
+                setTextColor(palette.textPrimary)
+                background = YueTheme.ripple(this@YueAiChatActivity, palette.pillBg, 12f, palette.isDark)
+            })
+        }
+        quickImgChip(R.string.ai_cts_find_price) {
+            inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.findAndComparePrompt(isViUi))
+            sendCurrentMessage()
+        }
+        quickImgChip(R.string.ai_cts_translate_region) {
+            val p = capturedScreenPath
+            if (p.isNotBlank() && java.io.File(p).isFile) YueScreenTranslateActivity.start(this, p)
+        }
+        quickImgChip(R.string.ai_cts_ocr) {
+            inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.ocrPrompt(isViUi))
+            sendCurrentMessage()
+        }
+        quickImgChip(R.string.ai_cts_csv) {
+            inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.ocrPrompt(isViUi, asCsv = true))
+            sendCurrentMessage()
+        }
+        quickImgChip(R.string.ai_cts_solve) {
+            inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.solvePrompt(isViUi))
+            sendCurrentMessage()
+        }
+        quickImgChip(R.string.ai_cts_smart_actions) {
+            lastPromptAskedSmartActions = true
+            inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.smartActionsPrompt(isViUi))
+            sendCurrentMessage()
+        }
+        quickImgChip(R.string.ai_cts_safety) {
+            inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.safetyCheckPrompt(isViUi))
+            sendCurrentMessage()
+        }
+        imageActionsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+            addView(imgActRow)
+        }
+        sheetCard.addView(imageActionsScroll)
+
         pendingImageChip = TextView(this).apply {
             visibility = View.GONE
             text = getString(R.string.ai_image_attached)
@@ -621,6 +672,7 @@ class YueAiChatActivity : Activity() {
             setOnClickListener {
                 pendingImageBase64 = null
                 visibility = View.GONE
+                imageActionsScroll.visibility = View.GONE
             }
         }
         sheetCard.addView(pendingImageChip)
@@ -662,7 +714,7 @@ class YueAiChatActivity : Activity() {
             background = YueTheme.ripple(this@YueAiChatActivity, Color.TRANSPARENT, 20f, palette.isDark)
             contentDescription = getString(R.string.ai_attach_image)
             layoutParams = LinearLayout.LayoutParams(dp(38f), dp(40f))
-            setOnClickListener { pickImageForVision() }
+            setOnClickListener { showAttachMenu() }
         }
         inputEt = EditText(this).apply {
             hint = getString(R.string.ai_input_hint)
@@ -1197,8 +1249,10 @@ class YueAiChatActivity : Activity() {
                             capturedScreenPath = path
                             pendingImageBase64 = encoded
                             pendingImageChip.visibility = View.VISIBLE
+                            imageActionsScroll.visibility = View.VISIBLE
                             updateModeChips()
                             if (messages.isEmpty()) renderEmptyStateCard()
+                            showSharedImageActionMenu(path)
                         }
                     }
                 }
@@ -1309,33 +1363,40 @@ class YueAiChatActivity : Activity() {
             if (uri != null) encodePickedImageAsync(uri)
             return
         }
+        if (requestCode == REQ_CAMERA_CAPTURE) {
+            val camUri = pendingCameraUri
+            pendingCameraUri = null
+            if (resultCode == RESULT_OK && camUri != null) {
+                encodePickedImageAsync(camUri)
+            } else if (camUri != null) {
+                runCatching { contentResolver.delete(camUri, null, null) }
+            }
+            return
+        }
         if (requestCode == REQ_MEDIA_PROJECTION) {
             if (resultCode == RESULT_OK && data != null) {
-                scrimRoot.visibility = View.INVISIBLE
-                setBackdropBlur(0)
-                statusLineTv.text = getString(R.string.ai_screenshot_capturing)
-                statusLineTv.visibility = View.VISIBLE
+                val wantTranslate = pendingCaptureTranslate
+                pendingCaptureTranslate = false
+                moveTaskToBack(true)
                 YueScreenCaptureService.onResult = { path ->
                     if (!isFinishing && !isDestroyed) {
-                        scrimRoot.visibility = View.VISIBLE
-                        setBackdropBlur(backdropBlurGoal())
-                        statusLineTv.visibility = View.GONE
                         if (path.isNullOrBlank()) {
+                            bringChatToFront()
                             YueToast.show(this, getString(R.string.ai_screenshot_failed))
                         } else {
                             capturedScreenPath = path
-                            if (pendingCaptureTranslate) {
-                                pendingCaptureTranslate = false
+                            if (wantTranslate) {
                                 screenCaptureConsumed = true
                                 YueScreenTranslateActivity.start(this, path)
                             } else {
+                                bringChatToFront()
                                 screenCaptureConsumed = false
                                 saveCapturedScreenAndReport(path)
                             }
                         }
                     }
                 }
-                YueScreenCaptureService.startCapture(this, resultCode, data, keepAlive = pendingCaptureTranslate)
+                YueScreenCaptureService.startCapture(this, resultCode, data, keepAlive = wantTranslate, delayMs = 450L)
             } else {
                 pendingCaptureTranslate = false
             }
@@ -1351,8 +1412,184 @@ class YueAiChatActivity : Activity() {
                 if (!encoded.isNullOrEmpty()) {
                     pendingImageBase64 = encoded
                     pendingImageChip.visibility = View.VISIBLE
+                    imageActionsScroll.visibility = View.VISIBLE
                     if (messages.isEmpty()) renderEmptyStateCard()
                 }
+            }
+        }
+    }
+
+    private fun bringChatToFront() {
+        runCatching {
+            startActivity(
+                Intent(applicationContext, YueAiChatActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+            )
+        }
+    }
+
+    private fun executeSmartAction(sa: vn.tp.yue.ai.YueAiQuickSkills.SmartAction) {
+        when (sa.kind) {
+            vn.tp.yue.ai.YueAiQuickSkills.ActionKind.CALENDAR -> {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_INSERT).apply {
+                        data = android.provider.CalendarContract.Events.CONTENT_URI
+                        putExtra(android.provider.CalendarContract.Events.TITLE, sa.value)
+                        if (sa.extra.isNotBlank()) putExtra(android.provider.CalendarContract.Events.DESCRIPTION, sa.extra)
+                    })
+                }.onFailure { copyTextQuick(sa.value) }
+            }
+            vn.tp.yue.ai.YueAiQuickSkills.ActionKind.DIAL -> {
+                runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${sa.value}"))) }
+                    .onFailure { copyTextQuick(sa.value) }
+            }
+            vn.tp.yue.ai.YueAiQuickSkills.ActionKind.SMS -> {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${sa.value}")).apply {
+                        if (sa.extra.isNotBlank()) putExtra("sms_body", sa.extra)
+                    })
+                }.onFailure { copyTextQuick(sa.value) }
+            }
+            vn.tp.yue.ai.YueAiQuickSkills.ActionKind.EMAIL -> {
+                runCatching {
+                    startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${sa.value}")).apply {
+                        if (sa.extra.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, sa.extra)
+                    })
+                }.onFailure { copyTextQuick(sa.value) }
+            }
+            vn.tp.yue.ai.YueAiQuickSkills.ActionKind.MAP -> {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(sa.value)}"))) }
+                    .onFailure { copyTextQuick(sa.value) }
+            }
+            vn.tp.yue.ai.YueAiQuickSkills.ActionKind.REMINDER -> {
+                inputEt.setText("Nhắc mình: ${sa.value} ${sa.extra}".trim())
+                sendCurrentMessage()
+            }
+            vn.tp.yue.ai.YueAiQuickSkills.ActionKind.COPY -> copyTextQuick(sa.value)
+        }
+    }
+
+    private fun copyTextQuick(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("yue_smart_action", text))
+        YueToast.show(this, getString(R.string.ai_screen_tr_copied), YueToast.Kind.SUCCESS)
+    }
+
+    private fun showAttachMenu() {
+        YueDialogs.showActionMenu(
+            ctx = this,
+            title = getString(R.string.ai_attach_image),
+            iconPath = YueIcons.IMAGE,
+            palette = palette,
+            items = listOf(
+                YueDialogs.MenuItem(getString(R.string.ai_chip_translate_screen), YueIcons.TRANSLATE) { onTranslateScreenRequested() },
+                YueDialogs.MenuItem(getString(R.string.ai_chip_screenshot), YueIcons.LAYOUT) { onScreenshotRequested() },
+                YueDialogs.MenuItem(getString(R.string.ai_camera_ask), YueIcons.CAMERA) { launchCameraCapture() },
+                YueDialogs.MenuItem(getString(R.string.ai_attach_gallery), YueIcons.IMAGE) { pickImageForVision() }
+            )
+        )
+    }
+
+    private fun launchCameraCapture() {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
+        val cv = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "Yue_Cam_$stamp.jpg")
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            if (Build.VERSION.SDK_INT >= 29) {
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/Yue")
+            }
+        }
+        val uri = runCatching {
+            contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+        }.getOrNull()
+        if (uri == null) {
+            YueToast.show(this, getString(R.string.ai_screenshot_failed))
+            return
+        }
+        pendingCameraUri = uri
+        runCatching {
+            val intent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_CAMERA_CAPTURE)
+        }.onFailure {
+            pendingCameraUri = null
+            runCatching { contentResolver.delete(uri, null, null) }
+            YueToast.show(this, getString(R.string.ext_app_not_found), YueToast.Kind.ERROR)
+        }
+    }
+
+    private fun showSharedImageActionMenu(path: String) {
+        val isViUi = YueLocaleHelper.activeLanguageCode(this).equals("vi", ignoreCase = true)
+        YueDialogs.showActionMenu(
+            ctx = this,
+            title = getString(R.string.ai_image_attached),
+            iconPath = YueIcons.AI_SPARK,
+            palette = palette,
+            items = listOf(
+                YueDialogs.MenuItem(getString(R.string.ai_cts_translate_region), YueIcons.TRANSLATE) {
+                    YueScreenTranslateActivity.start(this, path)
+                },
+                YueDialogs.MenuItem(getString(R.string.ai_cts_find_price), YueIcons.SEARCH) {
+                    inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.findAndComparePrompt(isViUi))
+                    sendCurrentMessage()
+                },
+                YueDialogs.MenuItem(getString(R.string.ai_cts_ocr), YueIcons.TEXT_SIZE) {
+                    inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.ocrPrompt(isViUi))
+                    sendCurrentMessage()
+                },
+                YueDialogs.MenuItem(getString(R.string.ai_cts_scan_qr), YueIcons.QR) {
+                    scanSharedImageQr(path)
+                },
+                YueDialogs.MenuItem(getString(R.string.ai_cts_solve), YueIcons.BOOK_OPEN) {
+                    inputEt.setText(vn.tp.yue.ai.YueAiQuickSkills.solvePrompt(isViUi))
+                    sendCurrentMessage()
+                },
+                YueDialogs.MenuItem(getString(R.string.ai_cts_ask), YueIcons.AI_SPARK) {}
+            )
+        )
+    }
+
+    private fun scanSharedImageQr(path: String) {
+        uiScope.launch {
+            val payload = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val bmp = YueScreenCaptureHelper.decodeSampledBitmap(path, maxDim = 1024) ?: return@withContext ""
+                try {
+                    val luma = YueScreenCaptureHelper.bitmapToLuma(bmp, maxDim = 1024) ?: return@withContext ""
+                    val raw = runCatching {
+                        vn.tp.yue.nativecore.YueNative.nativeDecodeQrLuma(luma.first, luma.second, luma.third, luma.second)
+                    }.getOrDefault("")
+                    if (raw.isBlank()) "" else vn.tp.yue.nativecore.YueNative.nativeSanitizeQrPayload(raw).ifBlank { raw }
+                } finally {
+                    if (!bmp.isRecycled) bmp.recycle()
+                }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (payload.isBlank()) {
+                YueToast.show(this@YueAiChatActivity, getString(R.string.qr_no_code_found))
+            } else if (payload.startsWith("http://") || payload.startsWith("https://")) {
+                YueDialogs.showActionMenu(
+                    ctx = this@YueAiChatActivity,
+                    title = payload.take(64),
+                    iconPath = YueIcons.QR,
+                    palette = palette,
+                    items = listOf(
+                        YueDialogs.MenuItem(getString(R.string.open), YueIcons.EXTERNAL) {
+                            startActivity(Intent(this@YueAiChatActivity, YueBrowserActivity::class.java).apply {
+                                action = Intent.ACTION_VIEW
+                                data = Uri.parse(payload)
+                            })
+                        },
+                        YueDialogs.MenuItem(getString(R.string.copy_link), YueIcons.COPY) {
+                            copyTextQuick(payload)
+                        }
+                    )
+                )
+            } else {
+                copyTextQuick(payload)
             }
         }
     }
@@ -1390,6 +1627,7 @@ class YueAiChatActivity : Activity() {
                 if (!encoded.isNullOrEmpty()) {
                     pendingImageBase64 = encoded
                     pendingImageChip.visibility = View.VISIBLE
+                    imageActionsScroll.visibility = View.VISIBLE
                 }
                 YueToast.show(this@YueAiChatActivity, getString(R.string.ai_screenshot_saved_toast))
                 if (currentSessionId < 0L) {
@@ -1434,7 +1672,7 @@ class YueAiChatActivity : Activity() {
         pendingCaptureTranslate = autoTranslate
         runCatching {
             @Suppress("DEPRECATION")
-            startActivityForResult(mgr.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION)
+            startActivityForResult(YueScreenCaptureHelper.createScreenCaptureIntent(mgr), REQ_MEDIA_PROJECTION)
         }.onFailure {
             pendingCaptureTranslate = false
             YueToast.show(this, getString(R.string.ai_screenshot_failed))
@@ -1452,26 +1690,24 @@ class YueAiChatActivity : Activity() {
 
     private fun encodePickedImageAsync(uri: Uri) {
         uiScope.launch(Dispatchers.IO) {
-            val encoded = runCatching {
-                contentResolver.openInputStream(uri)?.use { inp ->
-                    val bmp = BitmapFactory.decodeStream(inp) ?: return@use null
-                    val maxDim = 1024
-                    val scale = minOf(1f, maxDim.toFloat() / maxOf(bmp.width, bmp.height).coerceAtLeast(1))
-                    val target = if (scale < 0.99f) {
-                        Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
-                    } else bmp
-                    val out = ByteArrayOutputStream()
-                    target.compress(Bitmap.CompressFormat.JPEG, 82, out)
-                    if (target !== bmp) target.recycle()
-                    bmp.recycle()
-                    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-                }
-            }.getOrNull()
+            val path = YueScreenCaptureHelper.saveSharedImageUriToCache(
+                this@YueAiChatActivity,
+                uri,
+                outFileName = YueScreenCaptureHelper.uniqueCaptureName("ayue_cam"),
+                maxDim = 1600,
+                quality = 86
+            )
+            val encoded = if (path.isNotBlank()) YueScreenCaptureHelper.encodeFileToBase64(path) else null
             runOnUiThread {
                 if (!encoded.isNullOrEmpty()) {
+                    capturedScreenPath = path
+                    screenCaptureConsumed = false
                     pendingImageBase64 = encoded
                     pendingImageChip.visibility = View.VISIBLE
+                    imageActionsScroll.visibility = View.VISIBLE
                     if (messages.isEmpty()) renderEmptyStateCard()
+                } else {
+                    YueToast.show(this@YueAiChatActivity, getString(R.string.ai_share_image_failed))
                 }
             }
         }
@@ -1531,9 +1767,11 @@ class YueAiChatActivity : Activity() {
             }
         }
         val effectivePrompt = text.ifEmpty { getString(R.string.ai_image_attached) }
+        lastPromptAskedSmartActions = effectivePrompt.contains("\"actions\":[")
         inputEt.setText("")
         pendingImageBase64 = null
         pendingImageChip.visibility = View.GONE
+        imageActionsScroll.visibility = View.GONE
         pendingCards.clear()
         voiceEngine.stopSpeaking()
 
@@ -1729,6 +1967,20 @@ class YueAiChatActivity : Activity() {
                     )
                 )
                 val cleanFinal = finalReply.ifBlank { replyBuf.toString() }
+                if (lastPromptAskedSmartActions) {
+                    lastPromptAskedSmartActions = false
+                    for (sa in vn.tp.yue.ai.YueAiQuickSkills.parseSmartActions(cleanFinal)) {
+                        pendingCards.add(
+                            AgentActionCard(
+                                kind = SMART_ACTION_CARD_KIND,
+                                title = sa.label,
+                                subtitle = sa.value,
+                                actionUrl = sa.extra,
+                                metaJson = sa.kind.name
+                            )
+                        )
+                    }
+                }
                 ensureFallbackContextCards(effectivePrompt)
                 saveAssistantTurn(turnSessionId, cleanFinal)
                 val finalSpeakable = YueMarkdownRenderer.streamingSafeSpeechText("$cleanFinal ")
@@ -1755,7 +2007,16 @@ class YueAiChatActivity : Activity() {
                         finalizeStreamingBubble(partial.ifBlank { "..." }, lastUsedModel)
                     }
                 } else {
-                    val reason = YueAiErrorText.describe(this@YueAiChatActivity, e)
+                    val prov = YueAiKeyStore.getProvider(this@YueAiChatActivity)
+                    val candidates = vn.tp.yue.ai.YueAiModelCatalog.resolve(this@YueAiChatActivity, prov, vn.tp.yue.ai.AiEffort.BALANCED)
+                    val supportsImg = candidates.any { vn.tp.yue.ai.YueAiRouter.supportsVision(prov, it) }
+                    val reason = if (!imagePayload.isNullOrBlank() && !supportsImg &&
+                        !YueAiKeyStore.isCrossProviderFailover(this@YueAiChatActivity)
+                    ) {
+                        getString(R.string.ai_vision_unsupported)
+                    } else {
+                        YueAiErrorText.describe(this@YueAiChatActivity, e)
+                    }
                     val shown: String
                     if (partial.isNotEmpty()) {
                         shown = "$partial\n\n$reason"
@@ -2260,15 +2521,25 @@ class YueAiChatActivity : Activity() {
             }
             val maxBubbleW = (resources.displayMetrics.widthPixels * 0.84f).toInt()
             if (!isUser && m.content.isNotBlank()) {
-                val mdBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                YueMarkdownRenderer.renderInto(this, mdBox, m.content, palette, maxBubbleW) { updatedMd ->
-                    messages[idx] = messages[idx].copy(content = updatedMd)
-                    uiScope.launch(Dispatchers.IO) { repo.updateMessageContent(m.id, updatedMd) }
-                }
-                bubble.addView(mdBox)
                 val rowCards = AgentActionCard.fromJsonArray(m.cardsJson)
                     .ifEmpty { if (idx == messages.lastIndex) pendingCards else emptyList() }
-                for (c in rowCards) bubble.addView(YueAiActionCardView.build(this, c, palette, ::handleWidgetQuickAction))
+                val smartActs = extractSmartActions(rowCards)
+                if (smartActs.isNotEmpty()) {
+                    bubble.addView(YueTheme.text(this, getString(R.string.ai_smart_actions_found, smartActs.size), 13.5f, palette.textPrimary, medium = true))
+                    bubble.addView(renderSmartActionsView(smartActs))
+                } else {
+                    val mdBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    YueMarkdownRenderer.renderInto(this, mdBox, m.content, palette, maxBubbleW) { updatedMd ->
+                        messages[idx] = messages[idx].copy(content = updatedMd)
+                        uiScope.launch(Dispatchers.IO) { repo.updateMessageContent(m.id, updatedMd) }
+                    }
+                    bubble.addView(mdBox)
+                }
+                for (c in rowCards) {
+                    if (c.kind != SMART_ACTION_CARD_KIND) {
+                        bubble.addView(YueAiActionCardView.build(this, c, palette, ::handleWidgetQuickAction))
+                    }
+                }
             } else {
                 val msgTv = TextView(this).apply {
                     text = m.content
@@ -2294,7 +2565,7 @@ class YueAiChatActivity : Activity() {
                 wrapper.addView(buildAssistantActionsRow(m.content, if (idx == messages.lastIndex) lastUsedModel else ""))
                 if (idx == messages.lastIndex) {
                     val rowCards = AgentActionCard.fromJsonArray(m.cardsJson).ifEmpty { pendingCards }
-                    wrapper.addView(buildFollowUpRow(m, rowCards))
+                    wrapper.addView(buildFollowUpRow(m, rowCards.filter { it.kind != SMART_ACTION_CARD_KIND }))
                 }
             }
             messagesCol.addView(wrapper)
@@ -2315,21 +2586,29 @@ class YueAiChatActivity : Activity() {
         box.removeAllViews()
         val lastIdx = messages.lastIndex
         val lastMsg = messages.getOrNull(lastIdx)
-        val mdBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        YueMarkdownRenderer.renderInto(this, mdBox, finalText, palette, maxBubbleW) { updatedMd ->
-            if (lastMsg != null && lastIdx in messages.indices) {
-                messages[lastIdx] = messages[lastIdx].copy(content = updatedMd)
-                uiScope.launch(Dispatchers.IO) { repo.updateMessageContent(lastMsg.id, updatedMd) }
+        val rowCards = AgentActionCard.fromJsonArray(lastMsg?.cardsJson.orEmpty()).ifEmpty { pendingCards }
+        val smartActs = extractSmartActions(rowCards)
+        if (smartActs.isNotEmpty()) {
+            box.addView(YueTheme.text(this, getString(R.string.ai_smart_actions_found, smartActs.size), 13.5f, palette.textPrimary, medium = true))
+            box.addView(renderSmartActionsView(smartActs))
+        } else {
+            val mdBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            YueMarkdownRenderer.renderInto(this, mdBox, finalText, palette, maxBubbleW) { updatedMd ->
+                if (lastMsg != null && lastIdx in messages.indices) {
+                    messages[lastIdx] = messages[lastIdx].copy(content = updatedMd)
+                    uiScope.launch(Dispatchers.IO) { repo.updateMessageContent(lastMsg.id, updatedMd) }
+                }
             }
+            box.addView(mdBox)
         }
-        box.addView(mdBox)
-        for (c in pendingCards) {
+        val widgetCards = rowCards.filter { it.kind != SMART_ACTION_CARD_KIND }
+        for (c in widgetCards) {
             box.addView(YueAiActionCardView.build(this, c, palette, ::handleWidgetQuickAction))
         }
-        if (pendingCards.any { it.kind == "reminder" || it.kind == "watch" }) askNotificationsOnce()
+        if (widgetCards.any { it.kind == "reminder" || it.kind == "watch" }) askNotificationsOnce()
         if (finalText.isNotBlank()) {
             wrap.addView(buildAssistantActionsRow(finalText, modelName))
-            wrap.addView(buildFollowUpRow(lastMsg, pendingCards))
+            wrap.addView(buildFollowUpRow(lastMsg, widgetCards))
         }
         streamingBubbleTv = null
         thinkingView?.stop()
@@ -2337,6 +2616,31 @@ class YueAiChatActivity : Activity() {
         streamingBubbleBox = null
         streamingWrapper = null
         scrollToBottom()
+    }
+
+    private fun extractSmartActions(cards: List<AgentActionCard>): List<vn.tp.yue.ai.YueAiQuickSkills.SmartAction> =
+        cards.mapNotNull { c ->
+            if (c.kind != SMART_ACTION_CARD_KIND) return@mapNotNull null
+            val kind = runCatching { vn.tp.yue.ai.YueAiQuickSkills.ActionKind.valueOf(c.metaJson) }.getOrNull() ?: return@mapNotNull null
+            vn.tp.yue.ai.YueAiQuickSkills.SmartAction(kind, c.title, c.subtitle, c.actionUrl)
+        }
+
+    private fun renderSmartActionsView(smartActs: List<vn.tp.yue.ai.YueAiQuickSkills.SmartAction>): View {
+        val actScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val actRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8f), 0, dp(2f))
+        }
+        for (sa in smartActs) {
+            val chip = buildPillChip { executeSmartAction(sa) }.apply {
+                text = sa.label
+                setTextColor(Color.WHITE)
+                background = YueTheme.ripple(this@YueAiChatActivity, palette.accent, 14f, palette.isDark)
+            }
+            actRow.addView(chip)
+        }
+        actScroll.addView(actRow)
+        return actScroll
     }
 
     private fun buildFollowUpRow(msg: AiMessage? = null, cards: List<AgentActionCard> = emptyList()): View {
@@ -2558,6 +2862,8 @@ class YueAiChatActivity : Activity() {
         private const val REQ_LOCATION_PERMISSION = 9204
         private const val REQ_NOTIF_PERMISSION = 9207
         private const val REQ_MEDIA_PROJECTION = 9208
+        private const val REQ_CAMERA_CAPTURE = 9209
+        private const val SMART_ACTION_CARD_KIND = "smart_action"
 
         private val SCREENSHOT_CMD_RE = Regex(
             "(?i)^(?:(?:hãy|hay|giúp|giup|giùm|gium|hộ|ho)\\s+(?:anh|chị|chi|mình|minh|em)\\s+)?(?:chụp|chup)\\s+(?:ảnh\\s+|anh\\s+)?(?:màn hình|man hinh|trang(?:\\s+này|\\s+nay|\\s+web)?)(?:\\s+(?:đi|di|giúp|giup|giùm|gium|nha|nhé|nhe|em|nào|nao))*\\s*[.!?]*$"

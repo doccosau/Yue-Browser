@@ -94,7 +94,7 @@ class YueVoiceInteractionSessionService : VoiceInteractionSessionService() {
                 hide()
             }
             pendingLaunch = launchTask
-            main.postDelayed(launchTask, 750L)
+            main.postDelayed(launchTask, 1500L)
         }
 
         private fun maybeFlushLaunchEarly() {
@@ -108,7 +108,13 @@ class YueVoiceInteractionSessionService : VoiceInteractionSessionService() {
         }
 
         private fun saveCompressedScreenshot(ctx: Context, bmp: Bitmap): String =
-            YueScreenCaptureHelper.saveBitmapToCacheFile(ctx, bmp, "ayue_assist_screen.jpg", maxDim = 1600, quality = 86)
+            YueScreenCaptureHelper.saveBitmapToCacheFile(
+                ctx,
+                bmp,
+                YueScreenCaptureHelper.uniqueCaptureName("ayue_assist"),
+                maxDim = 1600,
+                quality = 86
+            )
 
         private fun extractStructureText(structure: AssistStructure?, maxChars: Int): String {
             if (structure == null || structure.windowNodeCount <= 0) return ""

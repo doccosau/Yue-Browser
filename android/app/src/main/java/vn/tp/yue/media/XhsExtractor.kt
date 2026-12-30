@@ -40,6 +40,30 @@ object XhsExtractor {
     )
 
     private val NOTE_ID_RX = Regex("^[a-fA-F0-9]{16,32}$")
+    private val XHS_VIDEO_MIRRORS = listOf(
+        "sns-video-bd.xhscdn.com",
+        "sns-video-hw.xhscdn.com",
+        "sns-video-al.xhscdn.com",
+        "sns-video-qc.xhscdn.com",
+        "sns-video-default.rednotecdn.com"
+    )
+    private val XHS_VIDEO_HOST_RX = Regex("^https://(sns-video-[a-z0-9-]+\\.(?:xhscdn|rednotecdn)\\.com|sns-v\\d+\\.rednotecdn\\.com)(/[^?#]+)$", RegexOption.IGNORE_CASE)
+
+    /**
+     * Returns ordered mirror URLs for an unsigned XHS `originVideoKey` link (`sns-video-*.xhscdn.com/...`),
+     * starting with [url] itself. Signed URLs (containing query parameters) or non-XHS URLs return just `[url]`.
+     */
+    fun originMirrorUrls(url: String): List<String> {
+        val m = XHS_VIDEO_HOST_RX.matchEntire(url.trim()) ?: return listOf(url)
+        val curHost = m.groupValues[1].lowercase()
+        val path = m.groupValues[2]
+        val out = ArrayList<String>(XHS_VIDEO_MIRRORS.size + 1)
+        out += url.trim()
+        for (h in XHS_VIDEO_MIRRORS) {
+            if (h != curHost) out += "https://$h$path"
+        }
+        return out
+    }
 
     fun isXhsHost(url: String): Boolean {
         val host = runCatching { Uri.parse(url).host?.lowercase().orEmpty() }.getOrDefault("")
@@ -234,7 +258,9 @@ object XhsExtractor {
                 val origUrl = if (originKey.startsWith("http://") || originKey.startsWith("https://")) {
                     normalizeHttps(originKey)
                 } else {
-                    "https://sns-video-bd.xhscdn.com/$originKey"
+                    val isRedNote = pageUrl.contains("rednote.", ignoreCase = true)
+                    val host = if (isRedNote) "sns-video-default.rednotecdn.com" else "sns-video-bd.xhscdn.com"
+                    "https://$host/$originKey"
                 }
                 if (origUrl.isNotEmpty()) {
                     videos.add(

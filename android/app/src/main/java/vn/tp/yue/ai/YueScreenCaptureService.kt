@@ -54,7 +54,7 @@ class YueScreenCaptureService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundCompat()
         keepAlive = intent?.getBooleanExtra(EXTRA_KEEP_ALIVE, false) == true
-        val delayMs = (intent?.getLongExtra(EXTRA_DELAY_MS, 320L) ?: 320L).coerceIn(200L, 6000L)
+        val delayMs = (intent?.getLongExtra(EXTRA_DELAY_MS, 420L) ?: 420L).coerceIn(200L, 6000L)
         val resultCode = intent?.getIntExtra(EXTRA_CODE, Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
         val data: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -67,6 +67,9 @@ class YueScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
 
+        // Teardown any previous session cleanly so activeInstance never leaks or overlaps.
+        val prev = activeInstance
+        if (prev != null && prev !== this) prev.teardown()
         if (keepAlive) activeInstance = this
         val t = HandlerThread("YueScreenCap").apply { start() }
         thread = t
@@ -75,7 +78,7 @@ class YueScreenCaptureService : Service() {
         if (keepAlive) {
             h.postDelayed(idleShutdownTask, IDLE_TTL_MS)
         } else {
-            h.postDelayed({ finishWith(null) }, 4000L)
+            h.postDelayed({ finishWith(null) }, 6000L)
         }
         h.postDelayed({ captureSingleFrame(resultCode, data, h) }, delayMs)
         return START_NOT_STICKY
@@ -186,7 +189,7 @@ class YueScreenCaptureService : Service() {
             rawBmp = Bitmap.createBitmap(bmpWidth, height, Bitmap.Config.ARGB_8888)
             rawBmp.copyPixelsFromBuffer(plane.buffer)
             cropped = if (bmpWidth != width) Bitmap.createBitmap(rawBmp, 0, 0, width, height) else rawBmp
-            val name = "ayue_proj_screen_${++frameSeq}.jpg"
+            val name = "ayue_proj_screen_${System.currentTimeMillis()}_${++frameSeq}.jpg"
             YueScreenCaptureHelper.saveBitmapToCacheFile(this, cropped, name)
         } finally {
             img.close()
@@ -224,8 +227,8 @@ class YueScreenCaptureService : Service() {
 
     private fun requestNextFrameInternal(delayMs: Long, cb: (String?) -> Unit): Boolean {
         val bg = bgHandler ?: return false
-        val reader = imageReader ?: return false
-        if (finished || projection == null || virtualDisplay == null) return false
+        val proj = projection ?: return false
+        if (finished || imageReader == null || virtualDisplay == null) return false
         bg.removeCallbacks(idleShutdownTask)
         bg.postDelayed(idleShutdownTask, IDLE_TTL_MS)
         bg.postDelayed({
@@ -233,15 +236,65 @@ class YueScreenCaptureService : Service() {
                 Handler(Looper.getMainLooper()).post { cb(null) }
                 return@postDelayed
             }
-            // Drain any stale pre-scroll buffered frame before requesting the fresh frame.
-            runCatching { reader.acquireLatestImage()?.close() }
+            // Refresh dimensions if the user rotated or unfolded the device between scroll frames.
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+            val newW = metrics.widthPixels.coerceAtLeast(1)
+            val newH = metrics.heightPixels.coerceAtLeast(1)
+            val newDpi = metrics.densityDpi.coerceAtLeast(160)
+            if (newW != captureWidth || newH != captureHeight) {
+                captureWidth = newW
+                captureHeight = newH
+                runCatching { virtualDisplay?.release() }
+                runCatching { imageReader?.close() }
+                val newReader = ImageReader.newInstance(newW, newH, PixelFormat.RGBA_8888, 2)
+                imageReader = newReader
+                newReader.setOnImageAvailableListener({ r ->
+                    if (finished) return@setOnImageAvailableListener
+                    val img = runCatching { r.acquireLatestImage() }.getOrNull() ?: return@setOnImageAvailableListener
+                    if (!waitingForFrame) {
+                        img.close()
+                        return@setOnImageAvailableListener
+                    }
+                    consumeAndDeliverImage(img)
+                }, bg)
+                virtualDisplay = proj.createVirtualDisplay(
+                    "YueSingleShot",
+                    newW,
+                    newH,
+                    newDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    newReader.surface,
+                    null,
+                    bg
+                )
+            }
+            val reader = imageReader ?: run {
+                Handler(Looper.getMainLooper()).post { cb(null) }
+                return@postDelayed
+            }
             pendingCallback = cb
             waitingForFrame = true
-            scheduleFrameTimeout(bg, 1600L)
-            // Re-attaching the surface nudges SurfaceFlinger to emit a fresh frame even if scrolling stopped.
-            runCatching {
-                virtualDisplay?.surface = null
-                virtualDisplay?.surface = reader.surface
+            scheduleFrameTimeout(bg, 2200L)
+            // First try the newest frame already buffered after scrolling; wait briefly before re-attaching surface so we avoid stale/torn frames.
+            val latest = runCatching { reader.acquireLatestImage() }.getOrNull()
+            if (latest != null) {
+                consumeAndDeliverImage(latest)
+            } else {
+                bg.postDelayed({
+                    if (!finished && waitingForFrame && imageReader === reader) {
+                        val delayed = runCatching { reader.acquireLatestImage() }.getOrNull()
+                        if (delayed != null) {
+                            consumeAndDeliverImage(delayed)
+                        } else {
+                            runCatching {
+                                virtualDisplay?.surface = null
+                                virtualDisplay?.surface = reader.surface
+                            }
+                        }
+                    }
+                }, 180L)
             }
         }, delayMs.coerceIn(200L, 6000L))
         return true

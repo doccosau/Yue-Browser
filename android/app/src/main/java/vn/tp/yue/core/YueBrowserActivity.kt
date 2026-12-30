@@ -6705,8 +6705,9 @@ open class YueBrowserActivity : Activity() {
                 )
             )
         }
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ fire("") }, 250L)
-        vn.tp.yue.ai.YueScreenCaptureHelper.captureWindowToCache(this, "ayue_browser_screen.jpg") { path ->
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ fire("") }, 1200L)
+        val shotName = vn.tp.yue.ai.YueScreenCaptureHelper.uniqueCaptureName("ayue_browser")
+        vn.tp.yue.ai.YueScreenCaptureHelper.captureWindowToCache(this, shotName) { path ->
             fire(path)
         }
     }
@@ -6723,7 +6724,13 @@ open class YueBrowserActivity : Activity() {
                 val selected = decodeEvaluateJsString(raw).trim()
                 mode.finish()
                 if (selected.isNotEmpty()) {
-                    openAiAssistant(initialQuery = selected)
+                    startActivity(
+                        Intent(this, vn.tp.yue.ui.YueProcessTextActivity::class.java).apply {
+                            action = Intent.ACTION_PROCESS_TEXT
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_PROCESS_TEXT, selected)
+                        }
+                    )
                 } else {
                     openAiAssistant()
                 }

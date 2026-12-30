@@ -25,7 +25,7 @@ object DownloadHeaders {
     )
 
     private val SENSITIVE_CDN_HOSTS = listOf(
-        "xhscdn", "xhslink", "douyinvod", "tiktokcdn", "tiktokv", "fbcdn", "cdninstagram"
+        "xhscdn", "xhslink", "rednotecdn", "douyinvod", "tiktokcdn", "tiktokv", "fbcdn", "cdninstagram"
     )
 
     private val SIGNED_QUERY_KEYS = listOf(
@@ -95,6 +95,7 @@ object DownloadHeaders {
         val h = hostOf(url)
         return when {
             h.contains("xhscdn.com") || h.contains("xiaohongshu.com") || h.contains("xhslink.com") -> "https://www.xiaohongshu.com/"
+            h.contains("rednotecdn.com") || h.contains("rednote.com") || h.contains("rednote.io") -> "https://www.rednote.com/"
             h.contains("douyinvod.com") || h.contains("douyinpic.com") || h.contains("bytecdn") ||
                 h.contains("ibytedtos") || h.contains("snssdk.com") -> "https://www.douyin.com/"
             h.contains("tiktokcdn") || h.contains("tiktokv.com") -> "https://www.tiktok.com/"

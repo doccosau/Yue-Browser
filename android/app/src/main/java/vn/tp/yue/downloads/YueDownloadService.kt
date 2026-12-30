@@ -1182,6 +1182,9 @@ class YueDownloadService : Service() {
         val profiles = DownloadHeaders.buildHeaderProfiles(urlStr, ctrl.refererUrl, ua, cleanMobileUa, ruleRef)
             .ifEmpty { listOf(DownloadHeaders.HeaderProfile("default", ruleRef, "", ua)) }
 
+        val mirrorUrls = vn.tp.yue.media.XhsExtractor.originMirrorUrls(urlStr)
+        var mirrorIdx = 0
+        var activeUrl = mirrorUrls[0]
         var profileIdx = 0
         var allowRange = true
         var attempt = 0
@@ -1193,7 +1196,7 @@ class YueDownloadService : Service() {
             val before = if (partFile.exists()) partFile.length() else 0L
             val profile = profiles[profileIdx]
             val outcome = singleStreamOnce(
-                ctrl, urlStr, filename, mime, partFile, knownTotal,
+                ctrl, activeUrl, filename, mime, partFile, knownTotal,
                 canResume && allowRange, etag, profile, reportProgress
             )
             if (outcome.ok) {
@@ -1220,10 +1223,21 @@ class YueDownloadService : Service() {
                 attempt = 0
                 continue
             }
+            // Mirror host fallback for unsigned XHS originVideoKey links (bd -> hw -> al -> qc) on 403/404.
+            if (existingNow == 0L && mirrorIdx + 1 < mirrorUrls.size &&
+                (outcome.httpCode == 403 || outcome.httpCode == 404 || outcome.httpCode == 410 || outcome.unexpectedHtml)
+            ) {
+                mirrorIdx++
+                activeUrl = mirrorUrls[mirrorIdx]
+                profileIdx = 0
+                allowRange = true
+                attempt = 0
+                continue
+            }
             // Post-redirect URL refresh when a cached redirect target expires (401/403/404/410).
-            if (urlStr != ctrl.url && YueNetRetry.isRedirectRefreshable(outcome.httpCode) && !ctrl.cancelFlag.get()) {
+            if (activeUrl != ctrl.url && YueNetRetry.isRedirectRefreshable(outcome.httpCode) && !ctrl.cancelFlag.get()) {
                 val refreshed = probeRemote(ctrl.url, ctrl.refererUrl, ctrl.incognito, profile.userAgent)
-                if (refreshed != null && refreshed.finalUrl != urlStr && refreshed.finalUrl.startsWith("http")) {
+                if (refreshed != null && refreshed.finalUrl != activeUrl && refreshed.finalUrl.startsWith("http")) {
                     val retryOut = singleStreamOnce(
                         ctrl, refreshed.finalUrl, filename, mime, partFile,
                         if (refreshed.totalBytes > 0L) refreshed.totalBytes else knownTotal,
@@ -2644,7 +2658,13 @@ class YueDownloadService : Service() {
         var redirects = 0
         while (redirects < 8) {
             if (!current.startsWith("https://") && !current.startsWith("http://")) return ConnResult(null, 0)
-            val baseRef = if (useRawReferer) referer else vn.tp.yue.media.SniffRules.refererHeader(referer)
+            val baseRef = if (useRawReferer) {
+                referer
+            } else {
+                DownloadHeaders.platformRefererFor(current).ifBlank {
+                    vn.tp.yue.media.SniffRules.refererHeader(referer)
+                }
+            }
             val conn = (vn.tp.yue.core.YueNetBypass.open(URL(current)) as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = method

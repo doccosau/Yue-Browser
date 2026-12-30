@@ -2,6 +2,7 @@ package vn.tp.yue.media
 
 import android.webkit.CookieManager
 import vn.tp.yue.downloads.DownloadCoordinator
+import vn.tp.yue.downloads.DownloadHeaders
 import vn.tp.yue.downloads.YueDash
 import vn.tp.yue.downloads.YueNetRetry
 import vn.tp.yue.nativecore.YueNative
@@ -37,8 +38,12 @@ object YueMediaProbe {
         var height: Int = 0,
         var codec: String = "",
         var dead: Boolean = false,
+        var resolvedUrl: String = "",
         val parts: MutableSet<String> = HashSet()
     )
+
+    /** Only 404/410 prove a media link is gone; 403/401/400/405/416 often come from strict probe headers. */
+    fun isDefinitelyDeadHttp(code: Int): Boolean = code == 404 || code == 410
 
     fun look(
         urls: List<String>,
@@ -61,7 +66,7 @@ object YueMediaProbe {
                         fill(info, refererOf(u), ua, incognito)
                     }
                 } catch (e: YueNetRetry.HttpError) {
-                    info.dead = YueNetRetry.isFinal(e)
+                    info.dead = isDefinitelyDeadHttp(e.code)
                 } catch (_: Throwable) {
                 } finally {
                     latch.countDown()
@@ -82,14 +87,47 @@ object YueMediaProbe {
     }
 
     private fun fill(info: Info, referer: String, ua: String, incognito: Boolean) {
-        val cookie = if (incognito) null else cookieFor(info.url)
+        val candidates = XhsExtractor.originMirrorUrls(info.url)
+        val profiles = DownloadHeaders.buildHeaderProfiles(info.url, referer, ua, ua, referer)
+            .take(3)
+            .ifEmpty { listOf(DownloadHeaders.HeaderProfile("default", referer, "", ua)) }
         if (!info.isPlaylist) {
-            val head = ByteArray(HEAD_BYTES)
-            info.bytes = sizeAndHead(info.url, referer, ua, cookie, head)
-            readMp4Head(head, info)
+            var lastErr: YueNetRetry.HttpError? = null
+            var allMissing = candidates.isNotEmpty()
+            for (cand in candidates) {
+                var mirrorMissing = false
+                for (prof in profiles) {
+                    val cookie = if (incognito || !sameOrigin(cand, referer)) null else cookieFor(cand)
+                    val head = ByteArray(HEAD_BYTES)
+                    try {
+                        info.bytes = sizeAndHead(cand, prof.referer, prof.userAgent, cookie, head)
+                        readMp4Head(head, info)
+                        if (cand != info.url) info.resolvedUrl = cand
+                        info.dead = false
+                        return
+                    } catch (e: YueNetRetry.HttpError) {
+                        lastErr = e
+                        if (isDefinitelyDeadHttp(e.code)) {
+                            mirrorMissing = true
+                            break
+                        }
+                        if (!DownloadHeaders.shouldRetryWithNextProfile(e.code)) {
+                            allMissing = false
+                            break
+                        }
+                    } catch (_: IOException) {
+                        allMissing = false
+                        break
+                    }
+                }
+                if (!mirrorMissing) allMissing = false
+            }
+            if (allMissing && lastErr != null) throw lastErr
             return
         }
-        val text = fetchSmallText(info.url, referer, ua, cookie) ?: return
+        val cookie = if (incognito || !sameOrigin(info.url, referer)) null else cookieFor(info.url)
+        val prof = profiles.first()
+        val text = fetchSmallText(info.url, prof.referer, prof.userAgent, cookie) ?: return
         if (YueDash.looksLike(text)) {
             runCatching {
                 val p = YueDash.parse(info.url, text)
@@ -232,6 +270,11 @@ object YueMediaProbe {
     fun cookieFor(url: String): String? = runCatching {
         CookieManager.getInstance().getCookie(url)
     }.getOrNull()
+
+    private fun sameOrigin(a: String, b: String): Boolean {
+        val oa = DownloadHeaders.originOf(a)
+        return oa.isNotEmpty() && oa.equals(DownloadHeaders.originOf(b), ignoreCase = true)
+    }
 
     /** Drops dead links & master-covered child variants; ranks duration-match with now-playing first. */
     fun sort(input: List<Info>, preferred: String = "", playingSeconds: Double = 0.0): List<Info> {

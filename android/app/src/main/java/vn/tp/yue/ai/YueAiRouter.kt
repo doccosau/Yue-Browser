@@ -58,7 +58,8 @@ object YueAiRouter {
         model.contains("lite") || model.contains("-20b") || model.contains("lightning")
 
     fun supportsVision(provider: AiProvider, model: String): Boolean = when (provider) {
-        AiProvider.GEMINI, AiProvider.CUSTOM, AiProvider.DEEPSEEK -> true
+        AiProvider.GEMINI, AiProvider.CUSTOM -> true
+        AiProvider.DEEPSEEK -> false
         AiProvider.GROQ -> model.contains("qwen3.8")
         AiProvider.MISTRAL -> model.contains("small") || model.contains("medium")
         AiProvider.OPENROUTER -> model == "openrouter/free" || model.contains("gemma-4") || model.contains("-vl") || model.contains("omni")

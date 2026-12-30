@@ -174,7 +174,8 @@ object YueThumbs {
     private fun headers(ctx: Context, url: String, referer: String, incognito: Boolean): Map<String, String> {
         val h = HashMap<String, String>()
         h["User-Agent"] = UserAgentManager.cleanMobileUserAgent(ctx)
-        if (referer.isNotEmpty()) h["Referer"] = referer
+        val effRef = vn.tp.yue.downloads.DownloadHeaders.platformRefererFor(url).ifBlank { referer }
+        if (effRef.isNotEmpty()) h["Referer"] = effRef
         // Cookies only go back to the site the page itself is on, never to third parties.
         if (!incognito && url.startsWith("https://") &&
             YueNative.nativeExtractOrigin(url) == YueNative.nativeExtractOrigin(referer)

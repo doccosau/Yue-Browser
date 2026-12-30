@@ -27,6 +27,7 @@ object YueAiKeyStore {
     const val ASSIST_MODE_VOICE = "voice"
     const val ASSIST_MODE_VOICE_SCREEN = "voice_screen"
     const val ASSIST_MODE_TRANSLATE = "translate"
+    private const val K_SCREEN_TR_LANG = "ai_screen_translate_lang"
     private const val K_VOICE_ENGINE = "ai_voice_engine"
     private const val K_VOICE_STYLE = "ai_voice_style"
     private const val K_VOICE_EDGE_ID = "ai_voice_edge_id"
@@ -200,20 +201,23 @@ object YueAiKeyStore {
         prefs(ctx).edit().putBoolean(K_CONTINUOUS_VOICE, enabled).apply()
     }
 
-    fun getAssistLaunchMode(ctx: Context): String {
-        val raw = prefs(ctx).getString(K_ASSIST_LAUNCH_MODE, ASSIST_MODE_VOICE) ?: ASSIST_MODE_VOICE
-        return when (raw) {
-            ASSIST_MODE_VOICE_SCREEN, ASSIST_MODE_TRANSLATE -> raw
-            else -> ASSIST_MODE_VOICE
-        }
+    fun normalizeAssistLaunchMode(raw: String?): String = when (raw) {
+        ASSIST_MODE_VOICE_SCREEN, ASSIST_MODE_TRANSLATE -> raw
+        else -> ASSIST_MODE_VOICE
     }
 
+    fun getAssistLaunchMode(ctx: Context): String =
+        normalizeAssistLaunchMode(prefs(ctx).getString(K_ASSIST_LAUNCH_MODE, ASSIST_MODE_VOICE))
+
     fun setAssistLaunchMode(ctx: Context, mode: String) {
-        val clean = when (mode) {
-            ASSIST_MODE_VOICE_SCREEN, ASSIST_MODE_TRANSLATE -> mode
-            else -> ASSIST_MODE_VOICE
-        }
-        prefs(ctx).edit().putString(K_ASSIST_LAUNCH_MODE, clean).apply()
+        prefs(ctx).edit().putString(K_ASSIST_LAUNCH_MODE, normalizeAssistLaunchMode(mode)).apply()
+    }
+
+    fun getScreenTranslateLang(ctx: Context): String =
+        prefs(ctx).getString(K_SCREEN_TR_LANG, "").orEmpty()
+
+    fun setScreenTranslateLang(ctx: Context, langCode: String) {
+        prefs(ctx).edit().putString(K_SCREEN_TR_LANG, langCode.trim()).apply()
     }
 
     fun getVoiceEngine(ctx: Context): String {

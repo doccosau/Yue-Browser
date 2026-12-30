@@ -25,14 +25,33 @@ data class ScreenTranslateResult(
  */
 object YueScreenTranslator {
 
-    private const val MAX_BLOCKS = 45
+    private const val MAX_BLOCKS = 60
+
+    val TARGET_LANGUAGES: List<Pair<String, String>> = listOf(
+        "vi" to "Vietnamese",
+        "en" to "English",
+        "zh-CN" to "Simplified Chinese",
+        "zh-TW" to "Traditional Chinese",
+        "ja" to "Japanese",
+        "ko" to "Korean",
+        "fr" to "French",
+        "de" to "German",
+        "es" to "Spanish",
+        "ru" to "Russian",
+        "th" to "Thai",
+        "id" to "Indonesian"
+    )
+
+    fun targetLanguageName(code: String): String =
+        TARGET_LANGUAGES.firstOrNull { it.first.equals(code, ignoreCase = true) }?.second
+            ?: if (code.equals("vi", ignoreCase = true)) "Vietnamese" else "English"
 
     suspend fun translateScreenshot(
         ctx: Context,
         imageBase64: String,
         targetLangCode: String
     ): ScreenTranslateResult {
-        val targetLang = if (targetLangCode.equals("vi", ignoreCase = true)) "Vietnamese" else "English"
+        val targetLang = targetLanguageName(targetLangCode)
         val systemPrompt = buildString {
             append("You are an ultra-accurate visual mobile screen translator engine. ")
             append("Inspect the attached phone screenshot and localize every visible foreign/non-")
@@ -52,7 +71,7 @@ object YueScreenTranslator {
             append("5. Skip pure numbers, clock/battery status bar icons at the very top edge, and text already in ")
             append(targetLang)
             append(".\n")
-            append("6. Order blocks top-to-bottom, left-to-right. Maximum 45 blocks.")
+            append("6. Order blocks top-to-bottom, left-to-right. Maximum $MAX_BLOCKS blocks.")
         }
         val userPrompt = "Locate and translate all foreign text blocks on this screenshot into $targetLang as raw JSON."
         val raw = YueAiClient.streamAgentChat(
@@ -62,7 +81,7 @@ object YueScreenTranslator {
             systemPrompt = systemPrompt,
             imageBase64 = imageBase64,
             enableTools = false,
-            forcedEffort = AiEffort.BALANCED,
+            forcedEffort = AiEffort.DEEP,
             callbacks = YueAiClient.StreamCallbacks(onDelta = {})
         )
         return parseBlocks(raw)
@@ -72,16 +91,13 @@ object YueScreenTranslator {
         val cleaned = stripCodeFences(raw.trim())
         if (cleaned.isEmpty()) return ScreenTranslateResult(emptyList(), "")
 
+        val parsed = ArrayList<TranslatedBlock>(MAX_BLOCKS)
         val array = extractBlocksArray(cleaned)
         if (array != null) {
-            val parsed = ArrayList<TranslatedBlock>(array.length().coerceAtMost(MAX_BLOCKS))
             for (i in 0 until array.length()) {
                 val obj = array.optJSONObject(i) ?: continue
-                val block = parseOneBlock(obj) ?: continue
-                if (parsed.none { iou(it, block) > 0.85f }) {
-                    parsed.add(block)
-                    if (parsed.size >= MAX_BLOCKS) break
-                }
+                addDedupBlock(parsed, parseOneBlock(obj) ?: continue)
+                if (parsed.size >= MAX_BLOCKS) break
             }
             if (parsed.isNotEmpty()) {
                 parsed.sortWith(compareBy<TranslatedBlock> { it.ymin }.thenBy { it.xmin })
@@ -91,7 +107,84 @@ object YueScreenTranslator {
             return ScreenTranslateResult(emptyList(), "")
         }
 
+        // Salvage complete {"box":...,"t":...} objects from truncated JSON instead of showing broken JSON text.
+        val salvaged = salvageTruncatedObjects(cleaned)
+        if (salvaged.isNotEmpty()) {
+            salvaged.sortWith(compareBy<TranslatedBlock> { it.ymin }.thenBy { it.xmin })
+            return ScreenTranslateResult(salvaged)
+        }
+
+        // Never dump raw malformed JSON into the user-facing summary card.
+        if (looksLikeRawJson(cleaned)) {
+            return ScreenTranslateResult(emptyList(), summary = "")
+        }
         return ScreenTranslateResult(emptyList(), summary = raw.trim())
+    }
+
+    private fun addDedupBlock(parsed: MutableList<TranslatedBlock>, block: TranslatedBlock) {
+        if (parsed.none { iou(it, block) > 0.45f || containment(it, block) > 0.80f }) {
+            parsed.add(block)
+        }
+    }
+
+    private fun salvageTruncatedObjects(cleaned: String): MutableList<TranslatedBlock> {
+        val out = ArrayList<TranslatedBlock>(MAX_BLOCKS)
+        var i = 0
+        while (i < cleaned.length && out.size < MAX_BLOCKS) {
+            val start = cleaned.indexOf('{', i)
+            if (start < 0) break
+            var depth = 0
+            var inStr = false
+            var esc = false
+            var end = -1
+            for (j in start until cleaned.length) {
+                val c = cleaned[j]
+                if (esc) { esc = false; continue }
+                if (inStr) {
+                    if (c == '\\') esc = true
+                    else if (c == '"') inStr = false
+                    continue
+                }
+                when (c) {
+                    '"' -> inStr = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) { end = j; break }
+                    }
+                }
+            }
+            if (end < 0) {
+                // Outer wrapper object (e.g. `{"blocks":[...`) may be unclosed; step inside to salvage complete child blocks.
+                i = start + 1
+                continue
+            }
+            val slice = cleaned.substring(start, end + 1)
+            if (slice.contains("\"box\"") || slice.contains("\"box_2d\"")) {
+                runCatching { JSONObject(slice) }.getOrNull()?.let { obj ->
+                    parseOneBlock(obj)?.let { addDedupBlock(out, it) }
+                }
+            }
+            i = if (slice.contains("\"blocks\"") || slice.contains("\"items\"") || slice.contains("\"regions\"")) start + 1 else end + 1
+        }
+        return out
+    }
+
+    private fun looksLikeRawJson(s: String): Boolean {
+        val t = s.trim()
+        return (t.startsWith("{") && (t.contains("\"blocks\"") || t.contains("\"box\""))) ||
+            (t.startsWith("[") && t.contains("\"box\""))
+    }
+
+    private fun containment(a: TranslatedBlock, b: TranslatedBlock): Float {
+        val interY = (minOf(a.ymax, b.ymax) - maxOf(a.ymin, b.ymin)).coerceAtLeast(0)
+        val interX = (minOf(a.xmax, b.xmax) - maxOf(a.xmin, b.xmin)).coerceAtLeast(0)
+        val interArea = interX.toFloat() * interY.toFloat()
+        if (interArea <= 0f) return 0f
+        val areaA = (a.xmax - a.xmin).toFloat() * (a.ymax - a.ymin).toFloat()
+        val areaB = (b.xmax - b.xmin).toFloat() * (b.ymax - b.ymin).toFloat()
+        val smaller = minOf(areaA, areaB).coerceAtLeast(1f)
+        return interArea / smaller
     }
 
     private fun stripCodeFences(s: String): String {

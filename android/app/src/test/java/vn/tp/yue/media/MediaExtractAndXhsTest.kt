@@ -216,6 +216,38 @@ class MediaExtractAndXhsTest {
         assertTrue(parsed.videos[0].isOriginal)
         assertEquals("https://sns-video-bd.xhscdn.com/spectrum/1040g0k0328examplekey", parsed.videos[0].url)
         assertEquals("ORIG", parsed.videos[0].badge)
+
+        // Unsigned XHS originVideoKey links expand to sibling CDN mirrors; signed URLs stay untouched.
+        val mirrors = XhsExtractor.originMirrorUrls("https://sns-video-bd.xhscdn.com/spectrum/1040g0k0328examplekey")
+        assertEquals(5, mirrors.size)
+        assertEquals("https://sns-video-bd.xhscdn.com/spectrum/1040g0k0328examplekey", mirrors[0])
+        assertTrue(mirrors.contains("https://sns-video-hw.xhscdn.com/spectrum/1040g0k0328examplekey"))
+        assertTrue(mirrors.contains("https://sns-video-al.xhscdn.com/spectrum/1040g0k0328examplekey"))
+        assertTrue(mirrors.contains("https://sns-video-qc.xhscdn.com/spectrum/1040g0k0328examplekey"))
+        assertTrue(mirrors.contains("https://sns-video-default.rednotecdn.com/spectrum/1040g0k0328examplekey"))
+        val signedUrl = "https://sns-video-bd.xhscdn.com/stream/110/wm.mp4?sign=abc&t=123"
+        assertEquals(listOf(signedUrl), XhsExtractor.originMirrorUrls(signedUrl))
+
+        // RedNote pages use rednotecdn.com default mirror (works regardless of Referer) while platform referers stay accurate.
+        val rnParsed = XhsExtractor.parseExtractedJson(mobileJson, "https://www.rednote.com/discovery/item/65a1b2c3d4e5f60718293a4c")
+        assertEquals("https://sns-video-default.rednotecdn.com/spectrum/1040g0k0328examplekey", rnParsed!!.videos[0].url)
+        assertEquals(
+            "https://www.xiaohongshu.com/",
+            vn.tp.yue.downloads.DownloadHeaders.platformRefererFor("https://sns-video-bd.xhscdn.com/pre_post/abc")
+        )
+        assertEquals(
+            "https://www.rednote.com/",
+            vn.tp.yue.downloads.DownloadHeaders.platformRefererFor("https://sns-video-default.rednotecdn.com/pre_post/abc")
+        )
+
+        // Media probe must never treat 403/401/400/405/416 (anti-hotlink header rejection) as dead links.
+        assertFalse(YueMediaProbe.isDefinitelyDeadHttp(403))
+        assertFalse(YueMediaProbe.isDefinitelyDeadHttp(401))
+        assertFalse(YueMediaProbe.isDefinitelyDeadHttp(400))
+        assertFalse(YueMediaProbe.isDefinitelyDeadHttp(405))
+        assertFalse(YueMediaProbe.isDefinitelyDeadHttp(416))
+        assertTrue(YueMediaProbe.isDefinitelyDeadHttp(404))
+        assertTrue(YueMediaProbe.isDefinitelyDeadHttp(410))
     }
 
     @Test
