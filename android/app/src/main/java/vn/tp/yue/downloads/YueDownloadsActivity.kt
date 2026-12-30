@@ -671,14 +671,22 @@ class YueDownloadsActivity : Activity() {
     private fun openDownloadedItem(row: DisplayRow) {
         val uri = row.openableUri
         if (uri != null) {
-            val i = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, row.openMime)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            val i = DownloadCoordinator.buildOpenDownloadedIntent(this, row.record.filename, uri, row.openMime)
             try {
                 startActivity(i)
                 return
-            } catch (_: ActivityNotFoundException) {
+            } catch (_: Throwable) {
+                if (i.component != null) {
+                    val fallback = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, row.openMime)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    try {
+                        startActivity(fallback)
+                        return
+                    } catch (_: ActivityNotFoundException) {
+                    }
+                }
             }
         }
         try {

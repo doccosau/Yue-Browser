@@ -850,6 +850,57 @@ object DownloadCoordinator {
 
     fun notifIdFor(taskId: Long): Int = 9120 + notifSlotFor(taskId)
 
+    internal const val TPPI_PKG = "vn.tp.powerintelligence"
+    internal const val TPPI_INSTALLER_ACTIVITY = "vn.tp.powerintelligence.presentation.installer.ApkInstallerActivity"
+    private val TPPI_PACKAGE_MIMES = setOf(
+        "application/vnd.android.package-archive",
+        "application/x-apk",
+        "application/vnd.apk",
+        "application/vnd.apks",
+        "application/vnd.android.apks",
+        "application/vnd.apkm",
+        "application/vnd.android.apkm",
+        "application/vnd.xapk",
+        "application/vnd.android.xapk",
+        "application/vnd.apkb",
+        "application/vnd.apkx",
+        "application/vnd.android.package-bundle",
+        "application/vnd.android.app-bundle"
+    )
+    private val RENAMED_APK_SUFFIX = Regex("""\.(apk|apks|apkm|xapk|apkb|apkx)\.(?:\d+|tmp|bak|download)$""")
+
+    internal fun isAndroidPackageFile(fileName: String, mime: String): Boolean {
+        val lowerName = fileName.lowercase(java.util.Locale.ROOT)
+        val lowerMime = mime.lowercase(java.util.Locale.ROOT)
+        return lowerName.endsWith(".apk") ||
+            lowerName.endsWith(".apks") ||
+            lowerName.endsWith(".apkm") ||
+            lowerName.endsWith(".xapk") ||
+            lowerName.endsWith(".apkb") ||
+            lowerName.endsWith(".apkx") ||
+            RENAMED_APK_SUFFIX.containsMatchIn(lowerName) ||
+            lowerMime in TPPI_PACKAGE_MIMES
+    }
+
+    internal fun buildOpenDownloadedIntent(ctx: Context, fileName: String, fileUri: Uri, mime: String): Intent {
+        val resolvedMime = mime.ifBlank { "*/*" }
+        if (isAndroidPackageFile(fileName, resolvedMime)) {
+            val tppiIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(fileUri, resolvedMime)
+                setClassName(TPPI_PKG, TPPI_INSTALLER_ACTIVITY)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val canOpenInTppi = runCatching {
+                ctx.packageManager.resolveActivity(tppiIntent, 0) != null
+            }.getOrDefault(false)
+            if (canOpenInTppi) return tppiIntent
+        }
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(fileUri, resolvedMime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
     fun postCompletedNotification(ctx: Context, taskId: Long, filename: String, fileUri: Uri, mime: String, largeIcon: android.graphics.Bitmap? = null) {
         val appCtx = ctx.applicationContext
         val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -862,10 +913,7 @@ object DownloadCoordinator {
                 ).apply { setShowBadge(true) }
             )
         }
-        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(fileUri, mime.ifBlank { "*/*" })
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        val viewIntent = buildOpenDownloadedIntent(appCtx, filename, fileUri, mime)
         val pi = PendingIntent.getActivity(
             appCtx,
             notifSlotFor(taskId) + 20000,

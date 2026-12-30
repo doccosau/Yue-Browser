@@ -79,6 +79,11 @@ class YueDownloadsFileProvider : ContentProvider() {
             lower.endsWith(".png") -> "image/png"
             lower.endsWith(".webp") -> "image/webp"
             lower.endsWith(".apk") -> "application/vnd.android.package-archive"
+            lower.endsWith(".apks") -> "application/vnd.apks"
+            lower.endsWith(".apkm") -> "application/vnd.apkm"
+            lower.endsWith(".xapk") -> "application/vnd.xapk"
+            lower.endsWith(".apkb") -> "application/vnd.apkb"
+            lower.endsWith(".apkx") -> "application/vnd.apkx"
             else -> {
                 val ext = lower.substringAfterLast('.', "")
                 YueFileType.mimeForName(f.name)
